@@ -1,1 +1,19 @@
 export const packageName = '@livetables/engine';
+
+export {
+  UnknownNodeError,
+  compareIds,
+  createDependencyGraph,
+  directDependencies,
+  directDependents,
+  findCycle,
+  hasNode,
+  topologicalSort,
+  transitiveDependencies,
+  transitiveDependents,
+  type DependencyGraph,
+  type GraphBuildError,
+  type GraphBuildResult,
+  type GraphEdge,
+  type TopologicalSortResult,
+} from './graph/dependency-graph.js';

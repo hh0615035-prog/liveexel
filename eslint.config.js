@@ -27,7 +27,15 @@ export default defineConfig(
   },
   {
     name: 'livetables/node-globals',
-    files: ['apps/api/**', 'apps/worker/**', 'tooling/**', '*.js', '*.ts', '**/vite.config.ts'],
+    files: [
+      'apps/api/**',
+      'apps/worker/**',
+      'packages/logger/**',
+      'tooling/**',
+      '*.js',
+      '*.ts',
+      '**/vite.config.ts',
+    ],
     languageOptions: { globals: globals.node },
   },
   {

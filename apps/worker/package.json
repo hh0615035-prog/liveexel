@@ -16,7 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@livetables/contracts": "workspace:*"
+    "@livetables/contracts": "workspace:*",
+    "@livetables/logger": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

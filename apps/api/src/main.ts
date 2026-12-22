@@ -1,6 +1,7 @@
 // Process entry point of the API. Validates the environment once, before anything else, and
 // exits with one message listing every missing or invalid variable (never their values).
 import { loadEnvOrExit, parseApiEnv, type ApiEnv } from '@livetables/contracts/server-env';
+import { createLogger, type Logger } from '@livetables/logger';
 
 export const env: ApiEnv = loadEnvOrExit(parseApiEnv, process.env, {
   writeError: (text) => {
@@ -8,3 +9,11 @@ export const env: ApiEnv = loadEnvOrExit(parseApiEnv, process.env, {
   },
   exit: (code) => process.exit(code),
 });
+
+/** The API's only logger; every line it writes is redacted (see @livetables/logger). */
+export const logger: Logger = createLogger({ name: 'api' });
+
+logger.info(
+  { featureAi: env.FEATURE_AI, featureWebhooks: env.FEATURE_WEBHOOKS },
+  'environment validated',
+);

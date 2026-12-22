@@ -6,7 +6,9 @@
  * - contracts imports nothing from this repo.
  * - engine imports only contracts, and no Node builtin, network, database or filesystem library.
  * - web, api and worker may import engine and contracts (api and worker also logger and
- *   server-core, once those packages exist). web never imports logger or server-core.
+ *   server-core). web never imports logger or server-core.
+ * - logger imports only contracts. engine and web never import logger, nor the logging library
+ *   (pino) behind it: logging is server-side only and always goes through the redaction layer.
  * - Workspace members are imported by package name only, never by a relative path into
  *   another member's folder.
  */
@@ -18,6 +20,7 @@ export const WORKSPACE_SCOPE = '@livetables';
 export const ALLOWED_WORKSPACE_IMPORTS = {
   'packages/contracts': [],
   'packages/engine': ['contracts'],
+  'packages/logger': ['contracts'],
   'apps/web': ['contracts', 'engine'],
   'apps/api': ['contracts', 'engine', 'logger', 'server-core'],
   'apps/worker': ['contracts', 'engine', 'logger', 'server-core'],
@@ -29,6 +32,11 @@ export const ALLOWED_WORKSPACE_IMPORTS = {
  */
 export const SERVER_ONLY_ENTRY_POINTS = [`${WORKSPACE_SCOPE}/contracts/server-env`];
 const SERVER_ONLY_IMPORTERS = new Set(['apps/api', 'apps/worker']);
+
+/** Logging libraries behind @livetables/logger. */
+export const LOGGING_LIBRARIES = ['pino'];
+/** Members that never log: the pure engine and the browser app. */
+const NO_LOGGING_MEMBERS = new Set(['packages/engine', 'apps/web']);
 
 const MEMBER_NAMES = ['contracts', 'engine', 'logger', 'server-core', 'web', 'api', 'worker'];
 
@@ -114,6 +122,13 @@ const restrictedImportsFor = (member) => {
     patterns.push({
       regex: `^(${SERVER_ONLY_ENTRY_POINTS.map(escapeRegex).join('|')})$`,
       message: `Server-only module: only ${[...SERVER_ONLY_IMPORTERS].join(' and ')} may import it.`,
+    });
+  }
+
+  if (NO_LOGGING_MEMBERS.has(member)) {
+    patterns.push({
+      regex: `^(${LOGGING_LIBRARIES.map(escapeRegex).join('|')})(/|$)`,
+      message: 'No logging library here: only api and worker log, through @livetables/logger.',
     });
   }
 

@@ -1,4 +1,5 @@
 import { makeError, type IdGenerator } from '@livetables/contracts';
+import type { Logger } from '@livetables/logger';
 import { Hono } from 'hono';
 import type { AppEnv } from './app-env.js';
 import { cors } from './middleware/cors.js';
@@ -12,6 +13,8 @@ export interface AppDeps {
   /** Source of request IDs (crypto.randomUUID in production, a counter in tests). */
   readonly generateId: IdGenerator;
   readonly rateLimit: RateLimitOptions;
+  /** Redacting logger from @livetables/logger; unhandled errors are logged here. */
+  readonly logger: Logger;
 }
 
 /**
@@ -35,12 +38,16 @@ export const createApp = (deps: AppDeps) => {
       404,
     ),
   );
-  app.onError((_error, c) =>
-    c.json(
-      makeError({ code: 'INTERNAL', message: 'errors.internal', requestId: c.get('requestId') }),
-      500,
-    ),
-  );
+  app.onError((error, c) => {
+    const requestId = c.get('requestId');
+    // The client only gets the generic envelope; details go to the (redacted) log, keyed by the
+    // request ID the client sees. The path excludes the query string, which may carry tokens.
+    deps.logger.error(
+      { err: error, requestId, method: c.req.method, path: c.req.path },
+      'unhandled error',
+    );
+    return c.json(makeError({ code: 'INTERNAL', message: 'errors.internal', requestId }), 500);
+  });
 
   return app;
 };

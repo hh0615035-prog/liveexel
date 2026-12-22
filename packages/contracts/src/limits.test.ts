@@ -11,6 +11,8 @@ describe('limits', () => {
         'maxDepth',
         'maxIdLength',
         'maxIdempotencyKeyLength',
+        'maxLogRedactionDepth',
+        'maxLogStringLength',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',

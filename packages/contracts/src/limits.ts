@@ -68,3 +68,9 @@ export const maxRequestsPerUserPerWindow = 600;
 
 /** Most keys an in-memory rate limiter tracks at once (bounds its memory). */
 export const maxRateLimiterKeys = 100_000;
+
+/** Deepest nesting the log redaction walks into; anything deeper is replaced, not logged. */
+export const maxLogRedactionDepth = 20;
+
+/** Longest string a log entry keeps; longer ones are cut (also bounds redaction time). */
+export const maxLogStringLength = 8_192;

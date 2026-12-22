@@ -1,3 +1,4 @@
+import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
 
@@ -14,6 +15,7 @@ const app = createApp({
     userId: () => undefined,
     now,
   },
+  logger: createLogger({ name: 'api', level: 'silent' }),
 });
 
 describe('GET /health', () => {

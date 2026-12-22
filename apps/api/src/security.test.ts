@@ -1,4 +1,5 @@
 import { ErrorEnvelope } from '@livetables/contracts';
+import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { REQUEST_ID_HEADER } from './middleware/request-id.js';
@@ -11,10 +12,12 @@ const OTHER_ALLOWED = 'http://localhost:5173';
 interface TestAppOptions {
   readonly ipLimit?: number;
   readonly userLimit?: number;
+  /** Receives every (redacted) log line the app writes. */
+  readonly logLines?: string[];
 }
 
 /** App with test dependencies: counter request IDs, a fixed clock, IP and user from test headers. */
-const testApp = ({ ipLimit = 1000, userLimit = 1000 }: TestAppOptions = {}) => {
+const testApp = ({ ipLimit = 1000, userLimit = 1000, logLines = [] }: TestAppOptions = {}) => {
   let n = 0;
   const now = () => 1_000_000;
   const limiter = (limit: number) =>
@@ -29,6 +32,10 @@ const testApp = ({ ipLimit = 1000, userLimit = 1000 }: TestAppOptions = {}) => {
       userId: (c) => c.req.header('x-test-user'),
       now,
     },
+    logger: createLogger({
+      name: 'api',
+      destination: { write: (line: string) => logLines.push(line) },
+    }),
   });
   app.get('/boom', () => {
     throw new Error('internal detail that must not leak');
@@ -153,6 +160,52 @@ describe('request id', () => {
     const res = await testApp().request('/nope');
     expect(res.status).toBe(404);
     expect((await errorOf(res)).code).toBe('NOT_FOUND');
+  });
+});
+
+describe('error logging', () => {
+  it('logs unhandled errors with the request id, redacted', async () => {
+    // Assembled from pieces so the repository secret scan does not flag this file.
+    const fakeKey = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
+    const logLines: string[] = [];
+    const app = testApp({ logLines });
+    app.get('/leaky', () => {
+      throw new Error(`provider refused key ${fakeKey} for owner@example.com`);
+    });
+
+    const res = await app.request('/leaky?token=query-secret', {
+      headers: { Authorization: 'Bearer header-secret', Cookie: 'sid=cookie-secret' },
+    });
+
+    expect(res.status).toBe(500);
+    expect(logLines).toHaveLength(1);
+    const output = logLines.join('');
+    for (const leaked of [
+      fakeKey,
+      'owner@example.com',
+      'query-secret',
+      'header-secret',
+      'cookie-secret',
+    ]) {
+      expect(output).not.toContain(leaked);
+    }
+    expect(JSON.parse(output)).toMatchObject({
+      level: 50,
+      name: 'api',
+      msg: 'unhandled error',
+      requestId: 'req1',
+      method: 'GET',
+      path: '/leaky',
+      err: { type: 'Error', message: 'provider refused key [REDACTED] for [REDACTED_EMAIL]' },
+    });
+  });
+
+  it('does not log handled responses', async () => {
+    const logLines: string[] = [];
+    const app = testApp({ logLines });
+    await app.request('/health');
+    await app.request('/nope');
+    expect(logLines).toEqual([]);
   });
 });
 

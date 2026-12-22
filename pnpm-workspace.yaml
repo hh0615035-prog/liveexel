@@ -11,6 +11,7 @@ catalog:
   eslint: 10.17.0
   globals: 17.15.0
   hono: 5.0.4
+  pino: 10.4.0
   prettier: 3.10.3
   react: 19.3.1
   react-dom: 19.3.1

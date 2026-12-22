@@ -12,13 +12,14 @@ describe('api startup', () => {
     vi.stubEnv('FEATURE_AI', 'true');
     vi.stubEnv('FEATURE_WEBHOOKS', '');
     vi.stubEnv('CORS_ALLOWED_ORIGINS', 'https://app.example.com');
-    const { env } = await import('./main.js');
+    const { env, logger } = await import('./main.js');
     expect(env).toEqual({
       PUBLIC_APP_URL: 'https://app.example.com',
       FEATURE_AI: true,
       FEATURE_WEBHOOKS: false,
       CORS_ALLOWED_ORIGINS: ['https://app.example.com'],
     });
+    expect(logger.bindings()).toEqual({ name: 'api' });
   });
 
   it('fails fast: one message listing every problem, no values, exit code 1', async () => {

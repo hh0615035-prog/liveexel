@@ -42,6 +42,10 @@ export type SecretRef = z.infer<typeof SecretRef>;
 export const MemberId = opaqueId().brand<'MemberId'>();
 export type MemberId = z.infer<typeof MemberId>;
 
+/** Identifies one API request; echoed in every response envelope and in logs. */
+export const RequestId = opaqueId().brand<'RequestId'>();
+export type RequestId = z.infer<typeof RequestId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

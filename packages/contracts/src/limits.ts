@@ -47,3 +47,12 @@ export const maxNameLength = 200;
 
 /** Longest message of a `notify` block, in characters. */
 export const maxNotifyMessageLength = 200;
+
+/** Longest i18n message key (e.g. in an error envelope), in characters. */
+export const maxMessageKeyLength = 200;
+
+/** Shortest `Idempotency-Key` header value, in characters (a UUID is 36). */
+export const minIdempotencyKeyLength = 16;
+
+/** Longest `Idempotency-Key` header value, in characters. */
+export const maxIdempotencyKeyLength = 128;

@@ -5,6 +5,7 @@ import {
   CustomBlockId,
   MemberId,
   NodeId,
+  RequestId,
   RowId,
   SecretRef,
   TableId,
@@ -26,6 +27,7 @@ const idSchemas = {
   SecretRef,
   MemberId,
   CustomBlockId,
+  RequestId,
 };
 
 const counter = (prefix: string): IdGenerator => {

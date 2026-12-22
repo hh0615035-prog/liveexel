@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { EnvValidationError, PUBLIC_CLIENT_ENV_PREFIX, parseWebEnv } from './env.js';
 import {
-  loadServerEnvOrExit,
+  loadEnvOrExit,
+  parseApiEnv,
   parseServerEnv,
   serverEnvNames,
   type StartupIo,
@@ -82,10 +83,51 @@ describe('parseServerEnv', () => {
 
   it('exposes the server-only variable names', () => {
     expect([...serverEnvNames].sort()).toEqual([
+      'CORS_ALLOWED_ORIGINS',
       'FEATURE_AI',
       'FEATURE_WEBHOOKS',
       'PUBLIC_APP_URL',
     ]);
+  });
+});
+
+describe('parseApiEnv', () => {
+  it('parses the CORS allowlist into exact origins', () => {
+    const env = parseApiEnv({
+      ...valid,
+      CORS_ALLOWED_ORIGINS: 'https://app.example.com, http://localhost:5173',
+    });
+    expect(env.CORS_ALLOWED_ORIGINS).toEqual(['https://app.example.com', 'http://localhost:5173']);
+  });
+
+  it('requires the CORS allowlist', () => {
+    expect(envError(() => parseApiEnv(valid)).problems).toEqual([
+      {
+        name: 'CORS_ALLOWED_ORIGINS',
+        problem: 'missing',
+        expected: 'comma-separated http(s) origins without paths or wildcards',
+      },
+    ]);
+  });
+
+  it.each([
+    ['a wildcard', '*'],
+    ['a wildcard subdomain', 'https://*.example.com'],
+    ['a path', 'https://app.example.com/app'],
+    ['a trailing slash', 'https://app.example.com/'],
+    ['a non-http scheme', 'chrome-extension://abcdef'],
+    ['a bare host', 'app.example.com'],
+    ['an empty entry', 'https://app.example.com,,'],
+    ['null origin', 'null'],
+  ])('rejects %s', (_case, value) => {
+    const error = envError(() => parseApiEnv({ ...valid, CORS_ALLOWED_ORIGINS: value }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['CORS_ALLOWED_ORIGINS', 'invalid'],
+    ]);
+  });
+
+  it('does not require API-only variables in the shared server env', () => {
+    expect(() => parseServerEnv(valid)).not.toThrow();
   });
 });
 
@@ -118,7 +160,7 @@ describe('parseWebEnv', () => {
   });
 });
 
-describe('loadServerEnvOrExit', () => {
+describe('loadEnvOrExit', () => {
   class Exit extends Error {
     constructor(readonly code: number) {
       super(`exit ${String(code)}`);
@@ -140,13 +182,15 @@ describe('loadServerEnvOrExit', () => {
 
   it('returns the parsed environment and writes nothing when valid', () => {
     const { io, written } = fakeIo();
-    expect(loadServerEnvOrExit(valid, io).PUBLIC_APP_URL).toBe('https://app.example.com');
+    expect(loadEnvOrExit(parseServerEnv, valid, io).PUBLIC_APP_URL).toBe('https://app.example.com');
     expect(written).toEqual([]);
   });
 
   it('writes one message listing every problem, then exits with code 1', () => {
     const { io, written } = fakeIo();
-    expect(() => loadServerEnvOrExit({ FEATURE_AI: 'secret-xyz' }, io)).toThrow(new Exit(1));
+    expect(() => loadEnvOrExit(parseServerEnv, { FEATURE_AI: 'secret-xyz' }, io)).toThrow(
+      new Exit(1),
+    );
     expect(written).toHaveLength(1);
     expect(written[0]).toContain('FEATURE_AI: invalid');
     expect(written[0]).toContain('PUBLIC_APP_URL: missing');

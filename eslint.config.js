@@ -36,18 +36,33 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
+    // Security guardrails (AGENTS.md invariant 2: no code execution from user data).
+    // Tested in tooling/eslint-security.test.ts.
     name: 'livetables/safety',
     rules: {
-      'no-eval': 'error',
+      // eval(), including indirect forms such as window.eval and (0, eval).
+      'no-eval': ['error', { allowIndirect: false }],
+      // new Function(...) and Function(...).
       'no-new-func': 'error',
+      // setTimeout / setInterval / execScript with a string (type-aware: catches string variables).
+      '@typescript-eslint/no-implied-eval': 'error',
       'no-console': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/no-implied-eval': 'error',
       'no-restricted-syntax': [
         'error',
         {
-          selector: "MemberExpression[property.name='innerHTML']",
-          message: 'innerHTML is forbidden (AGENTS.md invariant 2).',
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.name=/^(innerHTML|outerHTML)$/]',
+          message: 'Assigning innerHTML/outerHTML is forbidden (AGENTS.md invariant 2).',
+        },
+        {
+          selector:
+            'AssignmentExpression > MemberExpression.left[property.value=/^(innerHTML|outerHTML)$/]',
+          message: 'Assigning innerHTML/outerHTML is forbidden (AGENTS.md invariant 2).',
+        },
+        {
+          selector: "CallExpression > MemberExpression.callee[property.name='insertAdjacentHTML']",
+          message: 'insertAdjacentHTML is forbidden (AGENTS.md invariant 2).',
         },
         {
           selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",

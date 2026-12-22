@@ -11,11 +11,13 @@ describe('api startup', () => {
     vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.com');
     vi.stubEnv('FEATURE_AI', 'true');
     vi.stubEnv('FEATURE_WEBHOOKS', '');
+    vi.stubEnv('CORS_ALLOWED_ORIGINS', 'https://app.example.com');
     const { env } = await import('./main.js');
     expect(env).toEqual({
       PUBLIC_APP_URL: 'https://app.example.com',
       FEATURE_AI: true,
       FEATURE_WEBHOOKS: false,
+      CORS_ALLOWED_ORIGINS: ['https://app.example.com'],
     });
   });
 
@@ -23,6 +25,7 @@ describe('api startup', () => {
     vi.stubEnv('PUBLIC_APP_URL', '');
     vi.stubEnv('FEATURE_AI', 'secret-xyz');
     vi.stubEnv('FEATURE_WEBHOOKS', '');
+    vi.stubEnv('CORS_ALLOWED_ORIGINS', '');
     const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
       throw new Error(`exit ${String(code)}`);
     });
@@ -35,6 +38,7 @@ describe('api startup', () => {
     const message = String(stderr.mock.calls[0]?.[0]);
     expect(message).toContain('FEATURE_AI: invalid');
     expect(message).toContain('PUBLIC_APP_URL: missing');
+    expect(message).toContain('CORS_ALLOWED_ORIGINS: missing');
     expect(message).not.toContain('secret-xyz');
   });
 });

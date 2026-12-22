@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { app } from './index.js';
+import { createApp, createInMemoryRateLimiter } from './index.js';
+
+const now = () => 0;
+const limiter = () => createInMemoryRateLimiter({ limit: 10, windowMs: 1000, maxKeys: 10, now });
+
+const app = createApp({
+  allowedOrigins: ['https://app.example.com'],
+  generateId: () => 'req1',
+  rateLimit: {
+    byIp: limiter(),
+    byUser: limiter(),
+    clientIp: () => '127.0.0.1',
+    userId: () => undefined,
+    now,
+  },
+});
 
 describe('GET /health', () => {
   it('returns 200 with status ok', async () => {

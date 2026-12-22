@@ -56,3 +56,15 @@ export const minIdempotencyKeyLength = 16;
 
 /** Longest `Idempotency-Key` header value, in characters. */
 export const maxIdempotencyKeyLength = 128;
+
+/** Length of one API rate-limit window, in seconds. */
+export const rateLimitWindowSeconds = 60;
+
+/** Most API requests one client IP may make per rate-limit window. */
+export const maxRequestsPerIpPerWindow = 300;
+
+/** Most API requests one signed-in user may make per rate-limit window. */
+export const maxRequestsPerUserPerWindow = 600;
+
+/** Most keys an in-memory rate limiter tracks at once (bounds its memory). */
+export const maxRateLimiterKeys = 100_000;

@@ -38,6 +38,7 @@ describe('CI workflow', () => {
   it('installs with the frozen lockfile, then typechecks, lints, tests and audits', () => {
     expect(ciScriptSteps()).toEqual([
       'pnpm install --frozen-lockfile',
+      'pnpm scan:secrets',
       'pnpm typecheck',
       'pnpm lint',
       'pnpm test',

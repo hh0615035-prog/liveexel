@@ -36,6 +36,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Secret scan (fails on likely secrets or any committed .env file)
+        run: pnpm scan:secrets
+
       - name: Typecheck
         run: pnpm typecheck
 

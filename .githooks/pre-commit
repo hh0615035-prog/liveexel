@@ -1,0 +1,6 @@
+#!/bin/sh
+# Blocks a commit that contains a likely secret or any .env file (only .env.example is allowed).
+# Installed by `pnpm install` (the root "prepare" script sets core.hooksPath to .githooks).
+# Runs the staged versions of staged files through tooling/scan-secrets.ts.
+hook_dir=$(dirname "$0")
+exec node "$hook_dir/../tooling/scan-secrets.ts" --staged

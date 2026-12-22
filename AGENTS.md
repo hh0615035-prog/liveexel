@@ -23,13 +23,14 @@ Live Tables is a browser app where several tables sit in a 2D space. Any cell ca
 
 Keep this section accurate. Update it whenever a script changes. Never invent commands that are not listed here.
 
-- Install: `pnpm install`
+- Install: `pnpm install` (its `prepare` script also points git at `.githooks/`, which installs the pre-commit hook)
 - Typecheck / lint / test: `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`
 - Build: `pnpm -r build`
 - Root scripts (run from the repository root; they also cover root tooling such as the import-boundary tests):
   - `pnpm typecheck`, `pnpm lint` (ESLint + Prettier check), `pnpm test`, `pnpm build`
   - `pnpm format`: rewrite files with Prettier
-  - `pnpm run ci` (not `pnpm ci`, which is pnpm's built-in clean install): the same steps as the GitHub Actions workflow (`.github/workflows/ci.yml`): `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm audit --audit-level high` (fails only on high or critical findings)
+  - `pnpm scan:secrets`: secret scan of all tracked and new files (common key formats plus high-entropy strings); also fails if any `.env` file is in the repository. The pre-commit hook runs the same scan on staged files (`node tooling/scan-secrets.ts --staged`) and blocks the commit. Findings never print the value; mark a proven non-secret with `secret-scan:allow` on its line.
+  - `pnpm run ci` (not `pnpm ci`, which is pnpm's built-in clean install): the same steps as the GitHub Actions workflow (`.github/workflows/ci.yml`): `pnpm install --frozen-lockfile`, `pnpm scan:secrets`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm audit --audit-level high` (fails only on high or critical findings)
 
 Only the commands above exist at the start. Each later step that adds a script (dev, CI, secret scan, database, migrations, seed) must add it here. Do not call a command that is not listed.
 

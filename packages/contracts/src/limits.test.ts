@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import * as limits from './limits.js';
+
+const entries = Object.entries(limits);
+
+describe('limits', () => {
+  it('exports every expected limit', () => {
+    expect(Object.keys(limits).sort()).toEqual(
+      [
+        'maxCellsWithSchemaPerWorkbook',
+        'maxDepth',
+        'maxMillis',
+        'maxNodesPerSchema',
+        'maxRepeatIterations',
+        'maxResponseBytes',
+        'maxRowsPerTable',
+        'maxSteps',
+        'maxWorkbookBytes',
+        'minSettleMillis',
+        'pollIntervalSeconds',
+      ].sort(),
+    );
+  });
+
+  it.each(entries)('%s is a positive number', (_name, value) => {
+    expect(typeof value).toBe('number');
+    expect(Number.isFinite(value)).toBe(true);
+    expect(value).toBeGreaterThan(0);
+  });
+
+  it('keeps the values the specification fixes', () => {
+    expect(limits.maxRepeatIterations).toBe(1000);
+    expect(limits.maxNodesPerSchema).toBe(500);
+    expect(limits.maxCellsWithSchemaPerWorkbook).toBe(2000);
+    expect(limits.maxWorkbookBytes).toBe(10 * 1024 * 1024);
+    expect(limits.maxRowsPerTable).toBe(100_000);
+  });
+});

@@ -1,0 +1,40 @@
+/**
+ * All runtime limits for Live Tables, in one place (AGENTS.md invariant 9).
+ *
+ * These values are generous placeholders. They are meant to be changed in this one file only:
+ * never repeat a limit as a magic number anywhere else; import it from here.
+ * There are no plans or pricing: every user gets the same limits.
+ */
+
+/** Most iterations one `repeat` / `map` block may run. */
+export const maxRepeatIterations = 1000;
+
+/** Most node evaluation steps in one schema run, iterations included. */
+export const maxSteps = 100_000;
+
+/** Deepest nesting allowed (custom blocks inside custom blocks, nested repeat / map). */
+export const maxDepth = 64;
+
+/** Longest wall-clock time one schema run may take, in milliseconds. */
+export const maxMillis = 30_000;
+
+/** Largest external response body accepted, in bytes (5 MiB). */
+export const maxResponseBytes = 5 * 1024 * 1024;
+
+/** Most nodes in one cell's schema. */
+export const maxNodesPerSchema = 500;
+
+/** Most cells with a schema in one workbook. */
+export const maxCellsWithSchemaPerWorkbook = 2000;
+
+/** Largest serialized workbook, in bytes (10 MiB). */
+export const maxWorkbookBytes = 10 * 1024 * 1024;
+
+/** Most rows in one table. */
+export const maxRowsPerTable = 100_000;
+
+/** Shortest allowed interval between scheduled (polling) runs of a live cell, in seconds. */
+export const pollIntervalSeconds = 60;
+
+/** Quiet time after the last change before dependent cells recompute, in milliseconds. */
+export const minSettleMillis = 250;

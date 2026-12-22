@@ -38,3 +38,12 @@ export const pollIntervalSeconds = 60;
 
 /** Quiet time after the last change before dependent cells recompute, in milliseconds. */
 export const minSettleMillis = 250;
+
+/** Longest stable ID or secretRef, in characters. */
+export const maxIdLength = 128;
+
+/** Longest display name or label (workbook, table, column, reference label, port key), in characters. */
+export const maxNameLength = 200;
+
+/** Longest message of a `notify` block, in characters. */
+export const maxNotifyMessageLength = 200;

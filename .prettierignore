@@ -2,6 +2,7 @@ node_modules
 dist
 coverage
 pnpm-lock.yaml
+**/__golden__
 AGENTS.md
 CLAUDE.md
 README.md

@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import { CellSchema, Edge, Port, SchemaNode } from './cell-schema.js';
+import { Effect } from './effect.js';
+import {
+  CellId,
+  ColumnId,
+  CustomBlockId,
+  MemberId,
+  NodeId,
+  RowId,
+  SecretRef,
+  TableId,
+  WorkbookId,
+  WorkspaceId,
+} from './ids.js';
+import { Reference } from './reference.js';
+import { Role } from './role.js';
+import { CellSettings } from './settings.js';
+import { CellStyle } from './style.js';
+import { CellValue } from './values.js';
+import { Cell, Column, Row, Table, Workbook } from './workbook.js';
+
+/**
+ * JSON Schema (draft 2020-12) for every contract, generated from the zod schemas so the two
+ * never drift apart. Checks that JSON Schema cannot express (such as "is a known IANA time
+ * zone") exist only in the zod schemas.
+ */
+export const jsonSchemas = {
+  WorkspaceId: z.toJSONSchema(WorkspaceId),
+  WorkbookId: z.toJSONSchema(WorkbookId),
+  TableId: z.toJSONSchema(TableId),
+  ColumnId: z.toJSONSchema(ColumnId),
+  RowId: z.toJSONSchema(RowId),
+  CellId: z.toJSONSchema(CellId),
+  NodeId: z.toJSONSchema(NodeId),
+  SecretRef: z.toJSONSchema(SecretRef),
+  MemberId: z.toJSONSchema(MemberId),
+  CustomBlockId: z.toJSONSchema(CustomBlockId),
+  Workbook: z.toJSONSchema(Workbook),
+  Table: z.toJSONSchema(Table),
+  Column: z.toJSONSchema(Column),
+  Row: z.toJSONSchema(Row),
+  Cell: z.toJSONSchema(Cell),
+  CellValue: z.toJSONSchema(CellValue),
+  CellStyle: z.toJSONSchema(CellStyle),
+  CellSettings: z.toJSONSchema(CellSettings),
+  CellSchema: z.toJSONSchema(CellSchema),
+  SchemaNode: z.toJSONSchema(SchemaNode),
+  Port: z.toJSONSchema(Port),
+  Edge: z.toJSONSchema(Edge),
+  Reference: z.toJSONSchema(Reference),
+  Effect: z.toJSONSchema(Effect),
+  Role: z.toJSONSchema(Role),
+} as const;
+
+export type JsonSchemaName = keyof typeof jsonSchemas;

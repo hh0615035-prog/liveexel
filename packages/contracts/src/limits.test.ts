@@ -9,7 +9,10 @@ describe('limits', () => {
       [
         'maxCellsWithSchemaPerWorkbook',
         'maxDepth',
+        'maxIdLength',
         'maxMillis',
+        'maxNameLength',
+        'maxNotifyMessageLength',
         'maxNodesPerSchema',
         'maxRepeatIterations',
         'maxResponseBytes',
@@ -34,5 +37,6 @@ describe('limits', () => {
     expect(limits.maxCellsWithSchemaPerWorkbook).toBe(2000);
     expect(limits.maxWorkbookBytes).toBe(10 * 1024 * 1024);
     expect(limits.maxRowsPerTable).toBe(100_000);
+    expect(limits.maxNotifyMessageLength).toBe(200);
   });
 });

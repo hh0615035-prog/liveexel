@@ -15,6 +15,9 @@
     "lint": "eslint .",
     "test": "vitest run"
   },
+  "dependencies": {
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "eslint": "catalog:",
     "typescript": "catalog:",

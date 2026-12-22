@@ -57,6 +57,20 @@ const byCell = <T>(record: Readonly<Record<string, T>>): Map<CellId, T> => {
 const effectKey = (kind: string, nodeId: string, target: string): string =>
   `${kind}\u0000${nodeId}\u0000${target}`;
 
+/**
+ * The cells a recompute visits: the changed cells and their transitive dependents (by value
+ * edges), in topological order. Deleted cells are included; they compute nothing.
+ */
+export const visitOrder = (workbook: WorkbookGraph, changed: readonly CellId[]): CellId[] => {
+  const { valueGraph, order } = workbook;
+  const changedSet = new Set(changed);
+  const inGraph = [...changedSet].filter((id) => hasNode(valueGraph, id));
+  const touched = new Set<CellId>([...changedSet, ...transitiveDependents(valueGraph, inGraph)]);
+  // Changed cells outside the graph depend on nothing and nothing depends on them.
+  const outside = [...changedSet].filter((id) => !hasNode(valueGraph, id)).sort(compareIds);
+  return [...outside, ...order.filter((id) => touched.has(id))];
+};
+
 type RunOutcome =
   | { readonly kind: 'done'; readonly value: CellValue }
   | { readonly kind: 'failed' }
@@ -84,13 +98,7 @@ class Recompute {
   }
 
   run(changed: readonly CellId[]): RecomputeResult {
-    const { valueGraph, order } = this.workbook;
-    const changedSet = new Set(changed);
-    const inGraph = [...changedSet].filter((id) => hasNode(valueGraph, id));
-    const touched = new Set<CellId>([...changedSet, ...transitiveDependents(valueGraph, inGraph)]);
-    // Changed cells outside the graph depend on nothing and nothing depends on them.
-    const outside = [...changedSet].filter((id) => !hasNode(valueGraph, id)).sort(compareIds);
-    for (const id of [...outside, ...order.filter((id) => touched.has(id))]) this.visit(id);
+    for (const id of visitOrder(this.workbook, changed)) this.visit(id);
 
     const styles = this.finalPhase();
     return {

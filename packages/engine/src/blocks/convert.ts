@@ -35,6 +35,9 @@ const SOURCES: Readonly<Record<Exclude<Target, 'array'>, readonly ValueKind[]>> 
   json: ['text', 'json'],
 };
 
+/** The source types each convert target accepts (for suggesting a conversion). */
+export { SOURCES as CONVERSION_SOURCES };
+
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 const numberFromText = (context: BlockContext, text: string): Decimal => {

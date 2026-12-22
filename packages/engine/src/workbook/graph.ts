@@ -98,7 +98,8 @@ export const linksOf = (schema: CellSchema): SchemaLinks => {
   return { reads, effects };
 };
 
-const labelOf = (entry: CellEntry): CellLabel => ({
+/** A cell as people name it (see CellLabel). */
+export const labelOf = (entry: CellEntry): CellLabel => ({
   cellId: entry.cell.id,
   tableId: entry.table.id,
   tableName: entry.table.name,
@@ -108,12 +109,15 @@ const labelOf = (entry: CellEntry): CellLabel => ({
   rowNumber: entry.rowIndex + 1,
 });
 
-/**
- * Builds the workbook's dependency graph. Fails when a cell ID repeats or the graph has a cycle;
- * a change that leads to either must be rejected. Cells whose row or column was deleted count
- * as deleted: their schemas do not run, and references to them are broken.
- */
-export const buildWorkbookGraph = (workbook: Workbook): WorkbookGraphResult => {
+export type CellIndexResult =
+  | { readonly ok: true; readonly cells: ReadonlyMap<CellId, CellEntry> }
+  | {
+      readonly ok: false;
+      readonly error: Extract<WorkbookGraphError, { code: 'InvalidWorkbook' }>;
+    };
+
+/** Every listed cell by ID, with where it sits. Fails when a cell ID repeats. */
+export const indexCells = (workbook: Workbook): CellIndexResult => {
   const cells = new Map<CellId, CellEntry>();
   for (const table of workbook.tables) {
     const rows = new Map(table.rows.map((row, index) => [row.id, index]));
@@ -133,6 +137,18 @@ export const buildWorkbookGraph = (workbook: Workbook): WorkbookGraphResult => {
       });
     }
   }
+  return { ok: true, cells };
+};
+
+/**
+ * Builds the workbook's dependency graph. Fails when a cell ID repeats or the graph has a cycle;
+ * a change that leads to either must be rejected. Cells whose row or column was deleted count
+ * as deleted: their schemas do not run, and references to them are broken.
+ */
+export const buildWorkbookGraph = (workbook: Workbook): WorkbookGraphResult => {
+  const indexed = indexCells(workbook);
+  if (!indexed.ok) return indexed;
+  const { cells } = indexed;
 
   const nodes = new Set<CellId>();
   const edges: GraphEdge<CellId>[] = [];

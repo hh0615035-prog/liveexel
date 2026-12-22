@@ -1062,6 +1062,130 @@
                     },
                     "kind": {
                       "type": "string",
+                      "const": "switch"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "cases": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "cases"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
                       "const": "math"
                     },
                     "config": {
@@ -1081,7 +1205,147 @@
                             "abs",
                             "round",
                             "sum",
-                            "average"
+                            "average",
+                            "floor",
+                            "ceil"
+                          ]
+                        },
+                        "decimals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "rounding": {
+                          "type": "string",
+                          "enum": [
+                            "halfAwayFromZero",
+                            "halfEven"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "aggregate"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "sum",
+                            "average",
+                            "count",
+                            "min",
+                            "max"
                           ]
                         }
                       },
@@ -1211,11 +1475,239 @@
                             "json",
                             "array"
                           ]
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
                         }
                       },
                       "required": [
                         "to"
                       ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "ifEmpty"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "clock"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
                       "additionalProperties": false
                     }
                   },
@@ -3322,6 +3814,130 @@
                     },
                     "kind": {
                       "type": "string",
+                      "const": "switch"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "cases": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "cases"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
                       "const": "math"
                     },
                     "config": {
@@ -3341,7 +3957,147 @@
                             "abs",
                             "round",
                             "sum",
-                            "average"
+                            "average",
+                            "floor",
+                            "ceil"
+                          ]
+                        },
+                        "decimals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "rounding": {
+                          "type": "string",
+                          "enum": [
+                            "halfAwayFromZero",
+                            "halfEven"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "aggregate"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "sum",
+                            "average",
+                            "count",
+                            "min",
+                            "max"
                           ]
                         }
                       },
@@ -3471,11 +4227,239 @@
                             "json",
                             "array"
                           ]
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
                         }
                       },
                       "required": [
                         "to"
                       ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "ifEmpty"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "clock"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
                       "additionalProperties": false
                     }
                   },
@@ -5514,6 +6498,130 @@
                     },
                     "kind": {
                       "type": "string",
+                      "const": "switch"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "cases": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/__schema0"
+                          }
+                        }
+                      },
+                      "required": [
+                        "cases"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
                       "const": "math"
                     },
                     "config": {
@@ -5533,7 +6641,147 @@
                             "abs",
                             "round",
                             "sum",
-                            "average"
+                            "average",
+                            "floor",
+                            "ceil"
+                          ]
+                        },
+                        "decimals": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        },
+                        "rounding": {
+                          "type": "string",
+                          "enum": [
+                            "halfAwayFromZero",
+                            "halfEven"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "aggregate"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "sum",
+                            "average",
+                            "count",
+                            "min",
+                            "max"
                           ]
                         }
                       },
@@ -5663,11 +6911,239 @@
                             "json",
                             "array"
                           ]
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
                         }
                       },
                       "required": [
                         "to"
                       ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "ifEmpty"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kindVersion",
+                    "inputs",
+                    "outputs",
+                    "kind",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "kindVersion": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "inputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "outputs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                          },
+                          "type": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "empty",
+                                  "number",
+                                  "text",
+                                  "boolean",
+                                  "datetime",
+                                  "currency",
+                                  "json",
+                                  "array"
+                                ]
+                              },
+                              {
+                                "type": "string",
+                                "const": "any"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "type"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "clock"
+                    },
+                    "config": {
+                      "type": "object",
+                      "properties": {},
                       "additionalProperties": false
                     }
                   },
@@ -7611,6 +9087,130 @@
                 },
                 "kind": {
                   "type": "string",
+                  "const": "switch"
+                },
+                "config": {
+                  "type": "object",
+                  "properties": {
+                    "cases": {
+                      "minItems": 1,
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/__schema0"
+                      }
+                    }
+                  },
+                  "required": [
+                    "cases"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "kindVersion",
+                "inputs",
+                "outputs",
+                "kind",
+                "config"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "kindVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "kind": {
+                  "type": "string",
                   "const": "math"
                 },
                 "config": {
@@ -7630,7 +9230,147 @@
                         "abs",
                         "round",
                         "sum",
-                        "average"
+                        "average",
+                        "floor",
+                        "ceil"
+                      ]
+                    },
+                    "decimals": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 20
+                    },
+                    "rounding": {
+                      "type": "string",
+                      "enum": [
+                        "halfAwayFromZero",
+                        "halfEven"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "kindVersion",
+                "inputs",
+                "outputs",
+                "kind",
+                "config"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "kindVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "aggregate"
+                },
+                "config": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string",
+                      "enum": [
+                        "sum",
+                        "average",
+                        "count",
+                        "min",
+                        "max"
                       ]
                     }
                   },
@@ -7760,11 +9500,239 @@
                         "json",
                         "array"
                       ]
+                    },
+                    "currency": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{3}$"
                     }
                   },
                   "required": [
                     "to"
                   ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "kindVersion",
+                "inputs",
+                "outputs",
+                "kind",
+                "config"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "kindVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "ifEmpty"
+                },
+                "config": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "kindVersion",
+                "inputs",
+                "outputs",
+                "kind",
+                "config"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                },
+                "kindVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "outputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                      },
+                      "type": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "number",
+                              "text",
+                              "boolean",
+                              "datetime",
+                              "currency",
+                              "json",
+                              "array"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "const": "any"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "clock"
+                },
+                "config": {
+                  "type": "object",
+                  "properties": {},
                   "additionalProperties": false
                 }
               },
@@ -9588,6 +11556,130 @@
           },
           "kind": {
             "type": "string",
+            "const": "switch"
+          },
+          "config": {
+            "type": "object",
+            "properties": {
+              "cases": {
+                "minItems": 1,
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema0"
+                }
+              }
+            },
+            "required": [
+              "cases"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kindVersion",
+          "inputs",
+          "outputs",
+          "kind",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "kind": {
+            "type": "string",
             "const": "math"
           },
           "config": {
@@ -9607,7 +11699,147 @@
                   "abs",
                   "round",
                   "sum",
-                  "average"
+                  "average",
+                  "floor",
+                  "ceil"
+                ]
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20
+              },
+              "rounding": {
+                "type": "string",
+                "enum": [
+                  "halfAwayFromZero",
+                  "halfEven"
+                ]
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kindVersion",
+          "inputs",
+          "outputs",
+          "kind",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "kind": {
+            "type": "string",
+            "const": "aggregate"
+          },
+          "config": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "sum",
+                  "average",
+                  "count",
+                  "min",
+                  "max"
                 ]
               }
             },
@@ -9737,11 +11969,239 @@
                   "json",
                   "array"
                 ]
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
               }
             },
             "required": [
               "to"
             ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kindVersion",
+          "inputs",
+          "outputs",
+          "kind",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "kind": {
+            "type": "string",
+            "const": "ifEmpty"
+          },
+          "config": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kindVersion",
+          "inputs",
+          "outputs",
+          "kind",
+          "config"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "kindVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "empty",
+                        "number",
+                        "text",
+                        "boolean",
+                        "datetime",
+                        "currency",
+                        "json",
+                        "array"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "any"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "kind": {
+            "type": "string",
+            "const": "clock"
+          },
+          "config": {
+            "type": "object",
+            "properties": {},
             "additionalProperties": false
           }
         },

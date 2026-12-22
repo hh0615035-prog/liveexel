@@ -1,6 +1,12 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { CELL_SCHEMA_VERSION, CellSchema, SchemaNode, type NodeKind } from './cell-schema.js';
-import { maxNodesPerSchema, maxNotifyMessageLength, maxRepeatIterations } from './limits.js';
+import {
+  maxNodesPerSchema,
+  maxNotifyMessageLength,
+  maxRepeatIterations,
+  maxRoundDecimals,
+  maxSwitchCases,
+} from './limits.js';
 
 const ports = { inputs: [], outputs: [{ key: 'value', type: 'any' }] };
 const emptyBody = { schemaVersion: CELL_SCHEMA_VERSION, nodes: [], edges: [] };
@@ -11,8 +17,12 @@ const validConfigs: Record<NodeKind, unknown> = {
   constant: { value: { type: 'number', value: '42' } },
   cellRef: { ref: cellRef },
   logic: { op: 'if' },
-  math: { op: 'add' },
-  convert: { to: 'text' },
+  switch: { cases: [{ type: 'text', value: 'a' }] },
+  math: { op: 'round', decimals: 2, rounding: 'halfEven' },
+  aggregate: { op: 'count' },
+  convert: { to: 'currency', currency: 'EUR' },
+  ifEmpty: {},
+  clock: {},
   repeat: { iterations: 10, body: emptyBody },
   map: { body: emptyBody },
   httpGet: {
@@ -48,6 +58,16 @@ describe('SchemaNode', () => {
     expect(SchemaNode.safeParse(node(kind, config)).success).toBe(true);
   });
 
+  it.each([
+    ['math', { op: 'add' }],
+    ['math', { op: 'sum' }],
+    ['math', { op: 'floor' }],
+    ['convert', { to: 'text' }],
+    ['logic', { op: 'lte' }],
+  ])('still accepts configs without the new optional fields: %s %j', (kind, config) => {
+    expect(SchemaNode.safeParse(node(kind, config)).success).toBe(true);
+  });
+
   it('accepts httpGet without the optional secretRef and sample', () => {
     const config = { urlTemplate: 'https://example.com', cacheTtlSeconds: 0 };
     expect(SchemaNode.safeParse(node('httpGet', config)).success).toBe(true);
@@ -60,6 +80,21 @@ describe('SchemaNode', () => {
     ['config of another kind', node('math', { value: { type: 'empty' } })],
     ['unknown math op', node('math', { op: 'sqrt' })],
     ['convert to empty', node('convert', { to: 'empty' })],
+    ['convert to a bad currency code', node('convert', { to: 'currency', currency: 'usd' })],
+    ['switch without cases', node('switch', { cases: [] })],
+    [
+      'switch above maxSwitchCases',
+      node('switch', {
+        cases: Array.from({ length: maxSwitchCases + 1 }, () => ({ type: 'empty' })),
+      }),
+    ],
+    ['round with negative decimals', node('math', { op: 'round', decimals: -1 })],
+    ['round above maxRoundDecimals', node('math', { op: 'round', decimals: maxRoundDecimals + 1 })],
+    ['round with fractional decimals', node('math', { op: 'round', decimals: 1.5 })],
+    ['unknown rounding mode', node('math', { op: 'round', rounding: 'up' })],
+    ['unknown aggregate op', node('aggregate', { op: 'median' })],
+    ['clock with config', node('clock', { now: '2026-01-01T00:00:00Z' })],
+    ['ifEmpty with config', node('ifEmpty', { fallback: 1 })],
     ['repeat with 0 iterations', node('repeat', { iterations: 0, body: emptyBody })],
     [
       'repeat above maxRepeatIterations',

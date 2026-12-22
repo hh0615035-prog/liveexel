@@ -1,5 +1,7 @@
 export const packageName = '@livetables/engine';
 
+export * from './blocks/index.js';
+
 export {
   UnknownNodeError,
   compareIds,

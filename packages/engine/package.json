@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": {
+      "livetables-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -14,6 +15,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@livetables/contracts": "workspace:*",
+    "decimal.js": "catalog:"
   },
   "devDependencies": {
     "eslint": "catalog:",

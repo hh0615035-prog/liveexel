@@ -5,10 +5,12 @@ import {
   maxNodesPerSchema,
   maxNotifyMessageLength,
   maxRepeatIterations,
+  maxRoundDecimals,
+  maxSwitchCases,
 } from './limits.js';
 import { CellReference } from './reference.js';
 import { CellStyle } from './style.js';
-import { CellValue, ValueKind } from './values.js';
+import { CellValue, CurrencyCode, ValueKind } from './values.js';
 
 /** Data format version of a cell schema. Bump it only together with a migration. */
 export const CELL_SCHEMA_VERSION = 1;
@@ -74,11 +76,27 @@ export const LogicOperator = z.enum([
   'lt',
   'lte',
 ]);
+export const LogicConfig = z.object({ op: LogicOperator }).strict();
 export const LogicNode = z
   .object({
     ...nodeBase,
     kind: z.literal('logic'),
-    config: z.object({ op: LogicOperator }).strict(),
+    config: LogicConfig,
+  })
+  .strict();
+
+/**
+ * Picks the input of the first case whose value equals the `value` input (same type and value),
+ * or the `default` input. Case `i` is read from input port `case<i>` (`case0`, `case1`, …).
+ */
+export const SwitchConfig = z
+  .object({ cases: z.array(CellValue).min(1).max(maxSwitchCases) })
+  .strict();
+export const SwitchNode = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('switch'),
+    config: SwitchConfig,
   })
   .strict();
 
@@ -95,20 +113,76 @@ export const MathOperator = z.enum([
   'round',
   'sum',
   'average',
+  'floor',
+  'ceil',
 ]);
+
+/**
+ * How `round` resolves a tie: half away from zero (2.5 → 3, -2.5 → -3, the default) or half to
+ * even, also called banker's rounding (2.5 → 2, 3.5 → 4).
+ */
+export const RoundingMode = z.enum(['halfAwayFromZero', 'halfEven']);
+export type RoundingMode = z.infer<typeof RoundingMode>;
+
+/** `decimals` and `rounding` apply to `round` only (defaults: 0 decimals, halfAwayFromZero). */
+export const MathConfig = z
+  .object({
+    op: MathOperator,
+    decimals: z.int().min(0).max(maxRoundDecimals).optional(),
+    rounding: RoundingMode.optional(),
+  })
+  .strict();
 export const MathNode = z
   .object({
     ...nodeBase,
     kind: z.literal('math'),
-    config: z.object({ op: MathOperator }).strict(),
+    config: MathConfig,
   })
   .strict();
 
+/** Aggregates over the items of an array input (a column): empty items are skipped. */
+export const AggregateOperator = z.enum(['sum', 'average', 'count', 'min', 'max']);
+export const AggregateConfig = z.object({ op: AggregateOperator }).strict();
+export const AggregateNode = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('aggregate'),
+    config: AggregateConfig,
+  })
+  .strict();
+
+/** Explicit type conversion. `currency` is the target code, required when `to` is currency. */
+export const ConvertConfig = z
+  .object({ to: ValueKind.exclude(['empty']), currency: CurrencyCode.optional() })
+  .strict();
 export const ConvertNode = z
   .object({
     ...nodeBase,
     kind: z.literal('convert'),
-    config: z.object({ to: ValueKind.exclude(['empty']) }).strict(),
+    config: ConvertConfig,
+  })
+  .strict();
+
+/** Passes its `value` input through, or its `fallback` input when `value` is empty. */
+export const IfEmptyConfig = z.object({}).strict();
+export const IfEmptyNode = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('ifEmpty'),
+    config: IfEmptyConfig,
+  })
+  .strict();
+
+/**
+ * Input block holding the current time. Its value is supplied by the caller of the engine and
+ * never read from the system clock, so runs stay deterministic and replayable.
+ */
+export const ClockConfig = z.object({}).strict();
+export const ClockNode = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('clock'),
+    config: ClockConfig,
   })
   .strict();
 
@@ -217,8 +291,12 @@ export const SchemaNode = z.discriminatedUnion('kind', [
   ConstantNode,
   CellRefNode,
   LogicNode,
+  SwitchNode,
   MathNode,
+  AggregateNode,
   ConvertNode,
+  IfEmptyNode,
+  ClockNode,
   RepeatNode,
   MapNode,
   HttpGetNode,

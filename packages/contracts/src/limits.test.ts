@@ -8,9 +8,13 @@ describe('limits', () => {
     expect(Object.keys(limits).sort()).toEqual(
       [
         'maxCellsWithSchemaPerWorkbook',
+        'maxDecimalExponent',
+        'maxRoundDecimals',
+        'maxSwitchCases',
         'maxDepth',
         'maxIdLength',
         'maxIdempotencyKeyLength',
+        'maxJsonDepth',
         'maxLogRedactionDepth',
         'maxLogStringLength',
         'maxMessageKeyLength',

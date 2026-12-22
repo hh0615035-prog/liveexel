@@ -74,3 +74,18 @@ export const maxLogRedactionDepth = 20;
 
 /** Longest string a log entry keeps; longer ones are cut (also bounds redaction time). */
 export const maxLogStringLength = 8_192;
+
+/** Most cases one `switch` block may list. */
+export const maxSwitchCases = 100;
+
+/** Most decimal places `round` may keep. */
+export const maxRoundDecimals = 20;
+
+/**
+ * Largest decimal exponent a number may reach (|x| < 10^(this + 1)); larger results are an
+ * overflow error. Smaller than 10^-this rounds to zero. Bounds the length of number strings.
+ */
+export const maxDecimalExponent = 1_000;
+
+/** Deepest nesting of arrays and objects in a JSON value built from text (jsonParse). */
+export const maxJsonDepth = 100;

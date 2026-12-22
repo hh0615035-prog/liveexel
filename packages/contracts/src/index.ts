@@ -8,6 +8,7 @@ export * from './ids.js';
 export * from './json-schema.js';
 export * from './limits.js';
 export * from './migrations.js';
+export * from './operation.js';
 export * from './reference.js';
 export * from './role.js';
 export * from './settings.js';

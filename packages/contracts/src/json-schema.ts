@@ -9,6 +9,7 @@ import {
   CustomBlockId,
   MemberId,
   NodeId,
+  OperationId,
   RequestId,
   RowId,
   SecretRef,
@@ -21,7 +22,8 @@ import { Role } from './role.js';
 import { CellSettings } from './settings.js';
 import { CellStyle } from './style.js';
 import { CellValue } from './values.js';
-import { Cell, Column, Row, Table, Workbook } from './workbook.js';
+import { Operation } from './operation.js';
+import { Cell, Column, MergedRange, Row, Table, Workbook } from './workbook.js';
 
 /**
  * JSON Schema (draft 2020-12) for every contract, generated from the zod schemas so the two
@@ -39,11 +41,14 @@ export const jsonSchemas = {
   SecretRef: z.toJSONSchema(SecretRef),
   MemberId: z.toJSONSchema(MemberId),
   CustomBlockId: z.toJSONSchema(CustomBlockId),
+  OperationId: z.toJSONSchema(OperationId),
   Workbook: z.toJSONSchema(Workbook),
   Table: z.toJSONSchema(Table),
   Column: z.toJSONSchema(Column),
   Row: z.toJSONSchema(Row),
   Cell: z.toJSONSchema(Cell),
+  MergedRange: z.toJSONSchema(MergedRange),
+  Operation: z.toJSONSchema(Operation),
   CellValue: z.toJSONSchema(CellValue),
   CellStyle: z.toJSONSchema(CellStyle),
   CellSettings: z.toJSONSchema(CellSettings),

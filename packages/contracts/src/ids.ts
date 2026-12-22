@@ -46,6 +46,10 @@ export type MemberId = z.infer<typeof MemberId>;
 export const RequestId = opaqueId().brand<'RequestId'>();
 export type RequestId = z.infer<typeof RequestId>;
 
+/** One workbook change (an Operation), supplied by whoever creates it. */
+export const OperationId = opaqueId().brand<'OperationId'>();
+export type OperationId = z.infer<typeof OperationId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

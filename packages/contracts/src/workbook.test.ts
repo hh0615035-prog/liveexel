@@ -61,6 +61,20 @@ describe('Workbook', () => {
     expect(Workbook.parse(workbook)).toEqual(workbook);
   });
 
+  it('still opens a workbook saved before merged cells existed (no merges field)', () => {
+    expect('merges' in table).toBe(false);
+    expect(Workbook.safeParse(workbook).success).toBe(true);
+  });
+
+  it('accepts merged ranges', () => {
+    const merges = [
+      { topRowId: 'r1', leftColumnId: 'col1', bottomRowId: 'r2', rightColumnId: 'col1' },
+    ];
+    expect(
+      Workbook.parse({ ...workbook, tables: [{ ...table, merges }] }).tables[0]?.merges,
+    ).toEqual(merges);
+  });
+
   it('accepts an empty workbook at a later revision', () => {
     expect(Workbook.safeParse({ ...workbook, tables: [], revision: 17 }).success).toBe(true);
   });
@@ -108,6 +122,11 @@ describe('Table', () => {
     ],
   ])('rejects %s', (_case, value) => {
     expect(Table.safeParse(value).success).toBe(false);
+  });
+
+  it('rejects a merged range without all four corners', () => {
+    const merges = [{ topRowId: 'r1', leftColumnId: 'col1', bottomRowId: 'r2' }];
+    expect(Table.safeParse({ ...table, merges }).success).toBe(false);
   });
 
   it(`rejects more than ${String(maxRowsPerTable)} rows`, () => {

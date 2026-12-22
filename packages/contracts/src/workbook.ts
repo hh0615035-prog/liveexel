@@ -21,16 +21,24 @@ export const CanvasSize = z
   .strict();
 export type CanvasSize = z.infer<typeof CanvasSize>;
 
+/** The kind of value a column holds. */
+export const ColumnType = ValueKind.exclude(['empty']);
+export type ColumnType = z.infer<typeof ColumnType>;
+
+/** Column width in pixels. */
+export const ColumnWidth = z.number().positive();
+
+/** Display format pattern, e.g. "0.00" or "yyyy-MM-dd". */
+export const ColumnFormat = z.string().max(maxNameLength);
+
 export const Column = z
   .object({
     id: ColumnId,
     name: DisplayName,
-    /** The kind of value this column holds. */
-    type: ValueKind.exclude(['empty']),
-    /** Width in pixels. */
-    width: z.number().positive(),
-    /** Display format pattern, e.g. "0.00" or "yyyy-MM-dd". Absent: the type's default format. */
-    format: z.string().max(maxNameLength).optional(),
+    type: ColumnType,
+    width: ColumnWidth,
+    /** Absent: the type's default format. */
+    format: ColumnFormat.optional(),
   })
   .strict();
 export type Column = z.infer<typeof Column>;
@@ -59,6 +67,17 @@ export const Cell = z
   .strict();
 export type Cell = z.infer<typeof Cell>;
 
+/**
+ * A rectangle of merged cells, from its top row and left column to its bottom row and right
+ * column (inclusive, by the table's row and column order). The top-left cell, the anchor, shows
+ * the value; the other cells are covered. Merges are static: no cell inside one has a schema,
+ * and covered cells stay empty.
+ */
+export const MergedRange = z
+  .object({ topRowId: RowId, leftColumnId: ColumnId, bottomRowId: RowId, rightColumnId: ColumnId })
+  .strict();
+export type MergedRange = z.infer<typeof MergedRange>;
+
 /** A grid placed at an x,y position on the 2D canvas. Cells not listed are empty. */
 export const Table = z
   .object({
@@ -69,6 +88,8 @@ export const Table = z
     columns: z.array(Column),
     rows: z.array(Row).max(maxRowsPerTable),
     cells: z.array(Cell),
+    /** Merged cell ranges. Absent: none (workbooks saved before merging existed). */
+    merges: z.array(MergedRange).optional(),
   })
   .strict();
 export type Table = z.infer<typeof Table>;

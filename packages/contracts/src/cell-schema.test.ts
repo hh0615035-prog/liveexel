@@ -33,8 +33,8 @@ const validConfigs: Record<NodeKind, unknown> = {
     sample: { type: 'json', value: { rate: 1.1 } },
   },
   notify: { channel: 'email', message: 'Price changed', recipients: ['m1', 'm2'] },
-  setStyle: { target: cellRef, style: { backgroundColor: '#FF0000', bold: true } },
-  sendToCell: { target: cellRef },
+  setStyle: { target: cellRef, style: { backgroundColor: '#FF0000', bold: true }, priority: 2 },
+  sendToCell: { target: cellRef, priority: -1 },
   customBlock: { blockId: 'blk_1' },
   comment: { text: 'Converts EUR to USD' },
 };
@@ -65,6 +65,8 @@ describe('SchemaNode', () => {
     ['math', { op: 'floor' }],
     ['convert', { to: 'text' }],
     ['logic', { op: 'lte' }],
+    ['setStyle', { target: cellRef, style: { italic: true } }],
+    ['sendToCell', { target: cellRef }],
   ])('still accepts configs without the new optional fields: %s %j', (kind, config) => {
     expect(SchemaNode.safeParse(node(kind, config)).success).toBe(true);
   });
@@ -141,6 +143,14 @@ describe('SchemaNode', () => {
     [
       'sendToCell to a table',
       node('sendToCell', { target: { kind: 'table', id: 't1', label: 'T' } }),
+    ],
+    [
+      'sendToCell with a fractional priority',
+      node('sendToCell', { target: cellRef, priority: 0.5 }),
+    ],
+    [
+      'setStyle with a text priority',
+      node('setStyle', { target: cellRef, style: {}, priority: 'high' }),
     ],
     ['bad port type', node('math', { op: 'add' }, { inputs: [{ key: 'a', type: 'float' }] })],
     ['bad port key', node('math', { op: 'add' }, { inputs: [{ key: '1a', type: 'number' }] })],

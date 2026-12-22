@@ -814,3 +814,89 @@ describe('external blocks', () => {
     expect(marker in globalThis).toBe(false);
   });
 });
+
+describe('effects', () => {
+  const target = { kind: 'cell', id: 'T1', label: 'Total 1' };
+  const styled = (inputs: Ports, config: Record<string, unknown> = {}) =>
+    node('paint', 'setStyle', { target, style: { bold: true }, ...config }, inputs);
+
+  it('declares effects without applying them', () => {
+    const schema = schemaOf(
+      [cellRef('a', 'A1'), node('send', 'sendToCell', { target, priority: 3 }), styled([])],
+      [edge('a', 'value', 'send', 'value')],
+    );
+    const result = evaluate(schema, { A1: num('7') });
+    expect(result.effects).toEqual([
+      { kind: 'setStyle', target: 'T1', priority: 0, sourceNodeId: 'paint', style: { bold: true } },
+      { kind: 'sendToCell', target: 'T1', priority: 3, sourceNodeId: 'send', value: num('7') },
+    ]);
+    // The cellRef feeds the effect, so it is not a sink: this schema has no value.
+    expect(result.value).toEqual(empty);
+  });
+
+  it('sends nothing while the value is Empty', () => {
+    const schema = schemaOf(
+      [cellRef('a', 'A1'), node('send', 'sendToCell', { target })],
+      [edge('a', 'value', 'send', 'value')],
+    );
+    expect(evaluate(schema).effects).toEqual([]);
+  });
+
+  it('sendToCell has exactly one input, value', () => {
+    const schema = schemaOf(
+      [constant('c', num('1')), node('send', 'sendToCell', { target }, ['when'])],
+      [edge('c', 'value', 'send', 'when')],
+    );
+    expect(evaluate(schema).errors).toEqual([
+      { code: 'InvalidSchema', reason: 'unknownPort', nodeId: 'send', port: 'when', scope: [] },
+    ]);
+  });
+
+  it.each([
+    [{ type: 'boolean', value: true }, 1],
+    [num('0'), 1],
+    [text(''), 1],
+    [{ type: 'boolean', value: false }, 0],
+    [empty, 0],
+  ] as const)('setStyle with condition %j applies %i time(s)', (condition, times) => {
+    const schema = schemaOf(
+      [constant('c', condition), styled(['when'])],
+      [edge('c', 'value', 'paint', 'when')],
+    );
+    expect(evaluate(schema).effects).toHaveLength(times);
+  });
+
+  it('declares no effects when the run stops', () => {
+    const schema = schemaOf([
+      styled([]),
+      node('loop', 'repeat', {
+        iterations: 50,
+        body: { schemaVersion: CELL_SCHEMA_VERSION, nodes: [bodyInput('i', 'index')], edges: [] },
+      }),
+    ]);
+    expect(evaluate(schema).effects).toHaveLength(1);
+    expect(evaluate(schema, {}, {}, { maxSteps: 5 }).effects).toEqual([]);
+  });
+
+  it.each([
+    ['setStyle', { target, style: {} }],
+    ['sendToCell', { target }],
+  ])('rejects %s inside a body', (kind, config) => {
+    const schema = schemaOf([
+      node('loop', 'repeat', {
+        iterations: 2,
+        body: { schemaVersion: CELL_SCHEMA_VERSION, nodes: [node('fx', kind, config)], edges: [] },
+      }),
+    ]);
+    const result = evaluate(schema);
+    expect(result.errors).toEqual([
+      {
+        code: 'InvalidSchema',
+        reason: 'effectInBody',
+        nodeId: 'fx',
+        scope: [{ nodeId: 'loop', iteration: 0 }],
+      },
+    ]);
+    expect(result.effects).toEqual([]);
+  });
+});

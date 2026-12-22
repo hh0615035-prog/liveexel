@@ -1,5 +1,12 @@
 // Public types of schema evaluation: what the host passes in and what it gets back.
-import type { CellValue, MemberId, NodeId, SecretRef, UtcDateTime } from '@livetables/contracts';
+import type {
+  CellValue,
+  Effect,
+  MemberId,
+  NodeId,
+  SecretRef,
+  UtcDateTime,
+} from '@livetables/contracts';
 import type { BlockError } from '../blocks/errors.js';
 
 /** What the host supplies about the world. Nothing else is read by the engine. */
@@ -80,6 +87,7 @@ export type InvalidSchemaReason =
   | 'unknownPort'
   | 'duplicateInput'
   | 'externalInBody'
+  | 'effectInBody'
   | 'bodyInputOutsideBody';
 
 export type EvaluationError =
@@ -136,5 +144,10 @@ export interface EvaluationResult {
    * requests. Empty when the run stopped on a budget or a schema error.
    */
   readonly externalRequests: readonly ExternalRequest[];
+  /**
+   * Effects the schema declares (setStyle, sendToCell), in evaluation order. Never applied here:
+   * the workbook applies them in its final phase. Empty when the run stopped.
+   */
+  readonly effects: readonly Effect[];
   readonly budgetUsed: BudgetUsed;
 }

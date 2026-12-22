@@ -2,6 +2,7 @@ export const packageName = '@livetables/engine';
 
 export * from './blocks/index.js';
 export * from './schema/index.js';
+export * from './workbook/index.js';
 
 export {
   UnknownNodeError,

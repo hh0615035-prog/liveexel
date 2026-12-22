@@ -272,21 +272,32 @@ export const NotifyNode = z
   })
   .strict();
 
-/** Declares a style effect on another cell. */
+/**
+ * Rank of an effect when several target the same cell property: the higher priority wins, ties
+ * go to the lower node ID. Absent: 0.
+ */
+export const EffectPriority = z.int();
+
+/**
+ * Declares a style effect on a cell. It applies when every input is present (not Empty) and none
+ * is the boolean false, so a condition can be wired to any input; without inputs it always applies.
+ */
 export const SetStyleNode = z
   .object({
     ...nodeBase,
     kind: z.literal('setStyle'),
-    config: z.object({ target: CellReference, style: CellStyle }).strict(),
+    config: z
+      .object({ target: CellReference, style: CellStyle, priority: EffectPriority.optional() })
+      .strict(),
   })
   .strict();
 
-/** Declares an effect that sends this node's input value to another cell. */
+/** Declares an effect that sends this node's `value` input (when not Empty) to another cell. */
 export const SendToCellNode = z
   .object({
     ...nodeBase,
     kind: z.literal('sendToCell'),
-    config: z.object({ target: CellReference }).strict(),
+    config: z.object({ target: CellReference, priority: EffectPriority.optional() }).strict(),
   })
   .strict();
 

@@ -50,8 +50,9 @@ const fixedPorts = (
       return { inputs: declaredInputs, outputs: [VALUE] };
     case 'notify':
     case 'setStyle':
-    case 'sendToCell':
       return { inputs: declaredInputs, outputs: [] };
+    case 'sendToCell':
+      return { inputs: [VALUE], outputs: [] };
     case 'comment':
       return { inputs: [], outputs: [] };
     default:
@@ -117,6 +118,10 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
     if (depth > 0 && (node.kind === 'httpGet' || node.kind === 'notify')) {
       // External results are keyed by node ID, which cannot tell iterations apart.
       structural({ code: 'InvalidSchema', reason: 'externalInBody', nodeId: node.id, scope });
+    }
+    if (depth > 0 && (node.kind === 'setStyle' || node.kind === 'sendToCell')) {
+      // One effect per node: iterations would compete for the same target.
+      structural({ code: 'InvalidSchema', reason: 'effectInBody', nodeId: node.id, scope });
     }
 
     let prepared: PreparedBlock | undefined;

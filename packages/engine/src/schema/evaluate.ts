@@ -5,6 +5,7 @@
 import {
   CellSchema,
   CellValue,
+  type Effect,
   maxDepth,
   maxMillis,
   maxNotifyMessageLength,
@@ -91,6 +92,7 @@ class Run {
   readonly trace: TraceEntry[] = [];
   readonly errors: EvaluationError[] = [];
   readonly requests: ExternalRequest[] = [];
+  readonly effects: Effect[] = [];
   readonly compiled = new Map<CellSchema, CompiledSchema>();
   readonly start: number;
   steps = 0;
@@ -272,10 +274,36 @@ class Run {
         });
         return {};
       }
-      case 'setStyle':
-      case 'sendToCell':
+      case 'setStyle': {
+        // Applies when every input is present and none is false (inputs act as conditions).
+        const off = Object.values(inputs).some(
+          (value) => value.type === 'empty' || (value.type === 'boolean' && !value.value),
+        );
+        if (!off) {
+          this.effects.push({
+            kind: 'setStyle',
+            target: node.config.target.id,
+            priority: node.config.priority ?? 0,
+            sourceNodeId: node.id,
+            style: node.config.style,
+          });
+        }
+        return {};
+      }
+      case 'sendToCell': {
+        const value = inputs['value'] ?? EMPTY;
+        if (value.type !== 'empty') {
+          this.effects.push({
+            kind: 'sendToCell',
+            target: node.config.target.id,
+            priority: node.config.priority ?? 0,
+            sourceNodeId: node.id,
+            value,
+          });
+        }
+        return {};
+      }
       case 'comment':
-        // Effects are declared, not applied, by the engine (collected in a later step).
         return {};
       default:
         // Registry kinds have `prepared` or are broken; customBlock is broken.
@@ -355,6 +383,7 @@ class Run {
       trace: this.trace,
       errors: this.errors,
       externalRequests: stopped ? [] : this.requests,
+      effects: stopped ? [] : this.effects,
       budgetUsed: {
         steps: this.steps,
         depth: this.deepest,
@@ -429,6 +458,7 @@ export const evaluateSchema = (
       trace: [],
       errors: [{ code: 'InternalError', scope: [] }],
       externalRequests: [],
+      effects: [],
       budgetUsed: { steps: 0, depth: 0, millis: 0, repeatIterations: 0 },
     };
   }

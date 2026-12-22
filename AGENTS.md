@@ -26,6 +26,10 @@ Keep this section accurate. Update it whenever a script changes. Never invent co
 - Install: `pnpm install`
 - Typecheck / lint / test: `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`
 - Build: `pnpm -r build`
+- Root scripts (run from the repository root; they also cover root tooling such as the import-boundary tests):
+  - `pnpm typecheck`, `pnpm lint` (ESLint + Prettier check), `pnpm test`, `pnpm build`
+  - `pnpm format`: rewrite files with Prettier
+  - `pnpm run ci` (not `pnpm ci`, which is pnpm's built-in clean install): the same steps as the GitHub Actions workflow (`.github/workflows/ci.yml`): `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm audit --audit-level high` (fails only on high or critical findings)
 
 Only the commands above exist at the start. Each later step that adds a script (dev, CI, secret scan, database, migrations, seed) must add it here. Do not call a command that is not listed.
 

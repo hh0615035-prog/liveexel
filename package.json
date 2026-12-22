@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r typecheck && tsc -p tsconfig.json --noEmit",
     "lint": "pnpm -r lint && eslint eslint.config.js vitest.config.ts tooling && prettier --check .",
     "test": "pnpm -r test && vitest run",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "ci": "pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm test && pnpm audit --audit-level high"
   },
   "devDependencies": {
     "@eslint/js": "catalog:",

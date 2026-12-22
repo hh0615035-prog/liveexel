@@ -186,7 +186,11 @@ export const ClockNode = z
   })
   .strict();
 
-/** Runs its body a fixed number of times (bounded by `maxRepeatIterations`). */
+/**
+ * Runs its body a fixed number of times (bounded by `maxRepeatIterations`). Input `initial` is
+ * the first `previous` value; outputs `value` (the last iteration's body value) and `values` (all
+ * of them, as an array).
+ */
 export const RepeatNode = z
   .object({
     ...nodeBase,
@@ -202,7 +206,10 @@ export const RepeatNode = z
   })
   .strict();
 
-/** Runs its body once per item of an input array (bounded by `maxRepeatIterations`). */
+/**
+ * Runs its body once per item of its `array` input (bounded by `maxRepeatIterations`). Output
+ * `value` is the array of the body values, in item order.
+ */
 export const MapNode = z
   .object({
     ...nodeBase,
@@ -217,6 +224,20 @@ export const MapNode = z
   })
   .strict();
 
+/**
+ * Inside a repeat or map body only: reads the current iteration. `index` is the 0-based
+ * iteration number, `item` the current array item (map), `previous` the body value of the
+ * previous iteration (the repeat's `initial` input, or Empty, for the first one).
+ */
+export const BodyInputSource = z.enum(['index', 'item', 'previous']);
+export const BodyInputConfig = z.object({ source: BodyInputSource }).strict();
+export const BodyInputNode = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('bodyInput'),
+    config: BodyInputConfig,
+  })
+  .strict();
 /**
  * HTTP GET performed by the host, never by the engine. https only; placeholders such as
  * {query} in the template are filled from input ports.
@@ -305,6 +326,7 @@ export const SchemaNode = z.discriminatedUnion('kind', [
   SendToCellNode,
   CustomBlockNode,
   CommentNode,
+  BodyInputNode,
 ]);
 export type SchemaNode = z.infer<typeof SchemaNode>;
 export type NodeKind = SchemaNode['kind'];

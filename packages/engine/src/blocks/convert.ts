@@ -62,7 +62,8 @@ const toNumber = (context: BlockContext, value: CellValue): Decimal => {
   }
 };
 
-const toText = (context: BlockContext, value: CellValue): string => {
+/** Text form of a value, as convert to text gives it (used for templates too). */
+export const toText = (context: BlockContext, value: CellValue): string => {
   switch (value.type) {
     case 'text':
       return value.value;

@@ -23,6 +23,7 @@ const validConfigs: Record<NodeKind, unknown> = {
   convert: { to: 'currency', currency: 'EUR' },
   ifEmpty: {},
   clock: {},
+  bodyInput: { source: 'item' },
   repeat: { iterations: 10, body: emptyBody },
   map: { body: emptyBody },
   httpGet: {
@@ -95,6 +96,7 @@ describe('SchemaNode', () => {
     ['unknown aggregate op', node('aggregate', { op: 'median' })],
     ['clock with config', node('clock', { now: '2026-01-01T00:00:00Z' })],
     ['ifEmpty with config', node('ifEmpty', { fallback: 1 })],
+    ['bodyInput from an unknown source', node('bodyInput', { source: 'accumulator' })],
     ['repeat with 0 iterations', node('repeat', { iterations: 0, body: emptyBody })],
     [
       'repeat above maxRepeatIterations',

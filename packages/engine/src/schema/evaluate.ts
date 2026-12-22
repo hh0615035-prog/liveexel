@@ -1,0 +1,465 @@
+// evaluateSchema: runs a cell's schema. Pure: everything comes from the arguments (cell values,
+// external results, the current time and an injected clock for the time budget). External
+// blocks never run here: they become requests for the host. Never throws: every problem is an
+// entry in `errors`, and a budget that runs out stops the run with BUDGET_EXCEEDED.
+import {
+  CellSchema,
+  CellValue,
+  maxDepth,
+  maxMillis,
+  maxNotifyMessageLength,
+  maxRepeatIterations,
+  maxSteps,
+  type NodeId,
+  type SchemaNode,
+} from '@livetables/contracts';
+import { toText } from '../blocks/convert.js';
+import type { BlockContext } from '../blocks/define.js';
+import { BlockFailure, invalidValue, typeMismatch } from '../blocks/errors.js';
+import { EMPTY } from '../blocks/values.js';
+import { compileSchema, type CompiledNode, type CompiledSchema } from './compile.js';
+import { fillTemplate } from './templates.js';
+import type {
+  BudgetLimit,
+  EvaluationError,
+  EvaluationLimits,
+  EvaluationResult,
+  ExternalRequest,
+  ExternalResults,
+  Scope,
+  SchemaInputs,
+  TraceEntry,
+} from './types.js';
+
+/** The limits from contracts' limits.ts, with the host's clock. */
+export const defaultEvaluationLimits = (clock: () => number): EvaluationLimits => ({
+  maxSteps,
+  maxDepth,
+  maxMillis,
+  maxRepeatIterations,
+  clock,
+});
+
+/** A caller may lower a limit but never raise it above contracts' value. */
+const capped = (value: number, max: number): number =>
+  Number.isFinite(value) ? Math.max(0, Math.min(Math.floor(value), max)) : max;
+
+type Outputs = Readonly<Record<string, CellValue>>;
+
+/** What a body's bodyInput nodes read. */
+interface BodyFrame {
+  readonly index: CellValue;
+  readonly item: CellValue;
+  readonly previous: CellValue;
+}
+
+/** Stops the whole run; caught by evaluateSchema. */
+class BudgetStop extends Error {
+  readonly error: EvaluationError;
+  constructor(error: EvaluationError) {
+    super('BUDGET_EXCEEDED');
+    this.error = error;
+  }
+}
+
+const numberValue = (n: number): CellValue => ({ type: 'number', value: String(n) });
+
+/** Static nesting depth of bodies, without recursion (runs before schema validation). */
+const nestingDepth = (schema: unknown): number => {
+  let deepest = 0;
+  const stack: { readonly schema: unknown; readonly depth: number }[] = [{ schema, depth: 0 }];
+  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
+    deepest = Math.max(deepest, entry.depth);
+    const nodes: unknown =
+      typeof entry.schema === 'object' && entry.schema !== null && 'nodes' in entry.schema
+        ? entry.schema.nodes
+        : undefined;
+    if (!Array.isArray(nodes)) continue;
+    for (const node of nodes as unknown[]) {
+      if (typeof node !== 'object' || node === null || !('config' in node)) continue;
+      const { config } = node;
+      if (typeof config === 'object' && config !== null && 'body' in config) {
+        stack.push({ schema: config.body, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return deepest;
+};
+
+class Run {
+  readonly limits: Omit<EvaluationLimits, 'clock'>;
+  readonly trace: TraceEntry[] = [];
+  readonly errors: EvaluationError[] = [];
+  readonly requests: ExternalRequest[] = [];
+  readonly compiled = new Map<CellSchema, CompiledSchema>();
+  readonly start: number;
+  steps = 0;
+  deepest = 0;
+  mostIterations = 0;
+
+  constructor(
+    readonly inputs: SchemaInputs,
+    readonly external: ExternalResults,
+    readonly clock: () => number,
+    limits: EvaluationLimits,
+  ) {
+    this.limits = {
+      maxSteps: capped(limits.maxSteps, maxSteps),
+      maxDepth: capped(limits.maxDepth, maxDepth),
+      maxMillis: capped(limits.maxMillis, maxMillis),
+      maxRepeatIterations: capped(limits.maxRepeatIterations, maxRepeatIterations),
+    };
+    this.start = clock();
+  }
+
+  elapsed(): number {
+    return this.clock() - this.start;
+  }
+
+  /** For the result only: a clock that throws while reporting must not make the run throw. */
+  safeElapsed(): number {
+    try {
+      return this.elapsed();
+    } catch {
+      return 0;
+    }
+  }
+
+  stop(limit: BudgetLimit, max: number, used: number, scope: Scope, nodeId?: NodeId): never {
+    const base = { code: 'BUDGET_EXCEEDED', limit, max, used, scope } as const;
+    throw new BudgetStop(nodeId === undefined ? base : { ...base, nodeId });
+  }
+
+  /** Counts one node evaluation and checks the step and time budgets. */
+  step(nodeId: NodeId, scope: Scope): void {
+    if (this.steps >= this.limits.maxSteps) {
+      this.stop('steps', this.limits.maxSteps, this.steps + 1, scope, nodeId);
+    }
+    this.steps += 1;
+    const elapsed = this.elapsed();
+    if (elapsed > this.limits.maxMillis)
+      this.stop('millis', this.limits.maxMillis, elapsed, scope, nodeId);
+  }
+
+  compile(schema: CellSchema, depth: number, scope: Scope): CompiledSchema {
+    const cached = this.compiled.get(schema);
+    if (cached !== undefined) return cached;
+    const compiled = compileSchema(schema, depth, scope);
+    this.compiled.set(schema, compiled);
+    this.errors.push(...compiled.errors);
+    return compiled;
+  }
+
+  /** Evaluates a schema and returns its value. */
+  runSchema(
+    schema: CellSchema,
+    frame: BodyFrame | undefined,
+    scope: Scope,
+    depth: number,
+  ): CellValue {
+    const plan = this.compile(schema, depth, scope);
+    if (!plan.ok) return EMPTY;
+
+    const results = new Map<NodeId, Outputs>();
+    for (const entry of plan.order) {
+      if (entry.node.kind === 'comment') continue;
+      this.step(entry.node.id, scope);
+      const inputs: Record<string, CellValue> = {};
+      for (const port of entry.inputPorts) {
+        const source = entry.sources.get(port);
+        inputs[port] =
+          source === undefined ? EMPTY : (results.get(source.nodeId)?.[source.port] ?? EMPTY);
+      }
+      const { outputs, error } = this.evaluateNode(entry, inputs, frame, scope, depth);
+      results.set(entry.node.id, outputs);
+      this.trace.push({
+        order: this.trace.length,
+        nodeId: entry.node.id,
+        kind: entry.node.kind,
+        scope,
+        inputs,
+        outputs,
+        ...(error === undefined ? {} : { error }),
+      });
+    }
+    return plan.valueNode === undefined ? EMPTY : (results.get(plan.valueNode)?.['value'] ?? EMPTY);
+  }
+
+  emptyOutputs(entry: CompiledNode): Outputs {
+    return Object.fromEntries(entry.outputPorts.map((port) => [port, EMPTY]));
+  }
+
+  /** Records a block error raised while evaluating a node; its outputs become Empty. */
+  failed(entry: CompiledNode, error: EvaluationError): { outputs: Outputs; error: string } {
+    this.errors.push(error);
+    return { outputs: this.emptyOutputs(entry), error: error.code };
+  }
+
+  evaluateNode(
+    entry: CompiledNode,
+    inputs: Readonly<Record<string, CellValue>>,
+    frame: BodyFrame | undefined,
+    scope: Scope,
+    depth: number,
+  ): { outputs: Outputs; error?: string } {
+    const { node } = entry;
+    if (entry.broken) return { outputs: this.emptyOutputs(entry) };
+    if (entry.prepared !== undefined) {
+      const outcome = entry.prepared.evaluate(inputs, { now: this.inputs.now });
+      return outcome.ok
+        ? { outputs: outcome.outputs }
+        : this.failed(entry, { ...outcome.error, scope });
+    }
+    try {
+      return { outputs: this.evaluateSpecial(node, inputs, frame, scope, depth) };
+    } catch (error: unknown) {
+      if (error instanceof BlockFailure) return this.failed(entry, { ...error.error, scope });
+      throw error;
+    }
+  }
+
+  /** Kinds outside the block registry. Block errors are thrown as BlockFailure. */
+  evaluateSpecial(
+    node: SchemaNode,
+    inputs: Readonly<Record<string, CellValue>>,
+    frame: BodyFrame | undefined,
+    scope: Scope,
+    depth: number,
+  ): Outputs {
+    const context: BlockContext = { nodeId: node.id, now: this.inputs.now };
+    switch (node.kind) {
+      case 'constant':
+        return { value: node.config.value };
+      case 'cellRef': {
+        const { cells } = this.inputs;
+        const id = node.config.ref.id;
+        return { value: Object.hasOwn(cells, id) ? (cells[id] ?? EMPTY) : EMPTY };
+      }
+      case 'bodyInput':
+        return { value: frame === undefined ? EMPTY : frame[node.config.source] };
+      case 'repeat':
+        return this.repeat(node, inputs['initial'] ?? EMPTY, scope, depth);
+      case 'map':
+        return this.map(node, context, inputs['array'] ?? EMPTY, scope, depth);
+      case 'httpGet': {
+        if (Object.values(inputs).some((value) => value.type === 'empty')) return { value: EMPTY };
+        const url = fillTemplate(node.config.urlTemplate, (name) =>
+          encodeURIComponent(toText(context, inputs[name] ?? EMPTY)),
+        );
+        if (Object.hasOwn(this.external, node.id))
+          return { value: this.external[node.id] ?? EMPTY };
+        this.requests.push({
+          kind: 'httpGet',
+          nodeId: node.id,
+          url,
+          cacheTtlSeconds: node.config.cacheTtlSeconds,
+          ...(node.config.secretRef === undefined ? {} : { secretRef: node.config.secretRef }),
+        });
+        return { value: EMPTY };
+      }
+      case 'notify': {
+        if (Object.values(inputs).some((value) => value.type === 'empty')) return {};
+        const message = fillTemplate(node.config.message, (name) =>
+          toText(context, inputs[name] ?? EMPTY),
+        );
+        if (message.length > maxNotifyMessageLength) invalidValue(context, 'message', 'tooLong');
+        this.requests.push({
+          kind: 'notify',
+          nodeId: node.id,
+          channel: node.config.channel,
+          message,
+          recipients: node.config.recipients,
+        });
+        return {};
+      }
+      case 'setStyle':
+      case 'sendToCell':
+      case 'comment':
+        // Effects are declared, not applied, by the engine (collected in a later step).
+        return {};
+      default:
+        // Registry kinds have `prepared` or are broken; customBlock is broken.
+        throw new Error(`evaluateSpecial: unexpected kind ${node.kind}`);
+    }
+  }
+
+  enterBody(node: SchemaNode, scope: Scope, depth: number): number {
+    const bodyDepth = depth + 1;
+    if (bodyDepth > this.limits.maxDepth)
+      this.stop('depth', this.limits.maxDepth, bodyDepth, scope, node.id);
+    this.deepest = Math.max(this.deepest, bodyDepth);
+    return bodyDepth;
+  }
+
+  checkIterations(node: SchemaNode, count: number, scope: Scope): void {
+    if (count > this.limits.maxRepeatIterations) {
+      this.stop('repeatIterations', this.limits.maxRepeatIterations, count, scope, node.id);
+    }
+    this.mostIterations = Math.max(this.mostIterations, count);
+  }
+
+  repeat(
+    node: Extract<SchemaNode, { kind: 'repeat' }>,
+    initial: CellValue,
+    scope: Scope,
+    depth: number,
+  ): Outputs {
+    const count = node.config.iterations;
+    this.checkIterations(node, count, scope);
+    const bodyDepth = this.enterBody(node, scope, depth);
+    const values: CellValue[] = [];
+    let previous = initial;
+    for (let index = 0; index < count; index += 1) {
+      const frame: BodyFrame = { index: numberValue(index), item: EMPTY, previous };
+      previous = this.runSchema(
+        node.config.body,
+        frame,
+        [...scope, { nodeId: node.id, iteration: index }],
+        bodyDepth,
+      );
+      values.push(previous);
+    }
+    return { value: previous, values: { type: 'array', items: values } };
+  }
+
+  map(
+    node: Extract<SchemaNode, { kind: 'map' }>,
+    context: BlockContext,
+    array: CellValue,
+    scope: Scope,
+    depth: number,
+  ): Outputs {
+    // The Empty rule: an Empty array gives an Empty result.
+    if (array.type === 'empty') return { value: EMPTY };
+    if (array.type !== 'array') return typeMismatch(context, 'array', ['array'], array.type);
+    this.checkIterations(node, array.items.length, scope);
+    const bodyDepth = this.enterBody(node, scope, depth);
+    const values: CellValue[] = [];
+    let previous: CellValue = EMPTY;
+    for (const [index, item] of array.items.entries()) {
+      const frame: BodyFrame = { index: numberValue(index), item, previous };
+      previous = this.runSchema(
+        node.config.body,
+        frame,
+        [...scope, { nodeId: node.id, iteration: index }],
+        bodyDepth,
+      );
+      values.push(previous);
+    }
+    return { value: { type: 'array', items: values } };
+  }
+
+  result(value: CellValue, stopped: boolean): EvaluationResult {
+    return {
+      value,
+      trace: this.trace,
+      errors: this.errors,
+      externalRequests: stopped ? [] : this.requests,
+      budgetUsed: {
+        steps: this.steps,
+        depth: this.deepest,
+        millis: this.safeElapsed(),
+        repeatIterations: this.mostIterations,
+      },
+    };
+  }
+}
+
+/** Checks the arguments; returns the problems (empty when the run may start). */
+const checkArguments = (
+  schema: unknown,
+  inputs: SchemaInputs,
+  external: ExternalResults,
+  run: Run,
+): EvaluationError[] => {
+  const depth = nestingDepth(schema);
+  if (depth > run.limits.maxDepth) {
+    return [
+      { code: 'BUDGET_EXCEEDED', limit: 'depth', max: run.limits.maxDepth, used: depth, scope: [] },
+    ];
+  }
+  const problems: EvaluationError[] = [];
+  const parsed = CellSchema.safeParse(schema);
+  if (!parsed.success) {
+    const path = (parsed.error.issues[0]?.path ?? []).map((part) =>
+      typeof part === 'number' ? part : String(part),
+    );
+    problems.push({ code: 'InvalidSchema', reason: 'schema', path, scope: [] });
+  }
+  for (const [key, value] of Object.entries(inputs.cells)) {
+    if (!CellValue.safeParse(value).success) {
+      problems.push({
+        code: 'InvalidSchema',
+        reason: 'invalidInput',
+        path: ['cells', key],
+        scope: [],
+      });
+    }
+  }
+  for (const [key, value] of Object.entries(external)) {
+    if (!CellValue.safeParse(value).success) {
+      problems.push({ code: 'InvalidSchema', reason: 'invalidExternal', path: [key], scope: [] });
+    }
+  }
+  return problems;
+};
+
+/**
+ * Evaluates a cell's schema.
+ * - `inputs`: values of the referenced cells, and the current time for clock blocks;
+ * - `external`: httpGet results by node ID from the host's previous round;
+ * - `limits`: steps, body depth, milliseconds (by `limits.clock`) and repeat / map iterations,
+ *   capped at contracts' limits.
+ * httpGet nodes without a result yield Empty and a request in `externalRequests`; the host
+ * performs it and calls again with the result in `external`. notify nodes yield requests too.
+ * Never throws.
+ */
+export const evaluateSchema = (
+  schema: CellSchema,
+  inputs: SchemaInputs,
+  external: ExternalResults,
+  limits: EvaluationLimits,
+): EvaluationResult => {
+  let run: Run;
+  try {
+    run = new Run(inputs, external, limits.clock, limits);
+  } catch {
+    return {
+      value: EMPTY,
+      trace: [],
+      errors: [{ code: 'InternalError', scope: [] }],
+      externalRequests: [],
+      budgetUsed: { steps: 0, depth: 0, millis: 0, repeatIterations: 0 },
+    };
+  }
+  try {
+    const problems = checkArguments(schema, inputs, external, run);
+    if (problems.length > 0) {
+      run.errors.push(...problems);
+      return run.result(EMPTY, true);
+    }
+    const value = run.runSchema(schema, undefined, [], 0);
+    return run.result(value, false);
+  } catch (error: unknown) {
+    run.errors.push(
+      error instanceof BudgetStop ? error.error : { code: 'InternalError', scope: [] },
+    );
+    return run.result(EMPTY, true);
+  }
+};
+
+/**
+ * The requests the host must perform for this schema and these cell values, before any
+ * external result is known: httpGet requests whose inputs are available, and notify requests.
+ * Pure. Uses contracts' limits; the time budget is not applied (no clock is involved).
+ */
+export const collectExternalRequests = (
+  schema: CellSchema,
+  inputs: SchemaInputs,
+): readonly ExternalRequest[] =>
+  evaluateSchema(
+    schema,
+    inputs,
+    {},
+    defaultEvaluationLimits(() => 0),
+  ).externalRequests;

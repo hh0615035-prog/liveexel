@@ -37,7 +37,9 @@ export type InvalidConfigReason =
   | 'roundingOptionsOnlyForRound'
   | 'currencyRequired'
   | 'currencyOnlyForCurrency'
-  | 'unsupportedConversion';
+  | 'unsupportedConversion'
+  | 'unknownPlaceholder'
+  | 'placeholderInOrigin';
 
 /** The node's config does not fit its block. `path` points into the config. */
 export interface InvalidConfigError {
@@ -54,6 +56,7 @@ export type InvalidValueReason =
   | 'notADate'
   | 'invalidJson'
   | 'tooDeep'
+  | 'tooLong'
   | 'overflow'
   | 'undefinedResult'
   | 'invalidClock';

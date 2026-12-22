@@ -15,6 +15,9 @@
     "lint": "eslint .",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@livetables/contracts": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "eslint": "catalog:",

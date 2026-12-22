@@ -84,6 +84,11 @@ const cases: readonly Case[] = [
   ['apps/worker', '@livetables/web', false],
   ['apps/worker', '@livetables/api', false],
   ['apps/worker', '../../api/src/index.js', false],
+  // server-only entry points: api and worker only
+  ['apps/api', '@livetables/contracts/server-env', true],
+  ['apps/worker', '@livetables/contracts/server-env', true],
+  ['apps/web', '@livetables/contracts/server-env', false],
+  ['packages/engine', '@livetables/contracts/server-env', false],
 ];
 
 describe('import boundaries', () => {

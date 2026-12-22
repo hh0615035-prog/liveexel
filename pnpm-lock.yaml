@@ -263,6 +263,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@livetables/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       hono:
         specifier: 'catalog:'
         version: 5.0.4
@@ -282,6 +285,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@livetables/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -312,6 +318,10 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.5(@types/node@24.19.5))
 
   apps/worker:
+    dependencies:
+      '@livetables/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

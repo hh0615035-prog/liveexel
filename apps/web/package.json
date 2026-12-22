@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@livetables/contracts": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

@@ -1,0 +1,36 @@
+import { z } from 'zod';
+import { EnvValidationError, presentStrings, validateEnv, type EnvProblem } from './env-core.js';
+
+/**
+ * Environment variables shared by every app, and the browser (apps/web) variables.
+ *
+ * Server-only variables live in `./server-env.ts`, exported as `@livetables/contracts/server-env`
+ * and deliberately NOT from this package's main entry, so they never end up in the browser
+ * bundle. Every variable is documented in `.env.example`.
+ */
+
+export { EnvValidationError, type EnvProblem, type EnvSource } from './env-core.js';
+
+/** Prefix of the only variables apps/web may read. Must match `envPrefix` in apps/web/vite.config.ts. */
+export const PUBLIC_CLIENT_ENV_PREFIX = 'VITE_PUBLIC_';
+
+/** Variables of apps/web. Every name starts with `PUBLIC_CLIENT_ENV_PREFIX`. None exist yet. */
+export const WebEnv = z.object({});
+export type WebEnv = z.infer<typeof WebEnv>;
+
+/**
+ * Validates the browser variables. Any `VITE_*` variable without the public prefix is rejected,
+ * as defense in depth on top of Vite's `envPrefix`.
+ * @throws EnvValidationError listing every problem.
+ */
+export const parseWebEnv = (source: Readonly<Record<string, unknown>>): WebEnv => {
+  const vars = presentStrings(source);
+  const forbidden = Object.keys(vars)
+    .filter((name) => name.startsWith('VITE_') && !name.startsWith(PUBLIC_CLIENT_ENV_PREFIX))
+    .sort()
+    .map((name): EnvProblem => ({ name, problem: 'not allowed in the browser' }));
+  const { data, problems } = validateEnv(WebEnv, vars, {});
+  const all = [...forbidden, ...problems];
+  if (data === undefined || all.length > 0) throw new EnvValidationError(all);
+  return data;
+};

@@ -1,0 +1,40 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  vi.resetModules();
+});
+
+describe('api startup', () => {
+  it('validates the environment once at startup', async () => {
+    vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.com');
+    vi.stubEnv('FEATURE_AI', 'true');
+    vi.stubEnv('FEATURE_WEBHOOKS', '');
+    const { env } = await import('./main.js');
+    expect(env).toEqual({
+      PUBLIC_APP_URL: 'https://app.example.com',
+      FEATURE_AI: true,
+      FEATURE_WEBHOOKS: false,
+    });
+  });
+
+  it('fails fast: one message listing every problem, no values, exit code 1', async () => {
+    vi.stubEnv('PUBLIC_APP_URL', '');
+    vi.stubEnv('FEATURE_AI', 'secret-xyz');
+    vi.stubEnv('FEATURE_WEBHOOKS', '');
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`exit ${String(code)}`);
+    });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+    await expect(import('./main.js')).rejects.toThrow('exit 1');
+
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(stderr).toHaveBeenCalledTimes(1);
+    const message = String(stderr.mock.calls[0]?.[0]);
+    expect(message).toContain('FEATURE_AI: invalid');
+    expect(message).toContain('PUBLIC_APP_URL: missing');
+    expect(message).not.toContain('secret-xyz');
+  });
+});

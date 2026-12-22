@@ -23,6 +23,13 @@ export const ALLOWED_WORKSPACE_IMPORTS = {
   'apps/worker': ['contracts', 'engine', 'logger', 'server-core'],
 };
 
+/**
+ * Entry points that hold server-only code or names (e.g. server environment variables).
+ * Only server apps may import them, so they never reach the browser bundle or the engine.
+ */
+export const SERVER_ONLY_ENTRY_POINTS = [`${WORKSPACE_SCOPE}/contracts/server-env`];
+const SERVER_ONLY_IMPORTERS = new Set(['apps/api', 'apps/worker']);
+
 const MEMBER_NAMES = ['contracts', 'engine', 'logger', 'server-core', 'web', 'api', 'worker'];
 
 /** Network, database and filesystem libraries the engine must never import. */
@@ -102,6 +109,13 @@ const restrictedImportsFor = (member) => {
     },
     ...crossMemberRelativePatterns,
   ];
+
+  if (!SERVER_ONLY_IMPORTERS.has(member)) {
+    patterns.push({
+      regex: `^(${SERVER_ONLY_ENTRY_POINTS.map(escapeRegex).join('|')})$`,
+      message: `Server-only module: only ${[...SERVER_ONLY_IMPORTERS].join(' and ')} may import it.`,
+    });
+  }
 
   if (member === 'packages/engine') {
     patterns.push({

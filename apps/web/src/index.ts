@@ -1,3 +1,5 @@
+// Validates the browser configuration before anything renders (fails fast on bad variables).
+import './env.js';
 import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';

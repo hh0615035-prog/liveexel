@@ -5,8 +5,14 @@
   "type": "module",
   "exports": {
     ".": {
+      "livetables-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./server-env": {
+      "livetables-source": "./src/server-env.ts",
+      "types": "./dist/server-env.d.ts",
+      "default": "./dist/server-env.js"
     }
   },
   "scripts": {

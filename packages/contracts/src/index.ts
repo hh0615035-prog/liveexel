@@ -1,6 +1,7 @@
 export const packageName = '@livetables/contracts';
 export * from './cell-schema.js';
 export * from './effect.js';
+export * from './env.js';
 export * from './envelope.js';
 export * from './idempotency.js';
 export * from './ids.js';

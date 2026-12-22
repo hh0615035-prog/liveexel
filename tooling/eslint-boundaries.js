@@ -1,0 +1,162 @@
+// @ts-check
+/**
+ * Import boundaries between workspace members (see AGENTS.md, "Repository layout and
+ * dependency direction"). Built on ESLint's core `no-restricted-imports` rule.
+ *
+ * - contracts imports nothing from this repo.
+ * - engine imports only contracts, and no Node builtin, network, database or filesystem library.
+ * - web, api and worker may import engine and contracts (api and worker also logger and
+ *   server-core, once those packages exist). web never imports logger or server-core.
+ * - Workspace members are imported by package name only, never by a relative path into
+ *   another member's folder.
+ */
+import { builtinModules } from 'node:module';
+
+export const WORKSPACE_SCOPE = '@livetables';
+
+/** @type {Readonly<Record<string, readonly string[]>>} member folder -> packages it may import */
+export const ALLOWED_WORKSPACE_IMPORTS = {
+  'packages/contracts': [],
+  'packages/engine': ['contracts'],
+  'apps/web': ['contracts', 'engine'],
+  'apps/api': ['contracts', 'engine', 'logger', 'server-core'],
+  'apps/worker': ['contracts', 'engine', 'logger', 'server-core'],
+};
+
+const MEMBER_NAMES = ['contracts', 'engine', 'logger', 'server-core', 'web', 'api', 'worker'];
+
+/** Network, database and filesystem libraries the engine must never import. */
+export const ENGINE_FORBIDDEN_LIBRARIES = [
+  // network
+  'axios',
+  'node-fetch',
+  'cross-fetch',
+  'isomorphic-fetch',
+  'undici',
+  'got',
+  'ky',
+  'superagent',
+  'ws',
+  'socket.io-client',
+  'hono',
+  // database
+  'pg',
+  'pg-boss',
+  'postgres',
+  'mysql',
+  'mysql2',
+  'mariadb',
+  'sqlite3',
+  'better-sqlite3',
+  'mongodb',
+  'mongoose',
+  'redis',
+  'ioredis',
+  '@prisma/client',
+  'drizzle-orm',
+  'kysely',
+  'knex',
+  'typeorm',
+  'sequelize',
+  // filesystem
+  'fs-extra',
+  'graceful-fs',
+  'glob',
+  'fast-glob',
+  'chokidar',
+];
+
+/** @param {string} s */
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Relative paths that climb out of a member into another member's folder. */
+const crossMemberRelativePatterns = [
+  {
+    regex: '^(\\.\\./)+(packages|apps)(/|$)',
+    message: 'Import other workspace packages by name (@livetables/...), not by relative path.',
+  },
+  {
+    regex: `^(\\.\\./)+(${MEMBER_NAMES.map(escapeRegex).join('|')})/src(/|$)`,
+    message: 'Import other workspace packages by name (@livetables/...), not by relative path.',
+  },
+];
+
+/**
+ * @param {string} member folder of the workspace member, e.g. "packages/engine"
+ * @returns {import('eslint').Linter.RuleEntry}
+ */
+const restrictedImportsFor = (member) => {
+  const allowed = ALLOWED_WORKSPACE_IMPORTS[member] ?? [];
+  const allowedGroup = allowed.map(escapeRegex).join('|');
+  const workspaceRegex =
+    allowed.length === 0
+      ? `^${escapeRegex(WORKSPACE_SCOPE)}/`
+      : `^${escapeRegex(WORKSPACE_SCOPE)}/(?!(${allowedGroup})(/|$))`;
+  const allowedText = allowed.length === 0 ? 'nothing' : allowed.join(', ');
+
+  /** @type {Array<{ regex: string; message: string }>} */
+  const patterns = [
+    {
+      regex: workspaceRegex,
+      message: `${member} may import only these workspace packages: ${allowedText}.`,
+    },
+    ...crossMemberRelativePatterns,
+  ];
+
+  if (member === 'packages/engine') {
+    patterns.push({
+      regex: '^node:',
+      message: 'The engine is pure: no Node builtins (I/O, network, filesystem).',
+    });
+    // Base names only; their subpaths (e.g. "fs/promises") are covered by the pattern below.
+    const builtins = builtinModules.filter((m) => !m.startsWith('_') && !m.includes('/'));
+    const baseNames = [...builtins, ...ENGINE_FORBIDDEN_LIBRARIES];
+    return [
+      'error',
+      {
+        paths: [
+          ...builtins.map((name) => ({
+            name,
+            message: 'The engine is pure: no Node builtins (I/O, network, filesystem).',
+          })),
+          ...ENGINE_FORBIDDEN_LIBRARIES.map((name) => ({
+            name,
+            message: 'The engine is pure: no network, database or filesystem library.',
+          })),
+        ],
+        patterns: [
+          ...patterns,
+          {
+            // Subpaths such as "fs/promises" or "drizzle-orm/pg-core".
+            regex: `^(${baseNames.map(escapeRegex).join('|')})/`,
+            message: 'The engine is pure: no network, database, filesystem or Node builtin module.',
+          },
+        ],
+      },
+    ];
+  }
+
+  return ['error', { patterns }];
+};
+
+/** @type {import('eslint').Linter.Config[]} */
+export const boundaryConfigs = [
+  ...Object.keys(ALLOWED_WORKSPACE_IMPORTS).map((member) => ({
+    name: `livetables/boundaries/${member}`,
+    files: [`${member}/**/*.{ts,tsx,js,jsx,mts,cts}`],
+    rules: { 'no-restricted-imports': restrictedImportsFor(member) },
+  })),
+  {
+    name: 'livetables/boundaries/engine-globals',
+    files: ['packages/engine/**/*.{ts,tsx,js,jsx,mts,cts}'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
+          name,
+          message: 'The engine never performs external calls; the host does.',
+        })),
+      ],
+    },
+  },
+];

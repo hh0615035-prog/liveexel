@@ -1,0 +1,104 @@
+import { ESLint } from 'eslint';
+import { fileURLToPath } from 'node:url';
+import tseslint from 'typescript-eslint';
+import { describe, expect, it } from 'vitest';
+import { boundaryConfigs } from './eslint-boundaries.js';
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+
+const eslint = new ESLint({
+  cwd: repoRoot,
+  overrideConfigFile: true,
+  overrideConfig: [
+    {
+      files: ['**/*.ts'],
+      languageOptions: { parser: tseslint.parser, sourceType: 'module' },
+    },
+    ...boundaryConfigs,
+  ],
+});
+
+async function violations(member: string, code: string): Promise<string[]> {
+  const [result] = await eslint.lintText(code, { filePath: `${member}/src/fixture.ts` });
+  if (!result) throw new Error('ESLint returned no result');
+  return result.messages.map((m) => m.ruleId ?? `fatal: ${m.message}`);
+}
+
+const imp = (specifier: string) => `import x from '${specifier}';\nexport { x };\n`;
+
+type Case = readonly [member: string, specifier: string, allowed: boolean];
+
+const cases: readonly Case[] = [
+  // contracts imports nothing from this repo
+  ['packages/contracts', '@livetables/engine', false],
+  ['packages/contracts', '@livetables/contracts', false],
+  ['packages/contracts', '../../engine/src/index.js', false],
+  ['packages/contracts', './local.js', true],
+  ['packages/contracts', 'zod', true],
+  // engine imports only contracts
+  ['packages/engine', '@livetables/contracts', true],
+  ['packages/engine', '@livetables/contracts/limits', true],
+  ['packages/engine', '@livetables/contractsx', false],
+  ['packages/engine', '@livetables/web', false],
+  ['packages/engine', '@livetables/api', false],
+  ['packages/engine', '@livetables/worker', false],
+  ['packages/engine', '@livetables/logger', false],
+  ['packages/engine', '@livetables/server-core', false],
+  ['packages/engine', '../../contracts/src/index.js', false],
+  ['packages/engine', '../../../apps/web/src/App.js', false],
+  // engine: no network, database or filesystem library
+  ['packages/engine', 'fs', false],
+  ['packages/engine', 'node:fs', false],
+  ['packages/engine', 'fs/promises', false],
+  ['packages/engine', 'node:fs/promises', false],
+  ['packages/engine', 'http', false],
+  ['packages/engine', 'node:https', false],
+  ['packages/engine', 'net', false],
+  ['packages/engine', 'axios', false],
+  ['packages/engine', 'undici', false],
+  ['packages/engine', 'pg', false],
+  ['packages/engine', 'pg-boss', false],
+  ['packages/engine', 'mongodb', false],
+  ['packages/engine', 'fs-extra', false],
+  ['packages/engine', 'drizzle-orm/pg-core', false],
+  ['packages/engine', '@prisma/client', false],
+  ['packages/engine', '@prisma/client/runtime', false],
+  ['packages/engine', './graph.js', true],
+  // web, api and worker may import engine and contracts
+  ['apps/web', '@livetables/engine', true],
+  ['apps/web', '@livetables/contracts', true],
+  ['apps/web', '@livetables/api', false],
+  ['apps/web', '@livetables/worker', false],
+  ['apps/web', '@livetables/logger', false],
+  ['apps/web', '@livetables/server-core', false],
+  ['apps/web', '../../../packages/engine/src/index.js', false],
+  ['apps/web', './api/client.js', true],
+  ['apps/web', 'react', true],
+  ['apps/api', '@livetables/engine', true],
+  ['apps/api', '@livetables/contracts', true],
+  ['apps/api', '@livetables/web', false],
+  ['apps/api', '@livetables/worker', false],
+  ['apps/api', 'hono', true],
+  ['apps/worker', '@livetables/engine', true],
+  ['apps/worker', '@livetables/contracts', true],
+  ['apps/worker', '@livetables/web', false],
+  ['apps/worker', '@livetables/api', false],
+  ['apps/worker', '../../api/src/index.js', false],
+];
+
+describe('import boundaries', () => {
+  it.each(cases)('%s importing %s -> allowed: %s', async (member, specifier, allowed) => {
+    const found = await violations(member, imp(specifier));
+    expect(found).toEqual(allowed ? [] : ['no-restricted-imports']);
+  });
+
+  it('forbids network globals in the engine', async () => {
+    const found = await violations('packages/engine', "export const r = fetch('https://x');\n");
+    expect(found).toEqual(['no-restricted-globals']);
+  });
+
+  it('allows network globals outside the engine', async () => {
+    const found = await violations('apps/api', "export const r = fetch('https://x');\n");
+    expect(found).toEqual([]);
+  });
+});

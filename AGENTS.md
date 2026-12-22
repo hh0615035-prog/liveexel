@@ -1,0 +1,124 @@
+# AGENTS.md: Live Tables
+
+Rules for any AI agent or human working in this repository. Read this before every task. If a task conflicts with a rule here, stop and say so instead of working around it.
+
+## Product in one paragraph
+
+Live Tables is a browser app where several tables sit in a 2D space. Any cell can hold a node graph (a schema) that computes its value from other cells, external APIs, and logic or math blocks. Cells are "live": they recompute when dependencies change or on a schedule. Teams work through draft branches with admin approval. An AI assistant can generate and debug schemas.
+
+## Glossary (use these words exactly)
+
+- **Workspace**: an account-level group of members.
+- **Workbook**: a project containing several tables, with version history.
+- **Table**: a grid placed at an x,y position on the 2D canvas.
+- **Cell**: one grid position with a value and an optional schema.
+- **Schema**: the node graph inside a cell that computes its value.
+- **Node / Block**: one step in a schema. Custom blocks are saved reusable subgraphs.
+- **Effect**: a declared side action of a schema (style another cell, send data to another cell), applied in a final phase.
+- **Draft**: an author's overlay on main, awaiting admin approval.
+- **Snapshot**: a named, immutable copy of the full workbook state.
+- **secretRef**: an opaque reference to a server-stored secret.
+
+## Commands
+
+Keep this section accurate. Update it whenever a script changes. Never invent commands that are not listed here.
+
+- Install: `pnpm install`
+- Typecheck / lint / test: `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`
+- Build: `pnpm -r build`
+
+Only the commands above exist at the start. Each later step that adds a script (dev, CI, secret scan, database, migrations, seed) must add it here. Do not call a command that is not listed.
+
+## Repository layout and dependency direction
+
+- `packages/contracts`: zod schemas, types, error envelope. Imports nothing from this repo.
+- `packages/engine`: pure graph and evaluation logic. Imports only `contracts`.
+- `packages/logger` (created in P8): pino logger with secret redaction. Imported by `api`, `worker` and `server-core` only.
+- `packages/server-core` (created in P28): database access, repositories, secrets vault, HTTP proxy. May import `contracts`, `engine`, `logger`. Imported by `api` and `worker` only.
+- `apps/web`: React + TypeScript + Vite UI. May import `engine` and `contracts`.
+- `apps/api`: Hono + TypeScript API, auth, routes, AI gateway. May import `engine`, `contracts`, `logger`, `server-core`.
+- `apps/worker`: scheduled runs, queue (pg-boss on Postgres). May import `engine`, `contracts`, `logger`, `server-core`.
+
+Never import against this direction. The engine must never import web, api, worker, logger, server-core, or any DB, HTTP, or filesystem library. `web` must never import `logger` or `server-core`. Enforced by an ESLint boundaries rule. Packages marked with a step number do not exist before that step.
+
+## Hard invariants (never break these)
+
+1. **Engine is pure.** No I/O, no network, no filesystem, no `Date.now()` or `Math.random()` (inject a clock and an ID generator), no global state.
+2. **No code execution from user data.** Never use `eval`, `new Function`, `setTimeout` with a string, `innerHTML`, or `dangerouslySetInnerHTML`. Schemas are data, interpreted by the engine only.
+3. **Secrets stay on the server.** No key, token, or secret in `apps/web`, in logs, in API responses, or in the repo. Only `VITE_PUBLIC_*` variables may reach the client. Blocks hold a `secretRef`, never a secret. Secrets are encrypted with AES-256-GCM using a versioned key from env.
+4. **Every endpoint checks identity, ownership, and role.** Repository methods take an `Actor` and enforce ownership inside the query. Never trust IDs sent by the client (IDOR).
+5. **All SQL is parameterized.** No string-built queries.
+6. **Errors use the shared envelope** from `contracts` (`code`, `message` key, `details`, `requestId`). No ad hoc error shapes.
+7. **Mutations are idempotent** and require an `Idempotency-Key`. Workbook writes use optimistic concurrency by `revision`. `revision` counts user and structural changes only; worker value updates do not change it.
+8. **All user-facing text is an i18n key** (EN, RU, ES). No hardcoded strings in UI, emails, or error messages.
+9. **Limits are named constants in one file**, `packages/contracts/src/limits.ts` (loop iterations, steps, depth, timeout, response size, polling and rate limits). Values are placeholders that are meant to be changed in that file only. No magic numbers elsewhere. There are no plans or pricing in the code for now: everything works without plans.
+10. **Cell dependencies form a DAG.** Cycles are errors and must report the exact cycle path. The only iteration is the bounded `repeat` / `map` block.
+11. **Last good value wins.** When a run fails, hits a budget, or an external API fails, keep the previous value and report the error in the terminal panel and cell border.
+12. **Effects are applied in a final deterministic phase.** Styling goes to a separate style layer and never mutates values. Conflicts resolve by priority, then by lower node ID.
+13. **Outbound requests go through the proxy.** https only, SSRF guard (block private, loopback, link-local, metadata IPs; re-check after DNS and on every redirect), size and time limits.
+14. **AI sees metadata and schema only by default.** Cell values are opt-in and redacted. Model output is never executed and never applied without a preview and user confirmation.
+15. **Import and export are values only.** Excel and CSV never carry schemas. On export, prefix cells starting with `=`, `+`, `-`, `@` to prevent CSV injection.
+
+16. **All workbook changes are Operations.** Every change goes through the `Operation` type and the pure `applyOperation` and `invertOperation` functions in the engine. The browser store, the server, undo and drafts all use the same functions. Nothing mutates a workbook any other way.
+17. **The engine never performs external calls.** `httpGet` and `notify` blocks are handled by the host: the engine only reports the requests it needs (`collectExternalRequests`), the host performs them and calls the engine again with the results.
+18. **The server is the authority for cell values.** Values computed in the browser are flagged `local` until the server confirms them.
+19. **Every new table needs a migration, a repository method that takes an `Actor`, and IDOR tests.** Cell values are never stored as one database row per cell.
+20. **Edits by members go to drafts; admins edit main directly.** Viewers cannot write.
+
+## Coding standards
+
+- Strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). No `any`; use `unknown` and narrow.
+- Validate every external input with zod at the boundary (HTTP, env, files, AI output).
+- Prefer small pure functions. Keep UI, business logic, DB access, and external calls in separate files.
+- Identify things by stable IDs. Names are display-only, so renames never break references.
+- Accessibility: semantic HTML, keyboard operation, visible focus, `aria-*` where needed, never color alone to convey state, respect `prefers-reduced-motion`.
+- Add dependencies only when clearly justified. Keep the lockfile committed and run the audit.
+
+## Testing
+
+- Mandatory tests for: `engine`, `contracts`, security (auth, IDOR, SSRF, secrets, CSRF), and the approval and merge flow.
+- Use table-driven tests and golden files where outputs are structured.
+- UI: component tests for critical interactions, a few Playwright smoke tests.
+- A task is not done until `pnpm -r typecheck && pnpm -r lint && pnpm -r test` pass.
+
+## Working rules for agents
+
+- Do only the task you were given. Do not implement later phases or add unrequested features.
+- Do not rename or move existing files unless the task says so.
+- Never commit `.env` files. Update `.env.example` when you add a variable.
+- If something is ambiguous, state your assumption in the final report rather than guessing silently.
+- End every task with: files changed, commands to verify, assumptions made, and anything left unfinished.
+
+## Ask first (stop and ask before doing any of these)
+
+- Adding or upgrading a dependency, unless the current step's prompt names it.
+- Creating a new package or changing the import boundaries.
+- Changing anything in `packages/contracts` that alters an existing type (additive changes are fine).
+- Changing the database schema outside the task's stated migration.
+- Touching auth, sessions, CSRF, secrets, SSRF guard, or encryption code beyond the task's scope.
+- Deleting or renaming files, or changing a public API route.
+- Raising a limit constant or disabling a lint or security rule.
+
+## Data versioning
+
+Workbooks and schemas carry a `schemaVersion` field (the data format). Do not confuse it with the workbook `revision` (concurrency counter). Any change to the data shape needs a migration function in `contracts` that upgrades older data, plus a test with a stored sample of the old format. Never break the ability to open previously saved workbooks. Node kinds carry a `kindVersion`; blocks are never deleted, only marked deprecated.
+
+## Definition of done
+
+A task is done only when all of these are true:
+
+1. `pnpm -r typecheck && pnpm -r lint && pnpm -r test` pass.
+2. New behavior has tests; security-relevant behavior has negative tests.
+3. `.env.example`, the Commands section, and docs are updated if they changed.
+4. No leftover `TODO` without an issue note, no `console.log`, no commented-out code.
+5. The final report lists files changed, how to verify, assumptions, and unfinished items.
+
+## Git conventions
+
+- One task, one commit. Message format: `P<number>: short imperative summary`.
+- Never commit directly to `main`; work on a branch named `p<number>-short-name`.
+- Never commit `.env`, build output, or generated secrets. Run the secret scan before committing.
+
+## Deliberately out of scope for the MVP
+
+Nested tables, dynamic merged cells, custom JS or Python blocks, end-to-end encrypted tables, Gmail account connection, real-time co-editing, mobile editing (mobile is view-only), plans, pricing and payments (added at the end), REST presets and a get-field-from-JSON block, templates and demo onboarding, owner admin panel.

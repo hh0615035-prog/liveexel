@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+AGENTS.md
+CLAUDE.md
+README.md
+promts.txt
+.claude

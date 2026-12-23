@@ -781,6 +781,8 @@ body {
   position: absolute;
   top: 100%;
   left: 0;
+  /* As wide as its text up to 360px, not squeezed to the cell's width. */
+  width: max-content;
   min-width: 100%;
   max-width: 360px;
   box-sizing: border-box;

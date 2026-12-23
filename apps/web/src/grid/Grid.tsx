@@ -260,6 +260,8 @@ function ResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      // Capture also ends without a pointerup (another window takes the pointer): stop resizing.
+      onLostPointerCapture={onPointerCancel}
     />
   );
 }

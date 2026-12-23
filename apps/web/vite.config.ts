@@ -20,5 +20,7 @@ export default defineConfig({
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
+    // Load the stylesheets as real text (tests check the design tokens in them).
+    css: { include: [/\/src\/styles\/[^/]+\.css(\?.*)?$/] },
   },
 });

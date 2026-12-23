@@ -1,9 +1,170 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
+import { DESIGN_TOKENS } from './design/tokens.js';
+import { MESSAGES, translate, type MessageKey } from './i18n/translate.js';
+import { DEFAULT_PREFERENCES, DENSITIES, type Preferences } from './preferences.js';
+import { STATUSES } from './ui/StatusBadge.js';
 
-describe('App', () => {
-  it('renders an empty main landmark', () => {
-    expect(renderToStaticMarkup(<App />)).toBe('<main></main>');
+const render = (path: string, preferences: Partial<Preferences> = {}, terminalOpen = true) =>
+  renderToStaticMarkup(
+    <App
+      path={path}
+      initialPreferences={{ ...DEFAULT_PREFERENCES, ...preferences }}
+      initialTerminalOpen={terminalOpen}
+    />,
+  );
+
+/** Message keys never reach the page as text: every string is translated. */
+const leakedKeys = (html: string) =>
+  Object.keys(MESSAGES.en).filter((key) => html.includes(`>${key}<`) || html.includes(`"${key}"`));
+
+const count = (html: string, part: string) => html.split(part).length - 1;
+
+describe('App shell', () => {
+  const html = render('/');
+
+  it('has a top bar, a labelled left panel, one main area and the terminal panel', () => {
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(html).toContain(
+      `<aside class="left-panel" aria-label="${translate('en', 'leftPanel.label')}"`,
+    );
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toMatch(/<main class="main-area" id="main" tabindex="-1">/);
+    expect(html).toMatch(/<section class="terminal" aria-labelledby="[^"]+">/);
+  });
+
+  it('starts with a skip link to the main area', () => {
+    expect(html).toMatch(
+      new RegExp(
+        `^<div class="app"[^>]*><a class="skip-link" href="#main">${translate('en', 'app.skipToMain')}</a>`,
+      ),
+    );
+  });
+
+  it('sets the preference data attributes on the app root', () => {
+    expect(render('/', { density: 'spacious', dataFont: 'sans', dataFontSize: 16 })).toMatch(
+      /^<div class="app" data-density="spacious" data-font-data="sans" data-font-data-size="16">/,
+    );
+  });
+
+  it('names every icon button (the name doubles as its tooltip)', () => {
+    for (const key of ['topBar.settings', 'topBar.menu', 'terminal.hide'] as const) {
+      expect(html).toContain(`aria-label="${translate('en', key)}"`);
+    }
+    // Icons are decorative.
+    expect(count(html, '<svg')).toBe(
+      count(
+        html,
+        '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"',
+      ),
+    );
+  });
+
+  it('opens the main menu from a button that says it has a menu', () => {
+    expect(html).toMatch(
+      new RegExp(
+        `<button [^>]*aria-label="${translate('en', 'topBar.menu')}"[^>]*aria-haspopup="menu" aria-expanded="false"`,
+      ),
+    );
+  });
+
+  it('shows the workbook sections as tabs with the first one selected', () => {
+    expect(html).toMatch(
+      new RegExp(`role="tablist"[^>]*aria-label="${translate('en', 'leftPanel.tabs.label')}"`),
+    );
+    expect(count(html, 'role="tab"')).toBe(2);
+    expect(html).toMatch(/role="tab" aria-selected="true"[^>]*>Tables</);
+    expect(html).toContain(translate('en', 'leftPanel.tables.empty'));
+  });
+
+  it('shows an expanded terminal whose toggle controls its body', () => {
+    const toggle =
+      /<button type="button" class="button button--icon" aria-label="Hide terminal \(Ctrl\+`\)" aria-expanded="true" aria-controls="([^"]+)"/.exec(
+        html,
+      );
+    expect(toggle).not.toBeNull();
+    const bodyId = toggle?.[1] ?? '';
+    expect(html).toContain(`<div class="terminal__body" id="${bodyId}" role="log">`);
+    expect(html).toContain(translate('en', 'terminal.empty'));
+  });
+
+  it('collapses the terminal body, keeping its header', () => {
+    const collapsed = render('/', {}, false);
+    expect(collapsed).toContain(
+      `aria-label="${translate('en', 'terminal.show')}" aria-expanded="false"`,
+    );
+    expect(collapsed).toMatch(/<div class="terminal__body" id="[^"]+" role="log" hidden="">/);
+    expect(collapsed).toContain(`>${translate('en', 'terminal.title')}</h2>`);
+  });
+
+  it('renders no raw message keys', () => {
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it.each(['ru', 'es'] as const)('renders in %s', (locale) => {
+    const localized = render('/', { locale });
+    const visible: MessageKey[] = [
+      'app.name',
+      'leftPanel.tabs.tables',
+      'main.canvas.empty',
+      'terminal.title',
+    ];
+    for (const key of visible) expect(localized).toContain(translate(locale, key));
+    expect(localized).not.toContain(translate('en', 'main.canvas.empty'));
+    expect(leakedKeys(localized)).toEqual([]);
+  });
+
+  it('treats unknown paths as the workbook', () => {
+    expect(render('/nowhere')).toBe(html);
+  });
+});
+
+describe('design page', () => {
+  const html = render('/design');
+
+  it('is its own page with one main landmark and a title', () => {
+    expect(html).toMatch(/^<div class="app app--page"/);
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain(`<h1>${translate('en', 'design.title')}</h1>`);
+    expect(html).toContain(`<a href="/">${translate('en', 'design.back')}</a>`);
+    expect(html).not.toContain('class="top-bar"');
+  });
+
+  it('shows every design token with its use', () => {
+    for (const token of DESIGN_TOKENS) {
+      expect(html).toContain(`<th scope="row"><code>${token.name}</code></th>`);
+      expect(html).toContain(translate('en', token.use, token.useParams));
+    }
+  });
+
+  it('previews tokens through the variables themselves', () => {
+    expect(html).toContain('style="background:var(--color-accent)"');
+    expect(html).toContain('style="width:var(--space-4)"');
+    expect(html).toContain('style="border-radius:var(--radius-large)"');
+    expect(html).toContain('style="box-shadow:var(--shadow-raised)"');
+    expect(html).toContain('style="font-family:var(--font-data)"');
+    expect(html).toContain('style="font-size:var(--font-data-size)"');
+  });
+
+  it('shows the three density presets side by side', () => {
+    for (const density of DENSITIES) {
+      expect(html).toContain(`data-density="${density}"`);
+    }
+  });
+
+  it('shows the shared components', () => {
+    for (const status of STATUSES) expect(html).toContain(`status-badge--${status}`);
+    expect(html).toContain(translate('en', 'design.components.openDialog'));
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain(translate('en', 'design.components.tooltipTrigger'));
+    expect(count(html, 'role="tab"')).toBe(2);
+    expect(html).toContain('class="button button--primary"');
+  });
+
+  it('renders no raw message keys', () => {
+    expect(leakedKeys(html)).toEqual([]);
+    expect(leakedKeys(render('/design', { locale: 'ru' }))).toEqual([]);
   });
 });

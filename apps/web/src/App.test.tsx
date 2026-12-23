@@ -47,7 +47,13 @@ describe('App shell', () => {
 
   it('sets the preference data attributes on the app root', () => {
     expect(render('/', { density: 'spacious', dataFont: 'sans', dataFontSize: 16 })).toMatch(
-      /^<div class="app" data-density="spacious" data-font-data="sans" data-font-data-size="16">/,
+      /^<div class="app" data-density="spacious" data-font-data="sans" data-font-data-size="16" data-animations="on">/,
+    );
+  });
+
+  it('turns animations off on the app root when the setting says so', () => {
+    expect(render('/', { animations: 'off' })).toMatch(
+      /^<div class="app"[^>]* data-animations="off">/,
     );
   });
 

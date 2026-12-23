@@ -11,12 +11,13 @@ import { isTerminalShortcut } from './shell/shortcuts.js';
 import { routeOf } from './routes.js';
 
 describe('preferences', () => {
-  it('defaults to a monospace 13 px data font, comfortable density and English', () => {
+  it('defaults to a monospace 13 px data font, comfortable density, English and auto animations', () => {
     expect(DEFAULT_PREFERENCES).toEqual({
       locale: 'en',
       density: 'comfortable',
       dataFont: 'mono',
       dataFontSize: 13,
+      animations: 'auto',
     });
   });
 
@@ -33,6 +34,7 @@ describe('preferences', () => {
         density: 'compact',
         dataFont: 'sans',
         dataFontSize: 15,
+        animations: 'off',
       }),
     ).toEqual({
       'data-density': 'compact',

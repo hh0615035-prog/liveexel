@@ -1,6 +1,7 @@
 // Display preferences, changed in the settings dialog. They reach the CSS as data attributes on
 // the app root, where tokens.css turns them into token values.
 import { DEFAULT_LOCALE, type Locale, type MessageKey } from './i18n/translate.js';
+import type { AnimationSetting } from './motion.js';
 
 export const DENSITIES = ['compact', 'comfortable', 'spacious'] as const;
 export type Density = (typeof DENSITIES)[number];
@@ -43,14 +44,17 @@ export interface Preferences {
   readonly density: Density;
   readonly dataFont: DataFont;
   readonly dataFontSize: DataFontSize;
+  /** Off turns animations off; auto leaves it to the device (see motion.ts). */
+  readonly animations: AnimationSetting;
 }
 
-/** Monospace 13 px data, comfortable density, English. */
+/** Monospace 13 px data, comfortable density, English, animations as the device allows. */
 export const DEFAULT_PREFERENCES: Preferences = {
   locale: DEFAULT_LOCALE,
   density: 'comfortable',
   dataFont: 'mono',
   dataFontSize: 13,
+  animations: 'auto',
 };
 
 /** The option list a `<select>` value belongs to, or undefined for anything else. */

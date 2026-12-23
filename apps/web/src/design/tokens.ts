@@ -30,6 +30,8 @@ export const DESIGN_TOKENS: readonly DesignToken[] = [
   { name: '--color-focus', group: 'colors', use: 'token.color.focus' },
   { name: '--color-overlay', group: 'colors', use: 'token.color.overlay' },
   { name: '--shadow-raised', group: 'colors', use: 'token.shadow.raised' },
+  { name: '--color-cell-live', group: 'colors', use: 'token.cell.live' },
+  { name: '--color-cell-recompute', group: 'colors', use: 'token.cell.recompute' },
 
   { name: '--color-status-live', group: 'status', use: 'token.status.live' },
   { name: '--color-status-ok', group: 'status', use: 'token.status.ok' },
@@ -51,6 +53,7 @@ export const DESIGN_TOKENS: readonly DesignToken[] = [
   { name: '--font-heading-size', group: 'typography', use: 'token.font.headingSize' },
   { name: '--font-data', group: 'typography', use: 'token.font.data' },
   { name: '--font-data-size', group: 'typography', use: 'token.font.dataSize' },
+  { name: '--font-small-size', group: 'typography', use: 'token.font.smallSize' },
   { name: '--font-mono', group: 'typography', use: 'token.font.mono' },
   { name: '--font-serif', group: 'typography', use: 'token.font.serif' },
 
@@ -59,6 +62,11 @@ export const DESIGN_TOKENS: readonly DesignToken[] = [
   { name: '--gap', group: 'density', use: 'token.density.gap' },
 
   { name: '--motion-duration', group: 'motion', use: 'token.motion.duration' },
+  {
+    name: '--motion-recompute-duration',
+    group: 'motion',
+    use: 'token.motion.recomputeDuration',
+  },
 ];
 
 export const tokensIn = (group: TokenGroup): readonly DesignToken[] =>

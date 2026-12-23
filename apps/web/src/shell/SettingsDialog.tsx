@@ -1,3 +1,4 @@
+import { maxCpuCoresWithoutAnimations, minAnimationFramesPerSecond } from '@livetables/contracts';
 import { useId } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { LOCALES, type MessageKey } from '../i18n/translate.js';
@@ -11,6 +12,12 @@ import {
   pick,
   type Preferences,
 } from '../preferences.js';
+import {
+  ANIMATION_SETTINGS,
+  ANIMATION_SETTING_LABELS,
+  MOTION_REASON_LABELS,
+  type Motion,
+} from '../motion.js';
 import { Dialog } from '../ui/Dialog.js';
 
 interface Option {
@@ -55,14 +62,17 @@ export interface SettingsDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly preferences: Preferences;
   readonly onPreferencesChange: (preferences: Preferences) => void;
+  /** Whether the app animates now, and why not. */
+  readonly motion: Motion;
 }
 
-/** Language, density and data font. Changes apply at once. */
+/** Language, density, data font and animations. Changes apply at once. */
 export function SettingsDialog({
   open,
   onOpenChange,
   preferences,
   onPreferencesChange,
+  motion,
 }: SettingsDialogProps) {
   const { t } = useI18n();
   const update = (change: Partial<Preferences>) => {
@@ -120,6 +130,25 @@ export function SettingsDialog({
           if (dataFontSize !== undefined) update({ dataFontSize });
         }}
       />
+      <SelectField
+        label={t('settings.animations')}
+        value={preferences.animations}
+        options={named(ANIMATION_SETTINGS, ANIMATION_SETTING_LABELS)}
+        onChange={(value) => {
+          const animations = pick(ANIMATION_SETTINGS, value);
+          if (animations !== undefined) update({ animations });
+        }}
+      />
+      <p className="settings__note" role="status">
+        {motion.animate
+          ? t('animations.on')
+          : t('animations.offBecause', {
+              reason: t(MOTION_REASON_LABELS[motion.reason], {
+                cores: maxCpuCoresWithoutAnimations,
+                fps: minAnimationFramesPerSecond,
+              }),
+            })}
+      </p>
     </Dialog>
   );
 }

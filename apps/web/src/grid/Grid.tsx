@@ -45,7 +45,18 @@ import {
   type Range,
   type Selection,
 } from './selection.js';
-import type { CellEdit, GridColumn, GridRow, GridSelection, StyleAt, ValueAt } from './types.js';
+import { CELL_STATE_LABELS } from '../evaluation/cell-state.js';
+import { StateIcon } from './StateIcon.js';
+import type {
+  CellEdit,
+  CellMark,
+  GridColumn,
+  GridRow,
+  GridSelection,
+  MarkAt,
+  StyleAt,
+  ValueAt,
+} from './types.js';
 import { BOOLEAN_WORDS, cellWordsOf } from './words.js';
 
 /** Row height when the caller gives none: the comfortable density. */
@@ -86,6 +97,8 @@ export interface GridProps {
   readonly scale?: number;
   /** Selects this cell, scrolls to it and focuses the grid; each new `key` does it once. */
   readonly selectRequest?: SelectRequest | undefined;
+  /** Cell states, the local and server marks, and the recompute flash (docs/cell-states.md). */
+  readonly markAt?: MarkAt;
 }
 
 /** A request to select a cell from outside the grid (such as a link in another panel). */
@@ -161,6 +174,38 @@ export const withAnchors =
     }
     return [...indexes].sort((a, b) => a - b);
   };
+
+/** The classes of a cell's mark: its state, and the local, server and marked layout. */
+export const markClassesOf = (mark: CellMark | undefined): string[] =>
+  mark === undefined
+    ? []
+    : [
+        mark.state === undefined ? '' : `grid__cell--state-${mark.state}`,
+        mark.state === undefined && !mark.server ? '' : 'grid__cell--marked',
+        mark.server ? 'grid__cell--server' : '',
+        mark.local ? 'grid__cell--local' : '',
+      ].filter((name) => name !== '');
+
+/** What a cell's mark says in words (its tooltip and screen reader text); empty: nothing. */
+export const markTextOf = (mark: CellMark, t: Translate): string =>
+  [
+    mark.state === undefined ? '' : t(CELL_STATE_LABELS[mark.state]),
+    mark.local ? t('cellState.local') : '',
+    mark.server ? t('cellState.serverNote') : '',
+  ]
+    .filter((part) => part !== '')
+    .join('. ');
+
+/** The state icon and the server badge (decorative: the cell says them in words). */
+function CellMarks({ mark, t }: { readonly mark: CellMark; readonly t: Translate }) {
+  if (mark.state === undefined && !mark.server) return null;
+  return (
+    <span className="grid__marks" aria-hidden="true">
+      {mark.state === undefined ? null : <StateIcon state={mark.state} />}
+      {mark.server ? <span className="grid__badge">{t('cellState.server')}</span> : null}
+    </span>
+  );
+}
 
 /** Cell text as plain text; http(s) addresses become buttons that ask before opening. */
 function CellText({
@@ -295,6 +340,7 @@ export function Grid({
   onSelectionChange,
   scale = 1,
   selectRequest,
+  markAt,
 }: GridProps) {
   const { t, locale } = useI18n();
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
@@ -697,6 +743,8 @@ export function Grid({
     const merge = mergeAt(merges, rowIndex, col);
     const value = valueAt(row.id, column.id);
     const css = cellCssOf(styleAt?.(row.id, column.id));
+    const mark = markAt?.(row.id, column.id);
+    const markText = mark === undefined ? '' : markTextOf(mark, t);
     const active = !empty && selection.active.row === rowIndex && selection.active.col === col;
     const cellEditing = editing?.row === rowIndex && editing.col === col ? editing : undefined;
     const classes = [
@@ -706,6 +754,7 @@ export function Grid({
       active ? 'grid__cell--active' : '',
       cellEditing === undefined ? '' : 'grid__cell--editing',
       ...css.classNames,
+      ...markClassesOf(mark),
     ].filter((name) => name !== '');
     const style: CSSProperties = {
       ...css.style,
@@ -726,9 +775,17 @@ export function Grid({
         data-col={col}
         className={classes.join(' ')}
         style={style}
+        title={markText === '' ? undefined : markText}
       >
+        {mark?.flash === undefined ? null : (
+          <span key={`flash-${String(mark.flash)}`} className="grid__flash" aria-hidden="true" />
+        )}
+        {mark === undefined ? null : <CellMarks mark={mark} t={t} />}
         {cellEditing === undefined ? (
-          <CellText text={format.display(value, column)} onOpenLink={setLinkHref} />
+          <>
+            <CellText text={format.display(value, column)} onOpenLink={setLinkHref} />
+            {markText === '' ? null : <span className="visually-hidden">{markText}</span>}
+          </>
         ) : (
           <CellEditor
             editing={cellEditing}

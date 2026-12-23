@@ -6,6 +6,7 @@
 // Dependencies panel lists the selected cell's links.
 import {
   maxOpenFlowArrows,
+  type CellId,
   type CellValue,
   type Operation,
   type Table,
@@ -155,6 +156,11 @@ const isOverGrid = (target: EventTarget | null): boolean =>
 export interface CanvasHandle {
   /** Shows the whole table, as large as fits (up to 100%). */
   readonly zoomToTable: (tableId: string) => void;
+  /**
+   * Selects a cell and focuses it, panning its table into view (an entry in the terminal panel).
+   * A cell that no longer exists selects nothing.
+   */
+  readonly selectCell: (cellId: CellId) => void;
 }
 
 type DialogState =
@@ -256,7 +262,6 @@ export function Canvas({
     const table = store.getState().workbook.tables.find((candidate) => candidate.id === tableId);
     if (table !== undefined) setView(fitRect(tableRect(table), sizeRef.current));
   };
-  useImperativeHandle(ref, () => ({ zoomToTable }));
 
   const run = (operation: Operation | undefined) => {
     if (operation === undefined) return;
@@ -422,6 +427,13 @@ export function Canvas({
     setJump({ tableId: place.tableId, row: place.row, col: place.col, key: jumps.current });
     setSelected({ tableId: place.tableId, rowId: place.rowId, columnId: place.columnId });
   };
+  useImperativeHandle(ref, () => ({
+    zoomToTable,
+    selectCell: (cellId) => {
+      const place = places.get(cellId);
+      if (place !== undefined) jumpTo(place);
+    },
+  }));
   const onCellFocus = (tableId: string, rowId: string, columnId: string) => {
     const next = { tableId, rowId, columnId };
     setSelected((current) => (samePosition(current, next) ? current : next));

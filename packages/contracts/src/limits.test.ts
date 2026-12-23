@@ -25,6 +25,10 @@ describe('limits', () => {
         'maxCanvasZoom',
         'browserSaveDelayMillis',
         'maxOpenFlowArrows',
+        'maxTerminalEntries',
+        'maxCpuCoresWithoutAnimations',
+        'minAnimationFramesPerSecond',
+        'frameRateSampleMillis',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',
@@ -77,5 +81,14 @@ describe('limits', () => {
   it('draws a useful number of flow arrows one by one before bundling them', () => {
     expect(Number.isInteger(limits.maxOpenFlowArrows)).toBe(true);
     expect(limits.maxOpenFlowArrows).toBeGreaterThan(0);
+  });
+
+  it('keeps a bounded terminal log and sane animation thresholds', () => {
+    expect(Number.isInteger(limits.maxTerminalEntries)).toBe(true);
+    expect(limits.maxTerminalEntries).toBeGreaterThan(0);
+    expect(Number.isInteger(limits.maxCpuCoresWithoutAnimations)).toBe(true);
+    expect(limits.maxCpuCoresWithoutAnimations).toBeGreaterThan(0);
+    expect(limits.minAnimationFramesPerSecond).toBeGreaterThan(0);
+    expect(limits.frameRateSampleMillis).toBeGreaterThan(0);
   });
 });

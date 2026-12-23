@@ -444,6 +444,39 @@ body {
   font-family: var(--font-data);
   font-size: var(--font-data-size);
 }
+.terminal__entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.terminal__entry {
+  display: flex;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.terminal__entry:hover {
+  background: var(--color-surface);
+}
+.terminal__time {
+  color: var(--color-text-muted);
+}
+.terminal__code {
+  color: var(--color-status-error);
+  font-family: inherit;
+  font-weight: 600;
+}
+.settings__note {
+  margin: 0;
+  color: var(--color-text-muted);
+}
 
 /* ---- Shared components ------------------------------------------------------------------- */
 
@@ -985,6 +1018,106 @@ body {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+/*
+ * Cell states (docs/cell-states.md): each has an icon and its name in text, plus a background or
+ * a border pattern, so color is never the only sign. Borders are drawn over the cell, apart from
+ * the selection's tint and outline.
+ */
+.grid__marks {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-1);
+}
+.grid__cell--number .grid__marks {
+  margin-right: auto;
+  padding-right: var(--space-1);
+}
+.grid__state-icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+.grid__badge {
+  padding: 0 var(--space-1);
+  border: 1px solid currentcolor;
+  border-radius: var(--radius-small);
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-small-size);
+}
+.grid__cell--state-live {
+  background-color: var(--color-cell-live);
+}
+.grid__cell--state-live .grid__state-icon {
+  color: var(--color-status-live);
+}
+.grid__cell--state-conflict::after,
+.grid__cell--state-error::after,
+.grid__cell--state-over-budget::after,
+.grid__cell--state-stale::after,
+.grid__cell--state-changed-in-draft::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+}
+.grid__cell--state-conflict::after {
+  border: 3px double var(--color-status-error);
+}
+.grid__cell--state-error::after {
+  border: 2px solid var(--color-status-error);
+}
+.grid__cell--state-over-budget::after {
+  border: 2px dashed var(--color-status-error);
+}
+.grid__cell--state-stale::after {
+  border: 2px dotted var(--color-status-warn);
+}
+.grid__cell--state-changed-in-draft::after {
+  border-left: var(--space-1) solid var(--color-accent);
+}
+.grid__cell--state-conflict .grid__state-icon,
+.grid__cell--state-error .grid__state-icon,
+.grid__cell--state-over-budget .grid__state-icon {
+  color: var(--color-status-error);
+}
+.grid__cell--state-stale .grid__state-icon {
+  color: var(--color-status-warn);
+}
+.grid__cell--state-changed-in-draft .grid__state-icon {
+  color: var(--color-accent);
+}
+/* Computed in this browser, not confirmed by a server. */
+.grid__cell--local .grid__text {
+  text-decoration: underline dotted;
+}
+/* The recompute flash: multiplied over the cell, so its text stays readable. */
+.grid__flash {
+  position: absolute;
+  inset: 0;
+  background: var(--color-cell-recompute);
+  mix-blend-mode: multiply;
+  opacity: 0;
+  pointer-events: none;
+  animation: cell-recompute var(--motion-recompute-duration) ease-out;
+}
+@keyframes cell-recompute {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+[data-animations='off'] .grid__flash {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .grid__flash {
+    display: none;
+  }
 }
 .grid__editor {
   position: absolute;

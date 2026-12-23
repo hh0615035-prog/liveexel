@@ -2,7 +2,8 @@
 // Built once per table object (tables in the store are frozen and replaced when they change).
 import type { Cell, CellStyle, CellValue, MergedRange, Table } from '@livetables/contracts';
 import type { Range } from '../grid/selection.js';
-import type { GridColumn, GridRow } from '../grid/types.js';
+import type { GridColumn, GridRow, MarkAt, StyleAt, ValueAt } from '../grid/types.js';
+import { markOf, type EvaluationView } from '../evaluation/view.js';
 
 export interface TableModel {
   readonly table: Table;
@@ -70,4 +71,35 @@ export const tableModelOf = (table: Table): TableModel => {
   };
   models.set(table, model);
   return model;
+};
+
+/** A table's cells as the grid shows them, with the evaluation over the stored values. */
+export interface EvaluatedCells {
+  readonly valueAt: ValueAt;
+  readonly styleAt: StyleAt;
+  readonly markAt: MarkAt;
+}
+
+/**
+ * The evaluation's values, effect styles and marks over the table's stored cells. Effect styles
+ * set properties over the cell's own style. A cell the evaluation does not know shows as stored.
+ */
+export const evaluatedCells = (model: TableModel, view: EvaluationView): EvaluatedCells => {
+  const runtimeAt = (rowId: string, columnId: string) => {
+    const cell = model.cellAt(rowId, columnId);
+    return cell === undefined ? undefined : view.cells.get(cell.id);
+  };
+  return {
+    valueAt: (rowId, columnId) =>
+      runtimeAt(rowId, columnId)?.value ?? model.valueAt(rowId, columnId),
+    styleAt: (rowId, columnId) => {
+      const stored = model.styleAt(rowId, columnId);
+      const effect = runtimeAt(rowId, columnId)?.style;
+      return effect === undefined ? stored : { ...stored, ...effect };
+    },
+    markAt: (rowId, columnId) => {
+      const cell = model.cellAt(rowId, columnId);
+      return cell === undefined ? undefined : markOf(view, cell.id);
+    },
+  };
 };

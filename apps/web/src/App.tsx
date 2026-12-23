@@ -1,6 +1,12 @@
 import { browserSaveDelayMillis, type IdGenerator, type Workbook } from '@livetables/contracts';
 import { useEffect, useState } from 'react';
 import { DesignPage } from './design/DesignPage.js';
+import {
+  EvaluationProvider,
+  browserWorker,
+  type WorkerFactory,
+} from './evaluation/EvaluationProvider.js';
+import { useMotion } from './motion.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
@@ -36,6 +42,8 @@ export interface AppProps {
   readonly identity?: IdentitySource;
   /** IDs of the tables, rows, columns and cells the canvas and table views create. */
   readonly newId?: IdGenerator;
+  /** Starts the engine's worker (a Web Worker in the browser; none on the server). */
+  readonly createWorker?: WorkerFactory;
 }
 
 /** The open workbook's store, and whether its workbook is already in storage. */
@@ -54,6 +62,7 @@ export function App({
   initialSaveStatus = IDLE,
   identity = browserIdentity,
   newId = browserIds,
+  createWorker = browserWorker,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [maker] = useState(() => ({ identity, newId }));
@@ -63,6 +72,7 @@ export function App({
   );
   const [saveStatus, setSaveStatus] = useState(initialSaveStatus);
   const { locale } = preferences;
+  const motion = useMotion(preferences.animations);
 
   // The document's language and title follow the chosen locale.
   useEffect(() => {
@@ -108,6 +118,7 @@ export function App({
       maker={maker}
       onNewWorkbook={onNewWorkbook}
       saveStatus={saveStatus}
+      motion={motion}
     />
   );
   return (
@@ -116,13 +127,18 @@ export function App({
         <div
           className={route === 'design' ? 'app app--page' : 'app'}
           {...preferenceAttributes(preferences)}
+          data-animations={motion.animate ? 'on' : 'off'}
         >
           {route === 'design' ? (
             <DesignPage preferences={preferences} />
           ) : open === undefined ? (
             shell
           ) : (
-            <WorkbookProvider store={open.store}>{shell}</WorkbookProvider>
+            <WorkbookProvider store={open.store}>
+              <EvaluationProvider store={open.store} createWorker={createWorker}>
+                {shell}
+              </EvaluationProvider>
+            </WorkbookProvider>
           )}
         </div>
       </TooltipProvider>

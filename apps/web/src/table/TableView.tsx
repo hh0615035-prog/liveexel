@@ -45,7 +45,8 @@ import {
   SizeDialog,
   StyleDialog,
 } from './TableDialogs.js';
-import { tableModelOf } from './table-model.js';
+import { evaluatedCells, tableModelOf } from './table-model.js';
+import { useEvaluation } from '../evaluation/EvaluationProvider.js';
 
 interface Freeze {
   readonly rows: number;
@@ -132,6 +133,8 @@ export function TableView({
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
   const model = tableModelOf(table);
+  const evaluation = useEvaluation();
+  const cells = useMemo(() => evaluatedCells(model, evaluation), [model, evaluation]);
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
   const show = (value: CellValue) => format.display(value, { type: 'text' });
   const [selection, setSelection] = useState(START);
@@ -526,8 +529,9 @@ export function TableView({
           label={table.name}
           columns={model.columns}
           rows={model.rows}
-          valueAt={model.valueAt}
-          styleAt={model.styleAt}
+          valueAt={cells.valueAt}
+          styleAt={cells.styleAt}
+          markAt={cells.markAt}
           merges={model.merges}
           frozenRows={frozenRows}
           frozenColumns={frozenColumns}

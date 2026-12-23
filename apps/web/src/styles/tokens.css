@@ -24,6 +24,10 @@
   --color-status-warn: #8a5a00;
   --color-status-error: #b42318;
 
+  /* Cell states (docs/cell-states.md): data text keeps its AA contrast on these */
+  --color-cell-live: #e6f3f1;
+  --color-cell-recompute: #fff0b3;
+
   /* Spacing in 4 px steps */
   --space-1: 4px;
   --space-2: 8px;
@@ -47,6 +51,7 @@
   --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
   --font-data: var(--font-mono);
   --font-data-size: 13px;
+  --font-small-size: 11px;
 
   /* Density: the comfortable preset (see the presets below) */
   --control-height: 32px;
@@ -55,6 +60,8 @@
 
   /* Motion */
   --motion-duration: 120ms;
+  /* Must equal RECOMPUTE_FLASH_MS in evaluation/EvaluationProvider.tsx (a test checks) */
+  --motion-recompute-duration: 700ms;
 }
 
 /* Density presets */
@@ -97,5 +104,6 @@
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-duration: 0ms;
+    --motion-recompute-duration: 0ms;
   }
 }

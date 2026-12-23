@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Canvas, type CanvasHandle } from '../canvas/Canvas.js';
 import { useI18n } from '../i18n/I18nProvider.js';
+import type { Motion } from '../motion.js';
 import type { Preferences } from '../preferences.js';
 import type { OperationMaker } from '../table/commands.js';
 import { EmptyState } from '../ui/states.js';
@@ -28,7 +29,11 @@ export interface AppShellProps {
   readonly onNewWorkbook?: () => void;
   /** Whether the workbook is saved in the browser. */
   readonly saveStatus?: SaveStatus;
+  /** Whether the app animates, and why not (shown in settings). */
+  readonly motion?: Motion;
 }
+
+const ANIMATING: Motion = { animate: true };
 
 /** Top bar, left panel, the canvas and the collapsible terminal panel. */
 export function AppShell({
@@ -38,6 +43,7 @@ export function AppShell({
   maker = BROWSER_MAKER,
   onNewWorkbook,
   saveStatus,
+  motion = ANIMATING,
 }: AppShellProps) {
   const { t } = useI18n();
   const [terminalOpen, setTerminalOpen] = useState(initialTerminalOpen);
@@ -100,12 +106,16 @@ export function AppShell({
         onToggle={() => {
           setTerminalOpen((open) => !open);
         }}
+        onSelectCell={(cellId) => {
+          canvasRef.current?.selectCell(cellId);
+        }}
       />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         preferences={preferences}
         onPreferencesChange={onPreferencesChange}
+        motion={motion}
       />
     </>
   );

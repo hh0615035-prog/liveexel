@@ -106,6 +106,18 @@ export const browserSaveDelayMillis = 500;
  */
 export const maxOpenFlowArrows = 500;
 
+/** Most entries the terminal panel keeps; older ones drop off first. */
+export const maxTerminalEntries = 200;
+
+/** Devices with this many CPU cores or fewer get no animations (the recompute flash). */
+export const maxCpuCoresWithoutAnimations = 4;
+
+/** Below this measured frame rate, in frames per second, animations turn off. */
+export const minAnimationFramesPerSecond = 30;
+
+/** How long the browser measures the frame rate after the app opens, in milliseconds. */
+export const frameRateSampleMillis = 1000;
+
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;
 

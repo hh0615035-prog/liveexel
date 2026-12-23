@@ -14,7 +14,7 @@ import {
 } from './Grid.js';
 import { LinkConfirmDialog } from './LinkConfirmDialog.js';
 import { SAMPLE_COLUMNS, SAMPLE_ROWS, sampleValueAt } from './sample-grid.js';
-import type { GridColumn, GridRow } from './types.js';
+import type { CellMark, GridColumn, GridRow } from './types.js';
 
 const SMALL_COLUMNS: GridColumn[] = [
   { id: 'name', name: 'Name', type: 'text', width: 160 },
@@ -325,6 +325,65 @@ describe('Grid views: freeze, merges, styles, row names, resize and locale', () 
     });
     expect(html).toContain('<span class="grid__text">$1,234.50</span>');
     expect(html).toContain('<span class="grid__text">2.00</span>');
+  });
+});
+
+describe('Grid cell marks (docs/cell-states.md)', () => {
+  const cellOf = (html: string, row: number, col: number): string =>
+    new RegExp(`<div[^>]*data-row="${String(row)}" data-col="${String(col)}"[\\s\\S]*?</div>`).exec(
+      html,
+    )?.[0] ?? '';
+  const marked = (mark: CellMark) =>
+    render({ markAt: (rowId) => (rowId === 'r1' ? mark : undefined) });
+
+  it('gives a live cell its background class, an icon and its name in words', () => {
+    const cell = cellOf(marked({ state: 'live', local: false, server: false }), 0, 1);
+    expect(cell).toContain('grid__cell--state-live grid__cell--marked');
+    expect(cell).toContain(`title="${translate('en', 'cellState.live')}"`);
+    expect(cell).toMatch(
+      /<span class="grid__marks" aria-hidden="true"><svg [^>]*class="grid__state-icon"/,
+    );
+    expect(cell).toContain(
+      `<span class="visually-hidden">${translate('en', 'cellState.live')}</span>`,
+    );
+  });
+
+  it('marks an error with its state class and name, never by color alone', () => {
+    const cell = cellOf(marked({ state: 'error', local: true, server: false }), 0, 0);
+    expect(cell).toContain('grid__cell--state-error');
+    expect(cell).toContain('grid__cell--local');
+    expect(cell).toContain(
+      `${translate('en', 'cellState.error')}. ${translate('en', 'cellState.local')}`,
+    );
+  });
+
+  it('shows a server badge for a cell whose value comes from the server', () => {
+    const cell = cellOf(marked({ state: 'live', local: false, server: true }), 0, 1);
+    expect(cell).toContain('grid__cell--server');
+    expect(cell).toContain(
+      `<span class="grid__badge">${translate('en', 'cellState.server')}</span>`,
+    );
+    expect(cell).toContain(translate('en', 'cellState.serverNote'));
+  });
+
+  it('draws the recompute flash, keyed so that a new recompute plays it again', () => {
+    const cell = cellOf(marked({ state: undefined, local: false, server: false, flash: 3 }), 0, 0);
+    expect(cell).toContain('<span class="grid__flash" aria-hidden="true"></span>');
+    expect(cell).not.toContain('grid__marks');
+    expect(cell).not.toContain('title=');
+  });
+
+  it('leaves unmarked cells as they were', () => {
+    const html = marked({ state: 'live', local: false, server: false });
+    expect(cellOf(html, 1, 0)).not.toContain('grid__cell--');
+    expect(render()).not.toContain('grid__marks');
+  });
+
+  it('names the states in the chosen language', () => {
+    const html = render({ markAt: () => ({ state: 'stale', local: false, server: false }) }, 'ru');
+    expect(html).toContain(
+      `<span class="visually-hidden">${translate('ru', 'cellState.stale')}</span>`,
+    );
   });
 });
 

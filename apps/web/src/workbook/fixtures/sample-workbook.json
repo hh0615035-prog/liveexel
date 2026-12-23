@@ -1,0 +1,392 @@
+{
+  "id": "sample-workbook",
+  "workspaceId": "sample-workspace",
+  "name": "Sample order",
+  "schemaVersion": 1,
+  "revision": 0,
+  "tables": [
+    {
+      "id": "prices",
+      "name": "Prices",
+      "position": { "x": 40, "y": 40 },
+      "size": { "width": 360, "height": 200 },
+      "columns": [
+        { "id": "prices-item", "name": "Item", "type": "text", "width": 160 },
+        { "id": "prices-unit", "name": "Unit price", "type": "currency", "width": 120 }
+      ],
+      "rows": [{ "id": "prices-r1" }, { "id": "prices-r2" }, { "id": "prices-r3" }],
+      "cells": [
+        {
+          "id": "prices-item-1",
+          "rowId": "prices-r1",
+          "columnId": "prices-item",
+          "value": { "type": "text", "value": "Coffee" }
+        },
+        {
+          "id": "prices-unit-1",
+          "rowId": "prices-r1",
+          "columnId": "prices-unit",
+          "value": { "type": "currency", "amount": "3.5", "currency": "USD" }
+        },
+        {
+          "id": "prices-item-2",
+          "rowId": "prices-r2",
+          "columnId": "prices-item",
+          "value": { "type": "text", "value": "Tea" }
+        },
+        {
+          "id": "prices-unit-2",
+          "rowId": "prices-r2",
+          "columnId": "prices-unit",
+          "value": { "type": "currency", "amount": "2.75", "currency": "USD" }
+        },
+        {
+          "id": "prices-item-3",
+          "rowId": "prices-r3",
+          "columnId": "prices-item",
+          "value": { "type": "text", "value": "Cake" }
+        },
+        {
+          "id": "prices-unit-3",
+          "rowId": "prices-r3",
+          "columnId": "prices-unit",
+          "value": { "type": "currency", "amount": "4.2", "currency": "USD" }
+        }
+      ]
+    },
+    {
+      "id": "order",
+      "name": "Order",
+      "position": { "x": 460, "y": 40 },
+      "size": { "width": 440, "height": 240 },
+      "columns": [
+        { "id": "order-item", "name": "Item", "type": "text", "width": 160 },
+        { "id": "order-quantity", "name": "Quantity", "type": "number", "width": 100 },
+        { "id": "order-total", "name": "Line total", "type": "currency", "width": 120 }
+      ],
+      "rows": [
+        { "id": "order-r1" },
+        { "id": "order-r2" },
+        { "id": "order-r3" },
+        { "id": "order-r4" }
+      ],
+      "cells": [
+        {
+          "id": "order-item-1",
+          "rowId": "order-r1",
+          "columnId": "order-item",
+          "value": { "type": "text", "value": "Coffee" }
+        },
+        {
+          "id": "order-quantity-1",
+          "rowId": "order-r1",
+          "columnId": "order-quantity",
+          "value": { "type": "number", "value": "2" }
+        },
+        {
+          "id": "order-total-1",
+          "rowId": "order-r1",
+          "columnId": "order-total",
+          "value": { "type": "currency", "amount": "7", "currency": "USD" },
+          "schema": {
+            "schemaVersion": 1,
+            "nodes": [
+              {
+                "id": "price",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "prices-unit-1",
+                    "label": "Prices / Unit price / 1"
+                  }
+                }
+              },
+              {
+                "id": "quantity",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "number" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-quantity-1",
+                    "label": "Order / Quantity / 1"
+                  }
+                }
+              },
+              {
+                "id": "line",
+                "kind": "math",
+                "kindVersion": 1,
+                "inputs": [
+                  { "key": "left", "type": "currency" },
+                  { "key": "right", "type": "number" }
+                ],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": { "op": "multiply" }
+              }
+            ],
+            "edges": [
+              {
+                "from": { "nodeId": "price", "port": "value" },
+                "to": { "nodeId": "line", "port": "left" }
+              },
+              {
+                "from": { "nodeId": "quantity", "port": "value" },
+                "to": { "nodeId": "line", "port": "right" }
+              }
+            ]
+          }
+        },
+        {
+          "id": "order-item-2",
+          "rowId": "order-r2",
+          "columnId": "order-item",
+          "value": { "type": "text", "value": "Tea" }
+        },
+        {
+          "id": "order-quantity-2",
+          "rowId": "order-r2",
+          "columnId": "order-quantity",
+          "value": { "type": "number", "value": "1" }
+        },
+        {
+          "id": "order-total-2",
+          "rowId": "order-r2",
+          "columnId": "order-total",
+          "value": { "type": "currency", "amount": "2.75", "currency": "USD" },
+          "schema": {
+            "schemaVersion": 1,
+            "nodes": [
+              {
+                "id": "price",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "prices-unit-2",
+                    "label": "Prices / Unit price / 2"
+                  }
+                }
+              },
+              {
+                "id": "quantity",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "number" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-quantity-2",
+                    "label": "Order / Quantity / 2"
+                  }
+                }
+              },
+              {
+                "id": "line",
+                "kind": "math",
+                "kindVersion": 1,
+                "inputs": [
+                  { "key": "left", "type": "currency" },
+                  { "key": "right", "type": "number" }
+                ],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": { "op": "multiply" }
+              }
+            ],
+            "edges": [
+              {
+                "from": { "nodeId": "price", "port": "value" },
+                "to": { "nodeId": "line", "port": "left" }
+              },
+              {
+                "from": { "nodeId": "quantity", "port": "value" },
+                "to": { "nodeId": "line", "port": "right" }
+              }
+            ]
+          }
+        },
+        {
+          "id": "order-item-3",
+          "rowId": "order-r3",
+          "columnId": "order-item",
+          "value": { "type": "text", "value": "Cake" }
+        },
+        {
+          "id": "order-quantity-3",
+          "rowId": "order-r3",
+          "columnId": "order-quantity",
+          "value": { "type": "number", "value": "3" }
+        },
+        {
+          "id": "order-total-3",
+          "rowId": "order-r3",
+          "columnId": "order-total",
+          "value": { "type": "currency", "amount": "12.6", "currency": "USD" },
+          "schema": {
+            "schemaVersion": 1,
+            "nodes": [
+              {
+                "id": "price",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "prices-unit-3",
+                    "label": "Prices / Unit price / 3"
+                  }
+                }
+              },
+              {
+                "id": "quantity",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "number" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-quantity-3",
+                    "label": "Order / Quantity / 3"
+                  }
+                }
+              },
+              {
+                "id": "line",
+                "kind": "math",
+                "kindVersion": 1,
+                "inputs": [
+                  { "key": "left", "type": "currency" },
+                  { "key": "right", "type": "number" }
+                ],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": { "op": "multiply" }
+              }
+            ],
+            "edges": [
+              {
+                "from": { "nodeId": "price", "port": "value" },
+                "to": { "nodeId": "line", "port": "left" }
+              },
+              {
+                "from": { "nodeId": "quantity", "port": "value" },
+                "to": { "nodeId": "line", "port": "right" }
+              }
+            ]
+          }
+        },
+        {
+          "id": "order-item-4",
+          "rowId": "order-r4",
+          "columnId": "order-item",
+          "value": { "type": "text", "value": "Total" }
+        },
+        {
+          "id": "order-total-4",
+          "rowId": "order-r4",
+          "columnId": "order-total",
+          "value": { "type": "currency", "amount": "22.35", "currency": "USD" },
+          "schema": {
+            "schemaVersion": 1,
+            "nodes": [
+              {
+                "id": "line1",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-total-1",
+                    "label": "Order / Line total / 1"
+                  }
+                }
+              },
+              {
+                "id": "line2",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-total-2",
+                    "label": "Order / Line total / 2"
+                  }
+                }
+              },
+              {
+                "id": "line3",
+                "kind": "cellRef",
+                "kindVersion": 1,
+                "inputs": [],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": {
+                  "ref": {
+                    "kind": "cell",
+                    "id": "order-total-3",
+                    "label": "Order / Line total / 3"
+                  }
+                }
+              },
+              {
+                "id": "firstTwo",
+                "kind": "math",
+                "kindVersion": 1,
+                "inputs": [
+                  { "key": "left", "type": "currency" },
+                  { "key": "right", "type": "currency" }
+                ],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": { "op": "add" }
+              },
+              {
+                "id": "all",
+                "kind": "math",
+                "kindVersion": 1,
+                "inputs": [
+                  { "key": "left", "type": "currency" },
+                  { "key": "right", "type": "currency" }
+                ],
+                "outputs": [{ "key": "value", "type": "currency" }],
+                "config": { "op": "add" }
+              }
+            ],
+            "edges": [
+              {
+                "from": { "nodeId": "line1", "port": "value" },
+                "to": { "nodeId": "firstTwo", "port": "left" }
+              },
+              {
+                "from": { "nodeId": "line2", "port": "value" },
+                "to": { "nodeId": "firstTwo", "port": "right" }
+              },
+              {
+                "from": { "nodeId": "firstTwo", "port": "value" },
+                "to": { "nodeId": "all", "port": "left" }
+              },
+              {
+                "from": { "nodeId": "line3", "port": "value" },
+                "to": { "nodeId": "all", "port": "right" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

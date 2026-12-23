@@ -26,7 +26,7 @@ Keep this section accurate. Update it whenever a script changes. Never invent co
 - Install: `pnpm install` (its `prepare` script also points git at `.githooks/`, which installs the pre-commit hook)
 - Typecheck / lint / test: `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`
 - Build: `pnpm -r build`
-- Web dev server: `pnpm --filter @livetables/web dev` (Vite, http://localhost:5173; the design system page is at `/design`)
+- Web dev server: `pnpm --filter @livetables/web dev` (Vite, http://localhost:5173; the design system page is at `/design`; development opens the sample workbook from `apps/web/src/workbook/fixtures/sample-workbook.json`, production builds leave it out)
 - Root scripts (run from the repository root; they also cover root tooling such as the import-boundary tests):
   - `pnpm typecheck`, `pnpm lint` (ESLint + Prettier check; in `apps/web` components it also rejects hardcoded user-visible strings, see `tooling/eslint-i18n.test.ts`), `pnpm test`, `pnpm build`
   - `pnpm format`: rewrite files with Prettier

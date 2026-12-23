@@ -1,3 +1,4 @@
+import type { Workbook } from '@livetables/contracts';
 import { useEffect, useState } from 'react';
 import { DesignPage } from './design/DesignPage.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
@@ -6,6 +7,10 @@ import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './p
 import { routeOf } from './routes.js';
 import { AppShell } from './shell/AppShell.js';
 import { TooltipProvider } from './ui/Tooltip.js';
+import { WorkbookProvider } from './workbook/WorkbookProvider.js';
+import type { IdentitySource } from './workbook/history.js';
+import { browserIdentity } from './workbook/identity.js';
+import { createWorkbookStore } from './workbook/store.js';
 
 /** How long the pointer rests on a control before its tooltip shows. */
 const TOOLTIP_DELAY_MS = 400;
@@ -15,14 +20,24 @@ export interface AppProps {
   readonly path: string;
   readonly initialPreferences?: Preferences;
   readonly initialTerminalOpen?: boolean;
+  /** The workbook to open (the sample workbook in development). Absent: none is loaded. */
+  readonly workbook?: Workbook | undefined;
+  /** IDs and timestamps of the operations the workbook store creates. */
+  readonly identity?: IdentitySource;
 }
 
 export function App({
   path,
   initialPreferences = DEFAULT_PREFERENCES,
   initialTerminalOpen = true,
+  workbook,
+  identity = browserIdentity,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
+  // The app's one workbook store, created once.
+  const [store] = useState(() =>
+    workbook === undefined ? undefined : createWorkbookStore(workbook, identity),
+  );
   const { locale } = preferences;
 
   // The document's language and title follow the chosen locale.
@@ -32,6 +47,13 @@ export function App({
   }, [locale]);
 
   const route = routeOf(path);
+  const shell = (
+    <AppShell
+      preferences={preferences}
+      onPreferencesChange={setPreferences}
+      initialTerminalOpen={initialTerminalOpen}
+    />
+  );
   return (
     <I18nProvider locale={locale}>
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
@@ -41,12 +63,10 @@ export function App({
         >
           {route === 'design' ? (
             <DesignPage preferences={preferences} />
+          ) : store === undefined ? (
+            shell
           ) : (
-            <AppShell
-              preferences={preferences}
-              onPreferencesChange={setPreferences}
-              initialTerminalOpen={initialTerminalOpen}
-            />
+            <WorkbookProvider store={store}>{shell}</WorkbookProvider>
           )}
         </div>
       </TooltipProvider>

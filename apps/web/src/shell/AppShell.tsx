@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { Preferences } from '../preferences.js';
 import { EmptyState } from '../ui/states.js';
+import { useOptionalWorkbookStore } from '../workbook/WorkbookProvider.js';
+import { handleHistoryKey } from '../workbook/history-keys.js';
 import { LeftPanel } from './LeftPanel.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import { TerminalPanel } from './TerminalPanel.js';
@@ -25,9 +27,11 @@ export function AppShell({
   const { t } = useI18n();
   const [terminalOpen, setTerminalOpen] = useState(initialTerminalOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const store = useOptionalWorkbookStore();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (store !== undefined && handleHistoryKey(event, store)) return;
       if (!isTerminalShortcut(event)) return;
       event.preventDefault();
       setTerminalOpen((open) => !open);
@@ -36,7 +40,7 @@ export function AppShell({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [store]);
 
   return (
     <>

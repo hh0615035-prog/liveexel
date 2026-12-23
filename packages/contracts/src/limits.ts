@@ -75,6 +75,9 @@ export const maxLogRedactionDepth = 20;
 /** Longest string a log entry keeps; longer ones are cut (also bounds redaction time). */
 export const maxLogStringLength = 8_192;
 
+/** Most operations the browser's undo history keeps per session; older ones are dropped. */
+export const maxUndoOperations = 100;
+
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;
 

@@ -16,6 +16,10 @@ export default defineConfig({
           new URL('../../packages/contracts/src/index.ts', import.meta.url),
         ),
       },
+      {
+        find: /^@livetables\/engine$/,
+        replacement: fileURLToPath(new URL('../../packages/engine/src/index.ts', import.meta.url)),
+      },
     ],
   },
   test: {

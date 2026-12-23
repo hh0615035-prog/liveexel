@@ -7,6 +7,7 @@ import { DESIGN_TOKENS } from './design/tokens.js';
 import { MESSAGES, translate, type MessageKey } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, DENSITIES, type Preferences } from './preferences.js';
 import { STATUSES } from './ui/StatusBadge.js';
+import { sampleWorkbook } from './workbook/sample-workbook.js';
 
 const render = (path: string, preferences: Partial<Preferences> = {}, terminalOpen = true) =>
   renderToStaticMarkup(
@@ -127,6 +128,36 @@ describe('App shell', () => {
 
   it('treats unknown paths as the workbook', () => {
     expect(render('/nowhere')).toBe(html);
+  });
+
+  it('without a loaded workbook names it untitled', () => {
+    expect(html).toContain(
+      `<span class="top-bar__workbook">${translate('en', 'topBar.workbookName')}</span>`,
+    );
+  });
+});
+
+describe('App with a loaded workbook', () => {
+  const html = renderToStaticMarkup(
+    <App path="/" initialPreferences={DEFAULT_PREFERENCES} workbook={sampleWorkbook} />,
+  );
+
+  it('shows the workbook name from the store in the top bar', () => {
+    expect(html).toContain('<span class="top-bar__workbook">Sample order</span>');
+    expect(html).not.toContain(translate('en', 'topBar.workbookName'));
+  });
+
+  it('keeps the rest of the shell as it is', () => {
+    expect(html.replace('Sample order', translate('en', 'topBar.workbookName'))).toBe(render('/'));
+  });
+
+  it('a workbook name that looks like markup is shown as text', () => {
+    const named = { ...sampleWorkbook, name: '<b>Q1</b>' };
+    expect(
+      renderToStaticMarkup(
+        <App path="/" workbook={named} initialPreferences={DEFAULT_PREFERENCES} />,
+      ),
+    ).toContain('<span class="top-bar__workbook">&lt;b&gt;Q1&lt;/b&gt;</span>');
   });
 });
 

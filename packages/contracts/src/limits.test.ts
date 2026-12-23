@@ -31,6 +31,7 @@ describe('limits', () => {
         'maxResponseBytes',
         'maxRowsPerTable',
         'maxSteps',
+        'maxUndoOperations',
         'maxWorkbookBytes',
         'minSettleMillis',
         'pollIntervalSeconds',
@@ -51,5 +52,6 @@ describe('limits', () => {
     expect(limits.maxWorkbookBytes).toBe(10 * 1024 * 1024);
     expect(limits.maxRowsPerTable).toBe(100_000);
     expect(limits.maxNotifyMessageLength).toBe(200);
+    expect(limits.maxUndoOperations).toBe(100);
   });
 });

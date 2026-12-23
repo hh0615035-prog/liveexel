@@ -147,6 +147,17 @@ describe('Canvas', () => {
     );
     expect(html).toContain(`>${en('canvas.addTable')}</button>`);
     expect(count(html, 'class="table-frame"')).toBe(0);
+    // Importing works on an empty workbook; exporting needs a table.
+    expect(html).toContain(`<button type="button" class="button">${en('canvas.import')}</button>`);
+    expect(html).toContain(
+      `<button type="button" class="button" disabled="">${en('canvas.export')}</button>`,
+    );
+  });
+
+  it('offers import and export of tables in the toolbar', () => {
+    const html = render({ size: WIDE });
+    expect(html).toContain(`<button type="button" class="button">${en('canvas.import')}</button>`);
+    expect(html).toContain(`<button type="button" class="button">${en('canvas.export')}</button>`);
   });
 
   it('sizes the grid rows by the density preset', () => {

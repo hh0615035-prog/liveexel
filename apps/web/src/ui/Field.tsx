@@ -155,6 +155,35 @@ export function CheckboxField({
   );
 }
 
+/** A file picker; `onChange` gets the picked file, or undefined when the pick is cleared. */
+export function FileField({
+  label,
+  accept,
+  onChange,
+  error,
+}: {
+  readonly label: string;
+  /** File types the picker offers, as the input's accept attribute. */
+  readonly accept: string;
+  readonly onChange: (file: File | undefined) => void;
+  readonly error?: string | undefined;
+}) {
+  const id = useId();
+  return (
+    <FieldFrame id={id} label={label} error={error}>
+      <input
+        id={id}
+        type="file"
+        accept={accept}
+        onChange={(event) => {
+          onChange(event.target.files?.[0]);
+        }}
+        {...describedBy(id, error)}
+      />
+    </FieldFrame>
+  );
+}
+
 export function ColorField({
   label,
   value,

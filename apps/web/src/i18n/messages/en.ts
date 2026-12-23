@@ -58,6 +58,57 @@ export const en = {
   'canvas.rename.title': 'Rename table {table}',
   'canvas.rename.description': 'The name shows in the table header and in the table list.',
   'canvas.delete.title': 'Delete table {table}?',
+  'canvas.import': 'Import…',
+  'canvas.export': 'Export…',
+
+  'import.title': 'Import a table',
+  'import.description':
+    'Pick a CSV or XLSX file of at most {max} MB. Its values become a new table; formulas and schemas are not read.',
+  'import.file': 'File',
+  'import.reading': 'Reading the file…',
+  'import.tooLarge': 'This file is larger than {max} MB, the most an import takes.',
+  'import.notXlsx': 'This is not an .xlsx workbook. Save it as .xlsx or CSV and try again.',
+  'import.unreadable': 'This file could not be read. It may be damaged.',
+  'import.header': 'The first row holds the column names',
+  'import.sheet': 'Sheet',
+  'import.name': 'Table name',
+  'import.summary': 'Rows to import: {rows}. Columns: {columns}.',
+  'import.nothing': 'The file has no data to import.',
+  'import.problems': 'Rows with problems',
+  'import.problem.fieldCount':
+    'Line {line}: the number of fields is {found}, not {expected}. This row is not imported.',
+  'import.problem.unclosedQuote':
+    'Line {line}: a quoted field never closes. The file is read up to this line.',
+  'import.problem.tooManyRows':
+    'Line {line} and below are not imported: a table holds at most {max} rows.',
+  'import.problem.tooManyColumns':
+    'The file has {found} columns; only the first {max} are imported.',
+  'import.problem.more': 'And {count} more.',
+  'import.submit': 'Import',
+
+  'export.title': 'Export',
+  'export.description': 'Save the values of your tables as a CSV or XLSX file.',
+  'export.format': 'Format',
+  'export.format.csv': 'CSV (one table)',
+  'export.format.xlsx': 'XLSX (Excel workbook)',
+  'export.table': 'Table',
+  'export.allTables': 'All tables (a sheet each)',
+  'export.schemaNotice':
+    'Schemas are not exported. Each cell is saved as the value it shows now, without its schema or formula.',
+  'export.csvGuard':
+    'Cells starting with =, +, -, @, a tab or a carriage return get a leading apostrophe, so spreadsheets never run them as formulas.',
+  'export.working': 'Creating the file…',
+  'export.failed': 'The file could not be created. Try again.',
+  'export.submit': 'Export',
+
+  'csv.delimiter': 'Delimiter',
+  'csv.delimiter.comma': 'Comma (,)',
+  'csv.delimiter.semicolon': 'Semicolon (;)',
+  'csv.delimiter.tab': 'Tab',
+  'csv.delimiter.pipe': 'Vertical bar (|)',
+  'csv.decimal': 'Decimal separator',
+  'csv.decimal.dot': 'Dot (1.5)',
+  'csv.decimal.comma': 'Comma (1,5)',
 
   'flow.bundleAll': 'Bundle arrows',
   'flow.table.bundle': 'Bundle this table’s arrows',

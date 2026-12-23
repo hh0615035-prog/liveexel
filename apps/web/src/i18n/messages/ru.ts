@@ -59,6 +59,56 @@ export const ru: Messages = {
   'canvas.rename.title': 'Переименовать таблицу {table}',
   'canvas.rename.description': 'Название видно в заголовке таблицы и в списке таблиц.',
   'canvas.delete.title': 'Удалить таблицу {table}?',
+  'canvas.import': 'Импорт…',
+  'canvas.export': 'Экспорт…',
+
+  'import.title': 'Импорт таблицы',
+  'import.description':
+    'Выберите файл CSV или XLSX размером до {max} МБ. Его значения станут новой таблицей; формулы и схемы не читаются.',
+  'import.file': 'Файл',
+  'import.reading': 'Файл читается…',
+  'import.tooLarge': 'Файл больше {max} МБ — это предел для импорта.',
+  'import.notXlsx': 'Это не книга .xlsx. Сохраните её как .xlsx или CSV и попробуйте снова.',
+  'import.unreadable': 'Не удалось прочитать файл. Возможно, он повреждён.',
+  'import.header': 'В первой строке — названия столбцов',
+  'import.sheet': 'Лист',
+  'import.name': 'Название таблицы',
+  'import.summary': 'Будет импортировано строк: {rows}, столбцов: {columns}.',
+  'import.nothing': 'В файле нет данных для импорта.',
+  'import.problems': 'Строки с проблемами',
+  'import.problem.fieldCount':
+    'Строка {line}: число полей — {found}, а не {expected}. Эта строка не импортируется.',
+  'import.problem.unclosedQuote':
+    'Строка {line}: поле в кавычках не закрыто. Файл прочитан до этой строки.',
+  'import.problem.tooManyRows':
+    'Строка {line} и ниже не импортируются: в таблице может быть не больше {max} строк.',
+  'import.problem.tooManyColumns': 'В файле столбцов: {found}; импортируются только первые {max}.',
+  'import.problem.more': 'И ещё {count}.',
+  'import.submit': 'Импортировать',
+
+  'export.title': 'Экспорт',
+  'export.description': 'Сохраните значения таблиц в файл CSV или XLSX.',
+  'export.format': 'Формат',
+  'export.format.csv': 'CSV (одна таблица)',
+  'export.format.xlsx': 'XLSX (книга Excel)',
+  'export.table': 'Таблица',
+  'export.allTables': 'Все таблицы (каждая на своём листе)',
+  'export.schemaNotice':
+    'Схемы не экспортируются. Каждая ячейка сохраняется со значением, которое она показывает сейчас, без схемы и формулы.',
+  'export.csvGuard':
+    'К ячейкам, которые начинаются с =, +, -, @, табуляции или возврата каретки, спереди добавляется апостроф, чтобы таблицы никогда не выполняли их как формулы.',
+  'export.working': 'Файл создаётся…',
+  'export.failed': 'Не удалось создать файл. Попробуйте ещё раз.',
+  'export.submit': 'Экспортировать',
+
+  'csv.delimiter': 'Разделитель',
+  'csv.delimiter.comma': 'Запятая (,)',
+  'csv.delimiter.semicolon': 'Точка с запятой (;)',
+  'csv.delimiter.tab': 'Табуляция',
+  'csv.delimiter.pipe': 'Вертикальная черта (|)',
+  'csv.decimal': 'Десятичный разделитель',
+  'csv.decimal.dot': 'Точка (1.5)',
+  'csv.decimal.comma': 'Запятая (1,5)',
 
   'flow.bundleAll': 'Объединить стрелки',
   'flow.table.bundle': 'Объединить стрелки этой таблицы',

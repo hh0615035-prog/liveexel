@@ -586,7 +586,8 @@ body {
   font-family: var(--font-data);
   font-size: var(--font-data-size);
 }
-.field--checkbox {
+/* Two classes, so the later `.field` grid does not override it: the box sits beside its label. */
+.field.field--checkbox {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -618,6 +619,25 @@ body {
 .diagnostics__none,
 .diagnostics__note {
   margin: 0 0 var(--space-2);
+}
+
+/* Import and export dialogs: the problem list scrolls, the status line takes no room when empty. */
+.import__problems {
+  max-height: calc(var(--space-8) * 5);
+  overflow-y: auto;
+}
+.import__status {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.import__status:empty {
+  display: none;
+}
+.export__notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--space-1) solid var(--color-status-warn);
+  background: var(--color-surface-sunken);
 }
 
 .tabs__list {

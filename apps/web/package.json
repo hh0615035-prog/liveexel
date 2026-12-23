@@ -20,6 +20,8 @@
     "@tanstack/react-virtual": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "read-excel-file": "catalog:",
+    "write-excel-file": "catalog:",
     "zustand": "catalog:"
   },
   "devDependencies": {

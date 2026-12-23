@@ -29,6 +29,9 @@ describe('limits', () => {
         'maxCpuCoresWithoutAnimations',
         'minAnimationFramesPerSecond',
         'frameRateSampleMillis',
+        'maxImportFileBytes',
+        'maxImportColumns',
+        'maxImportProblemsListed',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',
@@ -90,5 +93,11 @@ describe('limits', () => {
     expect(limits.maxCpuCoresWithoutAnimations).toBeGreaterThan(0);
     expect(limits.minAnimationFramesPerSecond).toBeGreaterThan(0);
     expect(limits.frameRateSampleMillis).toBeGreaterThan(0);
+  });
+
+  it('caps imports below what a workbook may hold', () => {
+    expect(limits.maxImportFileBytes).toBeLessThan(limits.maxWorkbookBytes);
+    expect(Number.isInteger(limits.maxImportColumns)).toBe(true);
+    expect(Number.isInteger(limits.maxImportProblemsListed)).toBe(true);
   });
 });

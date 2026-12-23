@@ -1,7 +1,8 @@
 // The canvas: every table of the workbook at its position, in a view that pans and zooms. Drag
 // the background (or use the arrow keys) to pan; the wheel, a trackpad pinch or a two-finger
 // pinch zooms. Only the tables the view shows are rendered. Adding, renaming, moving and
-// deleting tables are operations dispatched to the workbook store (AGENTS.md invariant 16).
+// deleting tables are operations dispatched to the workbook store (AGENTS.md invariant 16), and
+// so is importing a file as a new table; export writes the values cells show to a file.
 // Flow arrows from the engine's dependency graph are drawn over the tables, and the
 // Dependencies panel lists the selected cell's links.
 import {
@@ -23,13 +24,18 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from 'react';
-import { cellFormatFor } from '../grid/locale-format.js';
+import { useEvaluation } from '../evaluation/EvaluationProvider.js';
+import { cellFormatFor, localeRulesOf } from '../grid/locale-format.js';
 import { BOOLEAN_WORDS, cellWordsOf } from '../grid/words.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { Density } from '../preferences.js';
 import type { OperationMaker } from '../table/commands.js';
 import { describeHistoryError } from '../table/describe.js';
 import { DeleteDialog, RenameDialog } from '../table/TableDialogs.js';
+import { evaluatedCells, tableModelOf } from '../table/table-model.js';
+import { sheetOf } from '../transfer/export-values.js';
+import { importedTable } from '../transfer/import-plan.js';
+import { ExportDialog, ImportDialog } from '../transfer/TransferDialogs.js';
 import { Button } from '../ui/Button.js';
 import { IconButton } from '../ui/IconButton.js';
 import { FitIcon, MinusIcon, PlusIcon } from '../ui/icons.js';
@@ -164,7 +170,10 @@ export interface CanvasHandle {
 }
 
 type DialogState =
-  { readonly kind: 'add' } | { readonly kind: 'rename' | 'delete'; readonly tableId: string };
+  | { readonly kind: 'add' }
+  | { readonly kind: 'import' }
+  | { readonly kind: 'export' }
+  | { readonly kind: 'rename' | 'delete'; readonly tableId: string };
 
 export interface CanvasProps {
   readonly density: Density;
@@ -213,6 +222,7 @@ export function Canvas({
   const [jump, setJump] = useState<Jump | undefined>(undefined);
   const jumps = useRef(0);
 
+  const evaluation = useEvaluation();
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
   const show = (value: CellValue) => format.display(value, { type: 'text' });
 
@@ -345,6 +355,32 @@ export function Canvas({
         />
       );
     }
+    if (dialog.kind === 'import') {
+      return (
+        <ImportDialog
+          localeDecimal={localeRulesOf(locale).decimal}
+          onImport={(plan, name) => {
+            const position = placeTable(tables, view, sizeRef.current, NEW_TABLE_SIZE);
+            run(addTable(workbook, importedTable(plan, name, position, maker), maker));
+            close();
+          }}
+          onClose={close}
+        />
+      );
+    }
+    if (dialog.kind === 'export') {
+      return (
+        <ExportDialog
+          tables={tables}
+          workbookName={workbook.name}
+          sheetFor={(table) =>
+            sheetOf(table, evaluatedCells(tableModelOf(table), evaluation).valueAt)
+          }
+          localeDecimal={localeRulesOf(locale).decimal}
+          onClose={close}
+        />
+      );
+    }
     const table = tableNamed(dialog.tableId);
     if (table === undefined) return null;
     if (dialog.kind === 'rename') {
@@ -456,6 +492,21 @@ export function Canvas({
         >
           <PlusIcon />
           {t('canvas.addTable')}
+        </Button>
+        <Button
+          onClick={() => {
+            setDialog({ kind: 'import' });
+          }}
+        >
+          {t('canvas.import')}
+        </Button>
+        <Button
+          disabled={tables.length === 0}
+          onClick={() => {
+            setDialog({ kind: 'export' });
+          }}
+        >
+          {t('canvas.export')}
         </Button>
         <IconButton
           label={t('canvas.zoomOut')}

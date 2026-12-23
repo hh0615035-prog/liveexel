@@ -118,6 +118,18 @@ export const minAnimationFramesPerSecond = 30;
 /** How long the browser measures the frame rate after the app opens, in milliseconds. */
 export const frameRateSampleMillis = 1000;
 
+/**
+ * Largest CSV or XLSX file the browser imports, in bytes (5 MiB). Checked before the file is
+ * read; the table it becomes must still fit in a workbook (maxWorkbookBytes).
+ */
+export const maxImportFileBytes = 5 * 1024 * 1024;
+
+/** Most columns an imported table gets; fields past this column are left out. */
+export const maxImportColumns = 200;
+
+/** Most row problems the import dialog lists one by one; it counts the rest. */
+export const maxImportProblemsListed = 100;
+
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;
 

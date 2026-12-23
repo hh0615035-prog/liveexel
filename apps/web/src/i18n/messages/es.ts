@@ -60,6 +60,57 @@ export const es: Messages = {
   'canvas.rename.description':
     'El nombre aparece en el encabezado de la tabla y en la lista de tablas.',
   'canvas.delete.title': '¿Eliminar la tabla {table}?',
+  'canvas.import': 'Importar…',
+  'canvas.export': 'Exportar…',
+
+  'import.title': 'Importar una tabla',
+  'import.description':
+    'Elige un archivo CSV o XLSX de hasta {max} MB. Sus valores pasan a ser una tabla nueva; no se leen fórmulas ni esquemas.',
+  'import.file': 'Archivo',
+  'import.reading': 'Leyendo el archivo…',
+  'import.tooLarge': 'Este archivo supera los {max} MB, el máximo que admite la importación.',
+  'import.notXlsx': 'No es un libro .xlsx. Guárdalo como .xlsx o CSV y vuelve a intentarlo.',
+  'import.unreadable': 'No se pudo leer el archivo. Puede que esté dañado.',
+  'import.header': 'La primera fila contiene los nombres de las columnas',
+  'import.sheet': 'Hoja',
+  'import.name': 'Nombre de la tabla',
+  'import.summary': 'Filas que se importarán: {rows}. Columnas: {columns}.',
+  'import.nothing': 'El archivo no tiene datos que importar.',
+  'import.problems': 'Filas con problemas',
+  'import.problem.fieldCount':
+    'Línea {line}: el número de campos es {found}, no {expected}. Esta fila no se importa.',
+  'import.problem.unclosedQuote':
+    'Línea {line}: un campo entre comillas no se cierra. El archivo se lee hasta esta línea.',
+  'import.problem.tooManyRows':
+    'La línea {line} y las siguientes no se importan: una tabla admite como máximo {max} filas.',
+  'import.problem.tooManyColumns':
+    'El archivo tiene {found} columnas; solo se importan las primeras {max}.',
+  'import.problem.more': 'Y {count} más.',
+  'import.submit': 'Importar',
+
+  'export.title': 'Exportar',
+  'export.description': 'Guarda los valores de tus tablas en un archivo CSV o XLSX.',
+  'export.format': 'Formato',
+  'export.format.csv': 'CSV (una tabla)',
+  'export.format.xlsx': 'XLSX (libro de Excel)',
+  'export.table': 'Tabla',
+  'export.allTables': 'Todas las tablas (una hoja cada una)',
+  'export.schemaNotice':
+    'Los esquemas no se exportan. Cada celda se guarda con el valor que muestra ahora, sin su esquema ni su fórmula.',
+  'export.csvGuard':
+    'Las celdas que empiezan por =, +, -, @, un tabulador o un retorno de carro llevan un apóstrofo delante, para que las hojas de cálculo nunca las ejecuten como fórmulas.',
+  'export.working': 'Creando el archivo…',
+  'export.failed': 'No se pudo crear el archivo. Inténtalo de nuevo.',
+  'export.submit': 'Exportar',
+
+  'csv.delimiter': 'Delimitador',
+  'csv.delimiter.comma': 'Coma (,)',
+  'csv.delimiter.semicolon': 'Punto y coma (;)',
+  'csv.delimiter.tab': 'Tabulador',
+  'csv.delimiter.pipe': 'Barra vertical (|)',
+  'csv.decimal': 'Separador decimal',
+  'csv.decimal.dot': 'Punto (1.5)',
+  'csv.decimal.comma': 'Coma (1,5)',
 
   'flow.bundleAll': 'Agrupar flechas',
   'flow.table.bundle': 'Agrupar las flechas de esta tabla',

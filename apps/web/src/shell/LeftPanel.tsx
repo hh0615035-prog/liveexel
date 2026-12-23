@@ -5,17 +5,16 @@ import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvi
 import { selectTables } from '../workbook/selectors.js';
 
 export interface LeftPanelProps {
-  /** The table shown in the main area. */
+  /** The table picked last (the canvas zoomed to it); none at first. */
   readonly openTableId?: string | undefined;
   readonly onOpenTable?: (tableId: string) => void;
 }
 
-/** The loaded workbook's tables, as buttons that open them. */
+/** The loaded workbook's tables, as buttons that show them on the canvas. */
 function TableList({ openTableId, onOpenTable }: LeftPanelProps) {
   const { t } = useI18n();
   const tables = useWorkbook(selectTables);
   if (tables.length === 0) return <EmptyState message="leftPanel.tables.empty" />;
-  const open = openTableId ?? tables[0]?.id;
   return (
     <ul className="table-list" aria-label={t('leftPanel.tables.list')}>
       {tables.map((table) => (
@@ -23,7 +22,7 @@ function TableList({ openTableId, onOpenTable }: LeftPanelProps) {
           <button
             type="button"
             className="table-list__item"
-            aria-current={table.id === open ? 'true' : undefined}
+            aria-current={table.id === openTableId ? 'true' : undefined}
             onClick={() => {
               onOpenTable?.(table.id);
             }}

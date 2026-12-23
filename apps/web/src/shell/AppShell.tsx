@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Canvas, type CanvasHandle } from '../canvas/Canvas.js';
 import { useI18n } from '../i18n/I18nProvider.js';
-import type { Density, Preferences } from '../preferences.js';
+import type { Preferences } from '../preferences.js';
 import type { OperationMaker } from '../table/commands.js';
-import { TableView } from '../table/TableView.js';
 import { EmptyState } from '../ui/states.js';
-import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
+import { useOptionalWorkbookStore } from '../workbook/WorkbookProvider.js';
 import { handleHistoryKey } from '../workbook/history-keys.js';
 import { browserIdentity, browserIds } from '../workbook/identity.js';
-import { selectTables } from '../workbook/selectors.js';
+import type { SaveStatus } from '../workbook/persistence.js';
 import { LeftPanel } from './LeftPanel.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import { TerminalPanel } from './TerminalPanel.js';
@@ -22,47 +22,28 @@ export interface AppShellProps {
   readonly preferences: Preferences;
   readonly onPreferencesChange: (preferences: Preferences) => void;
   readonly initialTerminalOpen?: boolean;
-  /** IDs and timestamps of the operations the table view makes. */
+  /** IDs and timestamps of the operations the canvas and the table views make. */
   readonly maker?: OperationMaker;
+  /** Replaces the workbook with a new, empty one (after the user confirms). */
+  readonly onNewWorkbook?: () => void;
+  /** Whether the workbook is saved in the browser. */
+  readonly saveStatus?: SaveStatus;
 }
 
-/** The open table of the loaded workbook (the first one until another is picked). */
-function OpenTable({
-  tableId,
-  density,
-  onDensityChange,
-  maker,
-}: {
-  readonly tableId: string | undefined;
-  readonly density: Density;
-  readonly onDensityChange: (density: Density) => void;
-  readonly maker: OperationMaker;
-}) {
-  const tables = useWorkbook(selectTables);
-  const table = tables.find((candidate) => candidate.id === tableId) ?? tables[0];
-  if (table === undefined) return <EmptyState message="main.canvas.empty" />;
-  return (
-    <TableView
-      key={table.id}
-      table={table}
-      density={density}
-      onDensityChange={onDensityChange}
-      maker={maker}
-    />
-  );
-}
-
-/** Top bar, left panel, main area and the collapsible terminal panel. */
+/** Top bar, left panel, the canvas and the collapsible terminal panel. */
 export function AppShell({
   preferences,
   onPreferencesChange,
   initialTerminalOpen = true,
   maker = BROWSER_MAKER,
+  onNewWorkbook,
+  saveStatus,
 }: AppShellProps) {
   const { t } = useI18n();
   const [terminalOpen, setTerminalOpen] = useState(initialTerminalOpen);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openTableId, setOpenTableId] = useState<string | undefined>(undefined);
+  const canvasRef = useRef<CanvasHandle>(null);
   const store = useOptionalWorkbookStore();
 
   useEffect(() => {
@@ -87,16 +68,24 @@ export function AppShell({
         onOpenSettings={() => {
           setSettingsOpen(true);
         }}
+        {...(onNewWorkbook === undefined ? {} : { onNewWorkbook })}
+        {...(saveStatus === undefined ? {} : { saveStatus })}
       />
       <div className="workspace">
-        <LeftPanel openTableId={openTableId} onOpenTable={setOpenTableId} />
+        <LeftPanel
+          openTableId={openTableId}
+          onOpenTable={(tableId) => {
+            setOpenTableId(tableId);
+            canvasRef.current?.zoomToTable(tableId);
+          }}
+        />
         <main className="main-area" id={MAIN_ID} tabIndex={-1}>
           <h1 className="visually-hidden">{t('main.canvas.title')}</h1>
           {store === undefined ? (
             <EmptyState message="main.canvas.empty" />
           ) : (
-            <OpenTable
-              tableId={openTableId}
+            <Canvas
+              ref={canvasRef}
               density={preferences.density}
               onDensityChange={(density) => {
                 onPreferencesChange({ ...preferences, density });

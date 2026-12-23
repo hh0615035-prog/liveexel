@@ -99,6 +99,15 @@ body {
 .top-bar__workbook {
   color: var(--color-text-muted);
 }
+.top-bar__save {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+/* A save problem: in words and bold, not color alone. */
+.top-bar__save--problem {
+  color: var(--color-status-error);
+  font-weight: 600;
+}
 .top-bar__actions {
   display: flex;
   gap: var(--gap);
@@ -122,10 +131,117 @@ body {
   overflow: auto;
   padding: var(--space-6);
 }
-.main-area:has(> .table-view) {
+.main-area:has(> .canvas) {
   display: flex;
   overflow: hidden;
+  padding: 0;
+}
+
+/* ---- Canvas ------------------------------------------------------------------------------ */
+
+.canvas {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.canvas__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.canvas__zoom {
+  min-width: 9ch;
+  color: var(--color-text-muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.canvas__message,
+.canvas__status {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+}
+.canvas__message {
+  color: var(--color-status-error);
+}
+.canvas__status {
+  color: var(--color-text-muted);
+}
+.canvas__message:empty,
+.canvas__status:empty {
+  display: none;
+}
+.canvas__viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-background);
+  cursor: grab;
+  touch-action: none;
+}
+.canvas__viewport:active {
+  cursor: grabbing;
+}
+.canvas__viewport:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.canvas__layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.canvas__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* Each table is its own stacking context: its grid's sticky layers stay inside it. */
+.table-frame {
+  position: absolute;
+  isolation: isolate;
+  display: flex;
   padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-raised);
+  cursor: auto;
+}
+/* Being dragged: a thicker accent border, and the move cursor. */
+.table-frame--dragging {
+  border: 2px solid var(--color-accent);
+  cursor: move;
+}
+.table-frame .table-view__header {
+  cursor: move;
+}
+.table-frame__move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: move;
+}
+.table-frame__move:hover {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
 }
 
 .table-list {

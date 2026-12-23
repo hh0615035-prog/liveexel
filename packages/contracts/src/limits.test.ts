@@ -21,6 +21,9 @@ describe('limits', () => {
         'maxColumnWidth',
         'minRowHeight',
         'maxRowHeight',
+        'minCanvasZoom',
+        'maxCanvasZoom',
+        'browserSaveDelayMillis',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',
@@ -62,5 +65,11 @@ describe('limits', () => {
   it('keeps each resize range in order', () => {
     expect(limits.minColumnWidth).toBeLessThan(limits.maxColumnWidth);
     expect(limits.minRowHeight).toBeLessThan(limits.maxRowHeight);
+  });
+
+  it('keeps the canvas zoom range around 100%', () => {
+    expect(limits.minCanvasZoom).toBeGreaterThan(0);
+    expect(limits.minCanvasZoom).toBeLessThan(1);
+    expect(limits.maxCanvasZoom).toBeGreaterThan(1);
   });
 });

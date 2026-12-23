@@ -1,4 +1,4 @@
-import type { IdGenerator, Workbook } from '@livetables/contracts';
+import { browserSaveDelayMillis, type IdGenerator, type Workbook } from '@livetables/contracts';
 import { useEffect, useState } from 'react';
 import { DesignPage } from './design/DesignPage.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
@@ -8,24 +8,40 @@ import { routeOf } from './routes.js';
 import { AppShell } from './shell/AppShell.js';
 import { TooltipProvider } from './ui/Tooltip.js';
 import { WorkbookProvider } from './workbook/WorkbookProvider.js';
+import { emptyWorkbook } from './workbook/empty-workbook.js';
 import type { IdentitySource } from './workbook/history.js';
 import { browserIdentity, browserIds } from './workbook/identity.js';
-import { createWorkbookStore } from './workbook/store.js';
+import { autoSave, type SaveStatus, type WorkbookStorage } from './workbook/persistence.js';
+import { createWorkbookStore, type WorkbookStore } from './workbook/store.js';
 
 /** How long the pointer rests on a control before its tooltip shows. */
 const TOOLTIP_DELAY_MS = 400;
+
+const IDLE: SaveStatus = { kind: 'idle' };
 
 export interface AppProps {
   /** The URL path, which picks the page. */
   readonly path: string;
   readonly initialPreferences?: Preferences;
   readonly initialTerminalOpen?: boolean;
-  /** The workbook to open (the sample workbook in development). Absent: none is loaded. */
+  /** The workbook to open. Absent: none is loaded until "New workbook" creates one. */
   readonly workbook?: Workbook | undefined;
-  /** IDs and timestamps of the operations the workbook store and the table view create. */
+  /** Where the workbook is saved (IndexedDB in the browser). Absent: it is not saved. */
+  readonly storage?: WorkbookStorage | undefined;
+  /** Whether `workbook` is already the stored one; when not, it is saved at once. */
+  readonly stored?: boolean;
+  /** What to report about saving at start (such as a stored workbook that could not be read). */
+  readonly initialSaveStatus?: SaveStatus;
+  /** IDs and timestamps of the operations the workbook store and the canvas create. */
   readonly identity?: IdentitySource;
-  /** IDs of the rows, columns and cells the table view creates. */
+  /** IDs of the tables, rows, columns and cells the canvas and table views create. */
   readonly newId?: IdGenerator;
+}
+
+/** The open workbook's store, and whether its workbook is already in storage. */
+interface OpenWorkbook {
+  readonly store: WorkbookStore;
+  readonly stored: boolean;
 }
 
 export function App({
@@ -33,15 +49,19 @@ export function App({
   initialPreferences = DEFAULT_PREFERENCES,
   initialTerminalOpen = true,
   workbook,
+  storage,
+  stored = true,
+  initialSaveStatus = IDLE,
   identity = browserIdentity,
   newId = browserIds,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [maker] = useState(() => ({ identity, newId }));
-  // The app's one workbook store, created once.
-  const [store] = useState(() =>
-    workbook === undefined ? undefined : createWorkbookStore(workbook, identity),
+  // The open workbook's store: created once, and again only for a new workbook.
+  const [open, setOpen] = useState<OpenWorkbook | undefined>(() =>
+    workbook === undefined ? undefined : { store: createWorkbookStore(workbook, identity), stored },
   );
+  const [saveStatus, setSaveStatus] = useState(initialSaveStatus);
   const { locale } = preferences;
 
   // The document's language and title follow the chosen locale.
@@ -50,6 +70,35 @@ export function App({
     document.title = translate(locale, 'app.name');
   }, [locale]);
 
+  // Saves the workbook a moment after each change, and before the page goes away.
+  useEffect(() => {
+    if (storage === undefined || open === undefined) return;
+    const saver = autoSave(open.store, storage, {
+      delayMillis: browserSaveDelayMillis,
+      onStatus: setSaveStatus,
+      saveNow: !open.stored,
+    });
+    const flush = () => {
+      void saver.flush();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      saver.stop();
+    };
+  }, [storage, open]);
+
+  const onNewWorkbook = () => {
+    const workspaceId = open?.store.getState().workbook.workspaceId;
+    const fresh = emptyWorkbook(translate(locale, 'topBar.workbookName'), newId, workspaceId);
+    setOpen({ store: createWorkbookStore(fresh, identity), stored: false });
+  };
+
   const route = routeOf(path);
   const shell = (
     <AppShell
@@ -57,6 +106,8 @@ export function App({
       onPreferencesChange={setPreferences}
       initialTerminalOpen={initialTerminalOpen}
       maker={maker}
+      onNewWorkbook={onNewWorkbook}
+      saveStatus={saveStatus}
     />
   );
   return (
@@ -68,10 +119,10 @@ export function App({
         >
           {route === 'design' ? (
             <DesignPage preferences={preferences} />
-          ) : store === undefined ? (
+          ) : open === undefined ? (
             shell
           ) : (
-            <WorkbookProvider store={store}>{shell}</WorkbookProvider>
+            <WorkbookProvider store={open.store}>{shell}</WorkbookProvider>
           )}
         </div>
       </TooltipProvider>

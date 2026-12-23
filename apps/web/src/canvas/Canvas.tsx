@@ -1,0 +1,425 @@
+// The canvas: every table of the workbook at its position, in a view that pans and zooms. Drag
+// the background (or use the arrow keys) to pan; the wheel, a trackpad pinch or a two-finger
+// pinch zooms. Only the tables the view shows are rendered. Adding, renaming, moving and
+// deleting tables are operations dispatched to the workbook store (AGENTS.md invariant 16).
+import type { CellValue, Operation } from '@livetables/contracts';
+import { analyzeChange } from '@livetables/engine';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type Ref,
+} from 'react';
+import { cellFormatFor } from '../grid/locale-format.js';
+import { BOOLEAN_WORDS, cellWordsOf } from '../grid/words.js';
+import { useI18n } from '../i18n/I18nProvider.js';
+import type { Density } from '../preferences.js';
+import type { OperationMaker } from '../table/commands.js';
+import { describeHistoryError } from '../table/describe.js';
+import { DeleteDialog, RenameDialog } from '../table/TableDialogs.js';
+import { Button } from '../ui/Button.js';
+import { IconButton } from '../ui/IconButton.js';
+import { FitIcon, MinusIcon, PlusIcon } from '../ui/icons.js';
+import { EmptyState } from '../ui/states.js';
+import { useWorkbook, useWorkbookStore } from '../workbook/WorkbookProvider.js';
+import { selectWorkbook } from '../workbook/selectors.js';
+import {
+  NEW_TABLE_SIZE,
+  addTable,
+  moveTable,
+  newTable,
+  nextTableName,
+  removeTable,
+  renameTable,
+} from './commands.js';
+import { TableFrame } from './TableFrame.js';
+import {
+  HOME,
+  ZOOM_STEP,
+  fitRect,
+  fitTables,
+  panBy,
+  pinchOf,
+  pinchStep,
+  placeTable,
+  tableRect,
+  visibleTables,
+  wheelFactor,
+  zoomAt,
+  type Point,
+  type Size,
+  type Viewport,
+} from './viewport.js';
+
+/** How far one arrow key press pans the view, in screen px. */
+export const PAN_STEP = 50;
+
+const NO_SIZE: Size = { width: 0, height: 0 };
+
+export type ViewKeyAction =
+  | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
+  | { readonly kind: 'zoom'; readonly factor: number }
+  | { readonly kind: 'reset' };
+
+/** What a key pressed on the focused canvas does to the view; undefined for other keys. */
+export const viewKeyAction = (key: string): ViewKeyAction | undefined => {
+  switch (key) {
+    case 'ArrowLeft':
+      return { kind: 'pan', dx: PAN_STEP, dy: 0 };
+    case 'ArrowRight':
+      return { kind: 'pan', dx: -PAN_STEP, dy: 0 };
+    case 'ArrowUp':
+      return { kind: 'pan', dx: 0, dy: PAN_STEP };
+    case 'ArrowDown':
+      return { kind: 'pan', dx: 0, dy: -PAN_STEP };
+    case '+':
+    case '=':
+      return { kind: 'zoom', factor: ZOOM_STEP };
+    case '-':
+    case '_':
+      return { kind: 'zoom', factor: 1 / ZOOM_STEP };
+    case '0':
+      return { kind: 'reset' };
+    default:
+      return undefined;
+  }
+};
+
+/** The view after a key action; zooming keeps the centre of the viewport in place. */
+export const applyViewKey = (view: Viewport, action: ViewKeyAction, size: Size): Viewport => {
+  const center = { x: size.width / 2, y: size.height / 2 };
+  switch (action.kind) {
+    case 'pan':
+      return panBy(view, action.dx, action.dy);
+    case 'zoom':
+      return zoomAt(view, center, action.factor);
+    case 'reset':
+      return zoomAt(view, center, 1 / view.zoom);
+  }
+};
+
+/**
+ * Whether a wheel event zooms the canvas. Over a table's grid the wheel scrolls the grid,
+ * unless Ctrl is held (which is also how browsers report a trackpad pinch).
+ */
+export const wheelZooms = (overGrid: boolean, ctrlKey: boolean): boolean => ctrlKey || !overGrid;
+
+const isOverGrid = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[role="grid"]') !== null;
+
+export interface CanvasHandle {
+  /** Shows the whole table, as large as fits (up to 100%). */
+  readonly zoomToTable: (tableId: string) => void;
+}
+
+type DialogState =
+  { readonly kind: 'add' } | { readonly kind: 'rename' | 'delete'; readonly tableId: string };
+
+export interface CanvasProps {
+  readonly density: Density;
+  readonly onDensityChange: (density: Density) => void;
+  readonly maker: OperationMaker;
+  readonly ref?: Ref<CanvasHandle>;
+  /** The view to start with; absent: fit all tables once the canvas has a size. */
+  readonly initialView?: Viewport;
+  /** The viewport's size before it is measured (server rendering and tests). */
+  readonly initialSize?: Size;
+}
+
+export function Canvas({
+  density,
+  onDensityChange,
+  maker,
+  ref,
+  initialView,
+  initialSize,
+}: CanvasProps) {
+  const { t, locale } = useI18n();
+  const store = useWorkbookStore();
+  const workbook = useWorkbook(selectWorkbook);
+  const tables = workbook.tables;
+  const [view, setView] = useState<Viewport>(initialView ?? HOME);
+  const [size, setSize] = useState<Size | undefined>(initialSize);
+  const [dialog, setDialog] = useState<DialogState | undefined>(undefined);
+  const [message, setMessage] = useState('');
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const sizeRef = useRef<Size>(initialSize ?? NO_SIZE);
+  // The store the view was last fitted for: a new workbook (a new store) is fitted again.
+  const fittedFor = useRef(initialView === undefined ? undefined : store);
+  // Pointers down on the background: one pans, two pinch.
+  const pointers = useRef(new Map<number, Point>());
+
+  const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
+  const show = (value: CellValue) => format.display(value, { type: 'text' });
+
+  // The viewport's size, kept up to date.
+  useLayoutEffect(() => {
+    const element = viewportRef.current;
+    if (element === null) return;
+    const measure = () => {
+      const next = { width: element.clientWidth, height: element.clientHeight };
+      sizeRef.current = next;
+      setSize(next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // Fit all tables when the canvas first has a size, and again for a new workbook.
+  useEffect(() => {
+    if (size === undefined || fittedFor.current === store) return;
+    fittedFor.current = store;
+    setView(fitTables(store.getState().workbook.tables, size));
+  }, [size, store]);
+
+  // Wheel zoom. A native listener, because React's wheel listener cannot prevent scrolling.
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (element === null) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!wheelZooms(isOverGrid(event.target), event.ctrlKey)) return;
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      const at = { x: event.clientX - box.left, y: event.clientY - box.top };
+      const factor = wheelFactor(event.deltaY, event.deltaMode);
+      setView((current) => zoomAt(current, at, factor));
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      element.removeEventListener('wheel', onWheel);
+    };
+  }, []);
+
+  const zoomToTable = (tableId: string) => {
+    const table = store.getState().workbook.tables.find((candidate) => candidate.id === tableId);
+    if (table !== undefined) setView(fitRect(tableRect(table), sizeRef.current));
+  };
+  useImperativeHandle(ref, () => ({ zoomToTable }));
+
+  const run = (operation: Operation | undefined) => {
+    if (operation === undefined) return;
+    const result = store.dispatch(operation);
+    setMessage(result.ok ? '' : describeHistoryError(result.error, workbook, t));
+  };
+  const close = () => {
+    setDialog(undefined);
+  };
+
+  const zoomBy = (factor: number) => {
+    setView((current) => applyViewKey(current, { kind: 'zoom', factor }, sizeRef.current));
+  };
+
+  // ---- panning and pinching on the background ----
+
+  const localPoint = (event: ReactPointerEvent): Point => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+  const isBackground = (event: ReactPointerEvent) =>
+    event.target === event.currentTarget ||
+    (event.target instanceof Element && event.target.classList.contains('canvas__layer'));
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isBackground(event) || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, localPoint(event));
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const before = pointers.current.get(event.pointerId);
+    if (before === undefined) return;
+    const after = localPoint(event);
+    const others = [...pointers.current].filter(([id]) => id !== event.pointerId);
+    pointers.current.set(event.pointerId, after);
+    const other = others[0]?.[1];
+    if (other === undefined) {
+      setView((current) => panBy(current, after.x - before.x, after.y - before.y));
+    } else {
+      setView((current) => pinchStep(current, pinchOf(before, other), pinchOf(after, other)));
+    }
+  };
+  const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const action = viewKeyAction(event.key);
+    if (action === undefined) return;
+    event.preventDefault();
+    setView((current) => applyViewKey(current, action, sizeRef.current));
+  };
+
+  // ---- dialogs ----
+
+  const tableNamed = (tableId: string) => tables.find((table) => table.id === tableId);
+
+  const renderDialog = () => {
+    if (dialog === undefined) return null;
+    if (dialog.kind === 'add') {
+      return (
+        <RenameDialog
+          title={t('canvas.add.title')}
+          description={t('canvas.add.description')}
+          initial={nextTableName(workbook, (number) => t('canvas.table.defaultName', { number }))}
+          allowEmpty={false}
+          submitLabel={t('canvas.add.submit')}
+          onSubmit={(name) => {
+            if (name === null) return;
+            const position = placeTable(tables, view, sizeRef.current, NEW_TABLE_SIZE);
+            const table = newTable(name, position, maker, (number) =>
+              t('table.insertColumn.defaultName', { number }),
+            );
+            run(addTable(workbook, table, maker));
+            close();
+          }}
+          onClose={close}
+        />
+      );
+    }
+    const table = tableNamed(dialog.tableId);
+    if (table === undefined) return null;
+    if (dialog.kind === 'rename') {
+      return (
+        <RenameDialog
+          title={t('canvas.rename.title', { table: table.name })}
+          description={t('canvas.rename.description')}
+          initial={table.name}
+          allowEmpty={false}
+          onSubmit={(name) => {
+            if (name !== null) run(renameTable(workbook, table.id, name, maker));
+            close();
+          }}
+          onClose={close}
+        />
+      );
+    }
+    const operation = removeTable(workbook, table.id, maker);
+    if (operation === undefined) return null;
+    return (
+      <DeleteDialog
+        title={t('canvas.delete.title', { table: table.name })}
+        analysis={analyzeChange(workbook, operation)}
+        workbook={workbook}
+        show={show}
+        onSubmit={() => {
+          run(removeTable(workbook, table.id, maker));
+          close();
+        }}
+        onClose={close}
+      />
+    );
+  };
+
+  const shown = visibleTables(tables, view, size ?? NO_SIZE);
+  const offscreen = size === undefined ? 0 : tables.length - shown.length;
+
+  return (
+    <div className="canvas">
+      <div className="canvas__toolbar" role="toolbar" aria-label={t('canvas.toolbar')}>
+        <Button
+          onClick={() => {
+            setDialog({ kind: 'add' });
+          }}
+        >
+          <PlusIcon />
+          {t('canvas.addTable')}
+        </Button>
+        <IconButton
+          label={t('canvas.zoomOut')}
+          icon={<MinusIcon />}
+          onClick={() => {
+            zoomBy(1 / ZOOM_STEP);
+          }}
+        />
+        <span className="canvas__zoom">
+          {t('canvas.zoomLevel', { percent: Math.round(view.zoom * 100) })}
+        </span>
+        <IconButton
+          label={t('canvas.zoomIn')}
+          icon={<PlusIcon />}
+          onClick={() => {
+            zoomBy(ZOOM_STEP);
+          }}
+        />
+        <Button
+          onClick={() => {
+            setView((current) => applyViewKey(current, { kind: 'reset' }, sizeRef.current));
+          }}
+        >
+          {t('canvas.zoomReset')}
+        </Button>
+        <Button
+          onClick={() => {
+            setView(fitTables(tables, sizeRef.current));
+          }}
+        >
+          <FitIcon />
+          {t('canvas.fit')}
+        </Button>
+      </div>
+      <p className="canvas__message" role="alert">
+        {message}
+      </p>
+      <p className="canvas__status" role="status">
+        {offscreen > 0 ? t('canvas.offscreen', { count: offscreen }) : ''}
+      </p>
+      <div
+        ref={viewportRef}
+        className="canvas__viewport"
+        tabIndex={0}
+        aria-label={t('canvas.viewport')}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+        onLostPointerCapture={onPointerEnd}
+        onKeyDown={onKeyDown}
+      >
+        {tables.length === 0 ? (
+          <div className="canvas__empty">
+            <EmptyState message="main.canvas.empty" />
+          </div>
+        ) : null}
+        <div
+          className="canvas__layer"
+          style={{
+            transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.zoom)})`,
+          }}
+        >
+          {shown.map((table) => (
+            <TableFrame
+              key={table.id}
+              table={table}
+              zoom={view.zoom}
+              density={density}
+              onDensityChange={onDensityChange}
+              maker={maker}
+              onMove={(tableId, to) => {
+                run(moveTable(workbook, tableId, to, maker));
+              }}
+              onRename={(tableId) => {
+                setDialog({ kind: 'rename', tableId });
+              }}
+              onDelete={(tableId) => {
+                setDialog({ kind: 'delete', tableId });
+              }}
+              onZoomTo={zoomToTable}
+            />
+          ))}
+        </div>
+      </div>
+      {renderDialog()}
+    </div>
+  );
+}

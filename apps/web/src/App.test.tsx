@@ -160,64 +160,42 @@ describe('App with a loaded workbook', () => {
     expect(after(named)).toBe(after(empty));
   });
 
-  it('lists the tables in the left panel, the open one marked current', () => {
+  it('lists the tables in the left panel, none marked current until one is picked', () => {
     expect(html).toContain(
       `<ul class="table-list" aria-label="${translate('en', 'leftPanel.tables.list')}">`,
     );
-    expect(html).toContain(
-      '<button type="button" class="table-list__item" aria-current="true">Prices</button>',
-    );
+    expect(html).toContain('<button type="button" class="table-list__item">Prices</button>');
     expect(html).toContain('<button type="button" class="table-list__item">Order</button>');
-    expect(count(html, 'aria-current=')).toBe(1);
+    expect(count(html, 'aria-current=')).toBe(0);
   });
 
-  it('opens the first table in the main area: a titled section, a toolbar and the grid', () => {
+  it('shows the canvas in the main area (its tables render once it is measured)', () => {
     expect(html).not.toContain(translate('en', 'main.canvas.empty'));
-    expect(html).toContain('<section class="table-view" aria-labelledby="table-prices-title">');
-    expect(html).toContain('<h2 id="table-prices-title" class="table-view__title">Prices</h2>');
     expect(html).toContain(
-      `<div class="table-view__toolbar" role="toolbar" aria-label="${translate('en', 'table.toolbar.label')}">`,
+      `<div class="canvas__toolbar" role="toolbar" aria-label="${translate('en', 'canvas.toolbar')}">`,
     );
-    for (const key of [
-      'table.menu.rows',
-      'table.menu.columns',
-      'table.menu.cells',
-      'table.menu.view',
-    ] as const) {
-      expect(html).toMatch(
-        new RegExp(`aria-haspopup="menu"[^>]*>${translate('en', key)}</button>`),
-      );
-    }
-    expect(html).toContain('<p class="table-view__message" role="alert"></p>');
-    expect(html).toMatch(/<div class="grid" role="grid" aria-label="Prices" aria-rowcount="4"/);
-    expect(html).toContain('<span class="grid__text">Coffee</span>');
-    expect(html).toContain('<span class="grid__text">$3.50</span>');
+    expect(html).toContain(`aria-label="${translate('en', 'canvas.viewport')}"`);
+    // Server rendering has no viewport size, so no table is in view yet.
+    expect(count(html, 'class="table-frame"')).toBe(0);
     expect(leakedKeys(html)).toEqual([]);
   });
 
-  it('sizes the grid rows by the density preset', () => {
-    const compact = renderToStaticMarkup(
-      <App
-        path="/"
-        initialPreferences={{ ...DEFAULT_PREFERENCES, density: 'compact' }}
-        workbook={sampleWorkbook}
-      />,
-    );
-    expect(html).toMatch(/aria-rowindex="2" class="grid__row" style="[^"]*height:28px/);
-    expect(compact).toMatch(/aria-rowindex="2" class="grid__row" style="[^"]*height:24px/);
+  it('says nothing about saving until there is something to say', () => {
+    expect(html).toContain('<p class="top-bar__save" role="status"></p>');
   });
 
-  it('shows the table in the chosen language with its number formats', () => {
-    const russian = renderToStaticMarkup(
+  it('reports a stored workbook it could not open as a problem, in words', () => {
+    const page = renderToStaticMarkup(
       <App
         path="/"
-        initialPreferences={{ ...DEFAULT_PREFERENCES, locale: 'ru' }}
+        initialPreferences={DEFAULT_PREFERENCES}
         workbook={sampleWorkbook}
+        initialSaveStatus={{ kind: 'unreadable' }}
       />,
     );
-    expect(russian).toMatch(/<span class="grid__text">3,50\s\$<\/span>/u);
-    expect(russian).toContain(`>${translate('ru', 'table.menu.rows')}</button>`);
-    expect(leakedKeys(russian)).toEqual([]);
+    expect(page).toContain(
+      `<p class="top-bar__save top-bar__save--problem" role="status">${translate('en', 'save.unreadable')}</p>`,
+    );
   });
 
   it('a workbook name that looks like markup is shown as text', () => {

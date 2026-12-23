@@ -22,6 +22,45 @@ export const es: Messages = {
   'main.canvas.title': 'Lienzo',
   'main.canvas.empty': 'Las tablas que añadas aparecerán aquí.',
 
+  'menu.newWorkbook': 'Libro nuevo…',
+  'workbook.new.title': '¿Crear un libro nuevo?',
+  'workbook.new.description':
+    'Se abrirá un libro nuevo y vacío en lugar de este. El navegador guarda un solo libro, así que este se elimina. No se puede deshacer.',
+  'workbook.new.submit': 'Crear',
+
+  'save.saving': 'Guardando…',
+  'save.saved': 'Guardado en este navegador',
+  'save.failed': 'No se pudo guardar en este navegador',
+  'save.tooLarge': 'Demasiado grande para guardar (más de {max} MB)',
+  'save.unreadable': 'No se pudo abrir el libro guardado, así que se empezó uno nuevo',
+  'save.unavailable': 'Este navegador no puede guardar: los cambios se pierden al cerrar la página',
+
+  'canvas.toolbar': 'Herramientas del lienzo',
+  'canvas.viewport': 'Lienzo. Las flechas mueven la vista; más y menos cambian el zoom.',
+  'canvas.addTable': 'Añadir tabla',
+  'canvas.zoomIn': 'Acercar',
+  'canvas.zoomOut': 'Alejar',
+  'canvas.zoomReset': 'Zoom al 100 %',
+  'canvas.fit': 'Ajustar a la vista',
+  'canvas.zoomLevel': 'Zoom: {percent} %',
+  'canvas.offscreen':
+    'Tablas fuera de la vista: {count}. «Ajustar a la vista» o la lista de tablas las muestran.',
+  'canvas.table.menu': 'Tabla',
+  'canvas.table.rename': 'Cambiar nombre de la tabla…',
+  'canvas.table.zoomTo': 'Acercar a la tabla',
+  'canvas.table.delete': 'Eliminar tabla…',
+  'canvas.table.move': 'Mover {table}',
+  'canvas.table.moveHint':
+    'Arrastra la tabla por su encabezado o usa las flechas en este control (con Mayús llega más lejos).',
+  'canvas.table.defaultName': 'Tabla {number}',
+  'canvas.add.title': 'Añadir una tabla',
+  'canvas.add.description': 'Empieza con tres columnas de texto y diez filas vacías.',
+  'canvas.add.submit': 'Añadir',
+  'canvas.rename.title': 'Cambiar el nombre de la tabla {table}',
+  'canvas.rename.description':
+    'El nombre aparece en el encabezado de la tabla y en la lista de tablas.',
+  'canvas.delete.title': '¿Eliminar la tabla {table}?',
+
   'terminal.title': 'Terminal',
   'terminal.show': 'Mostrar terminal (Ctrl+`)',
   'terminal.hide': 'Ocultar terminal (Ctrl+`)',

@@ -28,6 +28,40 @@ export function SettingsIcon() {
   );
 }
 
+export function PlusIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
+
+export function MinusIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M3 8h10" />
+    </svg>
+  );
+}
+
+/** Four corners: show everything. */
+export function FitIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
+    </svg>
+  );
+}
+
+/** Arrows in four directions: move. */
+export function MoveIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2" />
+    </svg>
+  );
+}
+
 export function ChevronIcon({ direction }: { direction: 'up' | 'down' }) {
   return (
     <svg {...iconProps}>

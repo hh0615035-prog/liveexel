@@ -55,12 +55,13 @@ const nameOf = (text: string): string | undefined => {
 
 // ---- names ------------------------------------------------------------------------------------
 
-/** Renames a row or column. Rows may go back to their number (an empty name). */
+/** Names a table, row or column. Rows may go back to their number (an empty name). */
 export function RenameDialog({
   title,
   description,
   initial,
   allowEmpty,
+  submitLabel,
   onSubmit,
   onClose,
 }: Closable & {
@@ -68,6 +69,8 @@ export function RenameDialog({
   readonly description: string;
   readonly initial: string;
   readonly allowEmpty: boolean;
+  /** The submit button's text; "Apply" when absent. */
+  readonly submitLabel?: string;
   readonly onSubmit: (name: string | null) => void;
 }) {
   const { t } = useI18n();
@@ -87,7 +90,7 @@ export function RenameDialog({
       onOpenChange={closeOn(onClose)}
       title={title}
       description={description}
-      submitLabel={t('dialog.apply')}
+      submitLabel={submitLabel ?? t('dialog.apply')}
       cancelLabel={t('dialog.cancel')}
       onSubmit={() => {
         setTried(true);

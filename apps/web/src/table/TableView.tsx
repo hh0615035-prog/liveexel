@@ -3,7 +3,7 @@
 // rows and columns are a view setting of this session, not part of the workbook.
 import type { CellValue, ColumnType, Operation, Table } from '@livetables/contracts';
 import { analyzeChange } from '@livetables/engine';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { Grid } from '../grid/Grid.js';
 import { cellFormatFor } from '../grid/locale-format.js';
 import { crossesFreeze, mergeAt } from '../grid/merges.js';
@@ -92,14 +92,36 @@ const freezeCutsMerge = (merges: readonly Range[], freeze: Freeze): boolean =>
       (merge.left < freeze.columns && merge.right >= freeze.columns),
   );
 
+/** Pointer handlers of the table's header (the canvas drags tables by it). */
+export type HeaderHandlers = Pick<
+  HTMLAttributes<HTMLDivElement>,
+  'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture'
+>;
+
 export interface TableViewProps {
   readonly table: Table;
   readonly density: Density;
   readonly onDensityChange: (density: Density) => void;
   readonly maker: OperationMaker;
+  /** Shown before the title (the canvas's move handle). */
+  readonly handle?: ReactNode;
+  /** Shown before the table's own menus (the canvas's table menu). */
+  readonly actions?: ReactNode;
+  readonly headerHandlers?: HeaderHandlers;
+  /** The zoom the table is drawn at (on the canvas). */
+  readonly scale?: number;
 }
 
-export function TableView({ table, density, onDensityChange, maker }: TableViewProps) {
+export function TableView({
+  table,
+  density,
+  onDensityChange,
+  maker,
+  handle,
+  actions,
+  headerHandlers,
+  scale = 1,
+}: TableViewProps) {
   const { t, locale } = useI18n();
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
@@ -449,11 +471,13 @@ export function TableView({ table, density, onDensityChange, maker }: TableViewP
 
   return (
     <section className="table-view" aria-labelledby={`table-${table.id}-title`}>
-      <div className="table-view__header">
+      <div className="table-view__header" {...headerHandlers}>
+        {handle}
         <h2 id={`table-${table.id}-title`} className="table-view__title">
           {table.name}
         </h2>
         <div className="table-view__toolbar" role="toolbar" aria-label={t('table.toolbar.label')}>
+          {actions}
           {menu(t('table.menu.rows'), rowItems)}
           {menu(t('table.menu.columns'), columnItems)}
           {menu(t('table.menu.cells'), cellItems)}
@@ -494,6 +518,7 @@ export function TableView({ table, density, onDensityChange, maker }: TableViewP
             if (index !== undefined) run([setRowHeight(model, index, height, maker)]);
           }}
           onSelectionChange={setSelection}
+          scale={scale}
         />
       </div>
       {renderDialog()}

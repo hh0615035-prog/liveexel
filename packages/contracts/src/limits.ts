@@ -90,6 +90,16 @@ export const maxColumnWidth = 2_000;
 export const minRowHeight = 16;
 export const maxRowHeight = 600;
 
+/** The zoom range of the canvas (1 = 100%). */
+export const minCanvasZoom = 0.1;
+export const maxCanvasZoom = 4;
+
+/**
+ * Quiet time after the last change before the browser saves the workbook (IndexedDB), in
+ * milliseconds. A burst of changes (typing, dragging) is saved once.
+ */
+export const browserSaveDelayMillis = 500;
+
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;
 

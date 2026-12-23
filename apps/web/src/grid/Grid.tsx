@@ -82,6 +82,8 @@ export interface GridProps {
   /** A row was resized by dragging its header's edge (height in px, within the limits). */
   readonly onResizeRow?: (rowId: string, height: number) => void;
   readonly onSelectionChange?: (selection: GridSelection) => void;
+  /** The zoom the grid is drawn at (on the canvas); dragging divides pointer movement by it. */
+  readonly scale?: number;
 }
 
 interface Editing {
@@ -281,6 +283,7 @@ export function Grid({
   onResizeColumn,
   onResizeRow,
   onSelectionChange,
+  scale = 1,
 }: GridProps) {
   const { t, locale } = useI18n();
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
@@ -546,7 +549,9 @@ export function Grid({
   const resizeHandlers = (kind: 'column' | 'row', index: number) => {
     const [min, max] =
       kind === 'column' ? [minColumnWidth, maxColumnWidth] : [minRowHeight, maxRowHeight];
-    const along = (event: PointerEvent) => (kind === 'column' ? event.clientX : event.clientY);
+    // In grid px: on a zoomed canvas, the pointer moves `scale` screen px per grid px.
+    const along = (event: PointerEvent) =>
+      (kind === 'column' ? event.clientX : event.clientY) / scale;
     return {
       kind,
       onPointerDown: (event: PointerEvent<HTMLDivElement>) => {

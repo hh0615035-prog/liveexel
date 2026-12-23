@@ -51,6 +51,38 @@ export const ru: Messages = {
   'status.warn': 'Предупреждение',
   'status.error': 'Ошибка',
 
+  'states.loading': 'Загрузка…',
+  'states.retry': 'Повторить',
+
+  'error.validation.message': 'Некоторые данные введены неверно.',
+  'error.validation.action': 'Проверьте введённые данные и попробуйте ещё раз.',
+  'error.unauthenticated.message': 'Вы вышли из системы.',
+  'error.unauthenticated.action': 'Войдите снова, чтобы продолжить.',
+  'error.forbidden.message': 'У вас нет доступа к этому.',
+  'error.forbidden.action': 'Попросите администратора рабочего пространства выдать вам доступ.',
+  'error.notFound.message': 'Не удалось это найти.',
+  'error.notFound.action':
+    'Возможно, это удалили или переместили. Проверьте ссылку или вернитесь назад.',
+  'error.conflict.message': 'Кто-то изменил это одновременно с вами.',
+  'error.conflict.action':
+    'Перезагрузите страницу, чтобы получить последнюю версию, и внесите изменение снова.',
+  'error.rateLimited.message': 'Сейчас слишком много запросов.',
+  'error.rateLimited.action': 'Подождите минуту и попробуйте ещё раз.',
+  'error.budgetExceeded.message': 'Запуск упёрся в ограничение и не завершился.',
+  'error.budgetExceeded.action': 'Упростите схему или уменьшите число повторов и запустите снова.',
+  'error.upstreamFailed.message': 'Внешний сервис ответил некорректно.',
+  'error.upstreamFailed.action':
+    'Попробуйте позже. Если ошибка повторяется, проверьте настройки сервиса.',
+  'error.internal.message': 'Что-то пошло не так на нашей стороне.',
+  'error.internal.action':
+    'Попробуйте ещё раз. Если ошибка повторяется, напишите в поддержку и укажите ID запроса.',
+  'error.unknown.message': 'Что-то пошло не так.',
+  'error.unknown.action': 'Проверьте подключение к интернету и попробуйте ещё раз.',
+  'error.requestId': 'ID запроса',
+  'error.copyRequestId': 'Копировать ID запроса',
+  'error.copied': 'ID запроса скопирован.',
+  'error.copyFailed': 'Не удалось скопировать. Выделите ID и скопируйте его вручную.',
+
   'design.title': 'Дизайн-система',
   'design.intro': 'Токены и общие компоненты, из которых строится каждый экран.',
   'design.back': 'Вернуться к книге',
@@ -88,6 +120,13 @@ export const ru: Messages = {
   'design.components.tabOnePanel': 'Содержимое первой вкладки.',
   'design.components.tabTwoPanel': 'Содержимое второй вкладки.',
   'design.components.status': 'Метки статусов',
+  'design.section.states': 'Состояния загрузки, пустоты и ошибки',
+  'design.states.loading': 'Загрузка',
+  'design.states.empty': 'Пусто',
+  'design.states.emptyTitle': 'Здесь пока ничего нет.',
+  'design.states.emptyBody': 'Пустое состояние объясняет, чего не хватает и как это добавить.',
+  'design.states.error': 'Ошибка',
+  'design.states.errorMessages': 'Сообщение для каждого кода ошибки API',
 
   'token.color.background': 'Фон страницы',
   'token.color.surface': 'Панели и карточки',

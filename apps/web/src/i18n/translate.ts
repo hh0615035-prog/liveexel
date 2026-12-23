@@ -15,6 +15,9 @@ export const MESSAGES: Readonly<Record<Locale, Messages>> = { en, ru, es };
 export const isLocale = (value: string): value is Locale =>
   (LOCALES as readonly string[]).includes(value);
 
+/** Whether a string (from the server, say) is one of the app's message keys. */
+export const isMessageKey = (value: string): value is MessageKey => Object.hasOwn(en, value);
+
 /** Values for a message's {placeholders}. */
 export type MessageParams = Readonly<Record<string, string | number>>;
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { Preferences } from '../preferences.js';
+import { EmptyState } from '../ui/states.js';
 import { LeftPanel } from './LeftPanel.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import { TerminalPanel } from './TerminalPanel.js';
@@ -51,7 +52,7 @@ export function AppShell({
         <LeftPanel />
         <main className="main-area" id={MAIN_ID} tabIndex={-1}>
           <h1 className="visually-hidden">{t('main.canvas.title')}</h1>
-          <p className="empty-state">{t('main.canvas.empty')}</p>
+          <EmptyState message="main.canvas.empty" />
         </main>
       </div>
       <TerminalPanel

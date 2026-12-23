@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { IconButton } from '../ui/IconButton.js';
 import { ChevronIcon } from '../ui/icons.js';
+import { EmptyState } from '../ui/states.js';
 
 export interface TerminalPanelProps {
   readonly open: boolean;
@@ -31,7 +32,7 @@ export function TerminalPanel({ open, onToggle }: TerminalPanelProps) {
         />
       </div>
       <div className="terminal__body" id={bodyId} role="log" hidden={!open}>
-        <p className="empty-state">{t('terminal.empty')}</p>
+        <EmptyState message="terminal.empty" />
       </div>
     </section>
   );

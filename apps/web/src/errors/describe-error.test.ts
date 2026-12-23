@@ -1,0 +1,127 @@
+import { ErrorCode } from '@livetables/contracts';
+import { describe, expect, it } from 'vitest';
+import { LOCALES, MESSAGES, translate } from '../i18n/translate.js';
+import { copyText, type TextClipboard } from './clipboard.js';
+import { DISPLAY_ERROR_CODES, ERROR_TEXT, describeError } from './describe-error.js';
+
+const apiError = (code: string, extra: Record<string, unknown> = {}) => ({
+  code,
+  message: 'errors.something.happened',
+  requestId: 'req_123',
+  ...extra,
+});
+
+describe('describeError', () => {
+  it.each(ErrorCode.options)('describes %s from an ApiError and from an envelope', (code) => {
+    const expected = {
+      code,
+      message: ERROR_TEXT[code].message,
+      action: ERROR_TEXT[code].action,
+      params: {},
+      requestId: 'req_123',
+    };
+    expect(describeError(apiError(code))).toEqual(expected);
+    expect(describeError({ error: apiError(code) })).toEqual(expected);
+  });
+
+  it('uses the server message key when the app knows it', () => {
+    expect(describeError(apiError('CONFLICT', { message: 'error.conflict.action' }))).toMatchObject(
+      {
+        message: 'error.conflict.action',
+        action: 'error.conflict.action',
+      },
+    );
+    // An unknown key falls back to the code's message, never to the key itself.
+    expect(describeError(apiError('CONFLICT')).message).toBe('error.conflict.message');
+  });
+
+  it('keeps only scalar details, as placeholder values', () => {
+    const described = describeError(
+      apiError('VALIDATION', {
+        details: {
+          field: 'name',
+          max: 3,
+          nested: { secret: 'x' },
+          list: [1],
+          flag: true,
+          none: null,
+        },
+      }),
+    );
+    expect(described.params).toEqual({ field: 'name', max: 3 });
+  });
+
+  it.each([
+    ['raw JSON text', '{"error":{"code":"INTERNAL"}}'],
+    ['an HTML error page', '<html><body>502 Bad Gateway</body></html>'],
+    ['a thrown error', new Error('fetch failed')],
+    ['null', null],
+    ['undefined', undefined],
+    ['an array', [apiError('INTERNAL')]],
+    ['an unknown code', apiError('TEAPOT')],
+    ['a missing request ID', { code: 'INTERNAL', message: 'errors.x' }],
+    ['an invalid request ID', apiError('INTERNAL', { requestId: 'has spaces' })],
+    ['a raw-text message', apiError('INTERNAL', { message: 'Database exploded at row 12' })],
+    ['extra fields', apiError('INTERNAL', { stack: 'at db.ts:1' })],
+    ['a success envelope', { data: { ok: true }, requestId: 'req_1' }],
+  ])('describes %s as UNKNOWN, with nothing from it', (_name, failure) => {
+    expect(describeError(failure)).toEqual({
+      code: 'UNKNOWN',
+      message: 'error.unknown.message',
+      action: 'error.unknown.action',
+      params: {},
+    });
+  });
+});
+
+describe('error texts', () => {
+  it('cover every contract error code, plus UNKNOWN', () => {
+    expect(Object.keys(ERROR_TEXT).sort()).toEqual([...DISPLAY_ERROR_CODES].sort());
+    expect(DISPLAY_ERROR_CODES).toEqual([...ErrorCode.options, 'UNKNOWN']);
+  });
+
+  it('give each code its own message and action', () => {
+    const keys = DISPLAY_ERROR_CODES.flatMap((code) => [
+      ERROR_TEXT[code].message,
+      ERROR_TEXT[code].action,
+    ]);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it.each(LOCALES.filter((locale) => locale !== 'en'))('are translated into %s', (locale) => {
+    for (const code of DISPLAY_ERROR_CODES) {
+      for (const key of [ERROR_TEXT[code].message, ERROR_TEXT[code].action]) {
+        expect(MESSAGES[locale][key]).not.toBe(MESSAGES.en[key]);
+      }
+    }
+  });
+
+  it('point to support with the request ID for internal errors', () => {
+    expect(translate('en', ERROR_TEXT.INTERNAL.action)).toContain('request ID');
+  });
+});
+
+describe('copyText', () => {
+  it('copies through the clipboard', async () => {
+    const written: string[] = [];
+    const clipboard: TextClipboard = {
+      writeText: (text) => {
+        written.push(text);
+        return Promise.resolve();
+      },
+    };
+    expect(await copyText('req_123', clipboard)).toBe('copied');
+    expect(written).toEqual(['req_123']);
+  });
+
+  it('reports a refusal instead of throwing', async () => {
+    const clipboard: TextClipboard = {
+      writeText: () => Promise.reject(new Error('NotAllowedError')),
+    };
+    expect(await copyText('req_123', clipboard)).toBe('failed');
+  });
+
+  it('fails without a clipboard', async () => {
+    expect(await copyText('req_123', undefined)).toBe('failed');
+  });
+});

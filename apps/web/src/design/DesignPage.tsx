@@ -1,3 +1,4 @@
+import { ErrorCode } from '@livetables/contracts';
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { MessageKey } from '../i18n/translate.js';
@@ -10,11 +11,26 @@ import {
 import { WORKBOOK_PATH } from '../routes.js';
 import { Button } from '../ui/Button.js';
 import { Dialog } from '../ui/Dialog.js';
+import { ErrorMessage } from '../ui/ErrorMessage.js';
 import { Menu } from '../ui/Menu.js';
 import { STATUSES, StatusBadge } from '../ui/StatusBadge.js';
 import { Tabs } from '../ui/Tabs.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { EmptyState, ErrorState, LoadingState } from '../ui/states.js';
 import { tokensIn, type DesignToken, type TokenGroup } from './tokens.js';
+
+/**
+ * One error as the API would send it for each code, and a response that is no envelope at all
+ * (an HTML error page), which shows as the generic message: raw bodies are never displayed.
+ */
+export const SAMPLE_ERRORS: readonly unknown[] = [
+  ...ErrorCode.options.map((code) => ({
+    code,
+    message: 'errors.sample',
+    requestId: `req_${code.toLowerCase()}_0001`,
+  })),
+  '<html><body>502 Bad Gateway</body></html>',
+];
 
 /** How a token is previewed: a style built from the token itself, never a copied value. */
 const PREVIEWS: Readonly<Record<TokenGroup, (name: string, sample: string) => ReactNode>> = {
@@ -182,6 +198,26 @@ export function DesignPage({ preferences }: { preferences: Preferences }) {
         <div className="design__row">
           {STATUSES.map((status) => (
             <StatusBadge key={status} status={status} />
+          ))}
+        </div>
+      </Section>
+
+      <Section title={t('design.section.states')}>
+        <h3>{t('design.states.loading')}</h3>
+        <LoadingState />
+
+        <h3>{t('design.states.empty')}</h3>
+        <EmptyState message="design.states.emptyTitle" description="design.states.emptyBody">
+          <Button variant="primary">{t('design.components.primary')}</Button>
+        </EmptyState>
+
+        <h3>{t('design.states.error')}</h3>
+        <ErrorState error={SAMPLE_ERRORS[0]} onRetry={() => undefined} />
+
+        <h3>{t('design.states.errorMessages')}</h3>
+        <div className="design__errors">
+          {SAMPLE_ERRORS.map((sample, index) => (
+            <ErrorMessage key={String(index)} error={sample} />
           ))}
         </div>
       </Section>

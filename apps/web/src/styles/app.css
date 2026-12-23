@@ -123,11 +123,6 @@ body {
   padding: var(--space-6);
 }
 
-.empty-state {
-  margin: 0;
-  color: var(--color-text-muted);
-}
-
 .terminal {
   background: var(--color-surface-sunken);
   border-top: 1px solid var(--color-border);
@@ -322,6 +317,82 @@ body {
   font: inherit;
 }
 
+/* ---- Loading, empty and error states ----------------------------------------------------- */
+
+.state {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+.state p {
+  margin: 0;
+}
+.state--loading {
+  display: flex;
+  align-items: center;
+  color: var(--color-text-muted);
+}
+.state__spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: state-spin calc(var(--motion-duration) * 8) linear infinite;
+}
+@keyframes state-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.state--empty .state__title {
+  color: var(--color-text-muted);
+}
+.state__description {
+  color: var(--color-text-muted);
+}
+.state--error {
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+
+.error-message {
+  display: grid;
+  gap: var(--space-1);
+}
+.error-message p {
+  margin: 0;
+}
+.error-message__title {
+  font-weight: 600;
+  color: var(--color-status-error);
+}
+.error-message__request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+.error-message__id {
+  font-family: var(--font-data);
+  font-size: var(--font-data-size);
+  color: var(--color-text);
+  user-select: all;
+}
+
+/* No spinning under reduced motion: the "Loading…" text says it all. */
+@media (prefers-reduced-motion: reduce) {
+  .state__spinner {
+    animation: none;
+  }
+}
+
 /* ---- Design page ------------------------------------------------------------------------- */
 
 .design {
@@ -363,6 +434,10 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+.design__errors {
+  display: grid;
+  gap: var(--space-4);
 }
 .design__density {
   display: grid;

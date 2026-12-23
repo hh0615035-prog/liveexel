@@ -1,4 +1,6 @@
+import { ErrorCode } from '@livetables/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ERROR_TEXT } from './errors/describe-error.js';
 import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
 import { DESIGN_TOKENS } from './design/tokens.js';
@@ -102,6 +104,14 @@ describe('App shell', () => {
     expect(leakedKeys(html)).toEqual([]);
   });
 
+  it('uses the shared empty state in every empty area', () => {
+    for (const key of ['leftPanel.tables.empty', 'main.canvas.empty', 'terminal.empty'] as const) {
+      expect(html).toContain(
+        `<div class="state state--empty"><p class="state__title">${translate('en', key)}</p></div>`,
+      );
+    }
+  });
+
   it.each(['ru', 'es'] as const)('renders in %s', (locale) => {
     const localized = render('/', { locale });
     const visible: MessageKey[] = [
@@ -161,6 +171,20 @@ describe('design page', () => {
     expect(html).toContain(translate('en', 'design.components.tooltipTrigger'));
     expect(count(html, 'role="tab"')).toBe(2);
     expect(html).toContain('class="button button--primary"');
+  });
+
+  it('shows the loading, empty and error states, and an error message for every code', () => {
+    expect(html).toContain('class="state state--loading" role="status"');
+    expect(html).toContain('class="state state--empty"');
+    expect(html).toContain('class="state state--error" role="alert"');
+    for (const code of [...ErrorCode.options, 'UNKNOWN'] as const) {
+      expect(html).toContain(translate('en', ERROR_TEXT[code].message));
+    }
+    // One copy button per sample with a request ID (every code), plus the error state's.
+    expect(count(html, translate('en', 'error.copyRequestId'))).toBe(ErrorCode.options.length + 1);
+    // The server's unknown message key and the raw HTML body never show.
+    expect(html).not.toContain('errors.sample');
+    expect(html).not.toContain('Bad Gateway');
   });
 
   it('renders no raw message keys', () => {

@@ -103,6 +103,12 @@ describe('design tokens', () => {
     expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration: 0ms/);
   });
 
+  it('stops the loading spinner when the user prefers reduced motion', () => {
+    expect(app).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.state__spinner \{\s*animation: none;/,
+    );
+  });
+
   it('shows a visible focus ring', () => {
     expect(blockOf(app, ':focus-visible')).toContain('outline: 2px solid var(--color-focus)');
   });

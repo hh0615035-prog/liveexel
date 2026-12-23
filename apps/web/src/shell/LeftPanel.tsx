@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n/I18nProvider.js';
 import { Tabs } from '../ui/Tabs.js';
+import { EmptyState } from '../ui/states.js';
 
 /** The workbook's tables and custom blocks (empty until later steps fill them). */
 export function LeftPanel() {
@@ -12,12 +13,12 @@ export function LeftPanel() {
           {
             value: 'tables',
             label: t('leftPanel.tabs.tables'),
-            content: <p className="empty-state">{t('leftPanel.tables.empty')}</p>,
+            content: <EmptyState message="leftPanel.tables.empty" />,
           },
           {
             value: 'blocks',
             label: t('leftPanel.tabs.blocks'),
-            content: <p className="empty-state">{t('leftPanel.blocks.empty')}</p>,
+            content: <EmptyState message="leftPanel.blocks.empty" />,
           },
         ]}
       />

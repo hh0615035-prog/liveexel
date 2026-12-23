@@ -176,9 +176,15 @@ body {
 .canvas__status:empty {
   display: none;
 }
+.canvas__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .canvas__viewport {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--color-background);
@@ -204,6 +210,108 @@ body {
   display: grid;
   place-items: center;
   pointer-events: none;
+}
+
+/* Flow arrows: drawn over the tables in canvas units; never in the way of the pointer. */
+.flow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.flow__arrow,
+.flow__trunk {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-linecap: round;
+}
+.flow__arrow {
+  stroke-width: 1.5;
+  opacity: 0.7;
+}
+/* The selected cell's arrows: thicker and solid, not only another color. */
+.flow__arrow--selected {
+  stroke-width: 3;
+  opacity: 1;
+}
+.flow__trunk {
+  opacity: 0.6;
+}
+.flow__head {
+  fill: var(--color-accent);
+}
+.flow__badge {
+  fill: var(--color-surface);
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+}
+.flow__count {
+  fill: var(--color-text);
+  font-family: var(--font-ui);
+  font-size: var(--font-ui-size);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dependencies {
+  flex: 0 0 260px;
+  overflow: auto;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+}
+.dependencies__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-heading-size);
+}
+.dependencies__cell {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+.dependencies__group {
+  margin-bottom: var(--space-3);
+}
+.dependencies__heading {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-ui-size);
+  font-weight: 600;
+}
+.dependencies__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dependencies__link {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dependencies__link:hover {
+  background: var(--color-surface-sunken);
+}
+.dependencies__broken {
+  color: var(--color-status-error);
+  font-style: italic;
+}
+.dependencies__empty,
+.dependencies__hint {
+  margin: 0;
+  color: var(--color-text-muted);
 }
 
 /* Each table is its own stacking context: its grid's sticky layers stay inside it. */

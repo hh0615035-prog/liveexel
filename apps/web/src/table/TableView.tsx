@@ -3,8 +3,8 @@
 // rows and columns are a view setting of this session, not part of the workbook.
 import type { CellValue, ColumnType, Operation, Table } from '@livetables/contracts';
 import { analyzeChange } from '@livetables/engine';
-import { useMemo, useState, type HTMLAttributes, type ReactNode } from 'react';
-import { Grid } from '../grid/Grid.js';
+import { useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { Grid, type SelectRequest } from '../grid/Grid.js';
 import { cellFormatFor } from '../grid/locale-format.js';
 import { crossesFreeze, mergeAt } from '../grid/merges.js';
 import type { Range } from '../grid/selection.js';
@@ -110,6 +110,10 @@ export interface TableViewProps {
   readonly headerHandlers?: HeaderHandlers;
   /** The zoom the table is drawn at (on the canvas). */
   readonly scale?: number;
+  /** Selects a cell from outside (a link in the Dependencies panel) and focuses the grid. */
+  readonly selectRequest?: SelectRequest | undefined;
+  /** The cell the user is on: when the grid gets focus, and as the selection moves in it. */
+  readonly onCellFocus?: (rowId: string, columnId: string) => void;
 }
 
 export function TableView({
@@ -121,6 +125,8 @@ export function TableView({
   actions,
   headerHandlers,
   scale = 1,
+  selectRequest,
+  onCellFocus,
 }: TableViewProps) {
   const { t, locale } = useI18n();
   const store = useWorkbookStore();
@@ -134,6 +140,20 @@ export function TableView({
   const [message, setMessage] = useState('');
 
   const { range, active } = selection;
+  const gridAreaRef = useRef<HTMLDivElement>(null);
+  // The newest active cell: a click selects (and reports) before the grid takes focus, so the
+  // focus handler must not read the state of the last render.
+  const activeRef = useRef(active);
+  /** Reports the active cell, only while the grid has focus (not for its first render). */
+  const reportCell = (position: GridSelection['active']) => {
+    const area = gridAreaRef.current;
+    if (onCellFocus === undefined || area === null || !area.contains(document.activeElement)) {
+      return;
+    }
+    const rowId = model.rows[position.row]?.id;
+    const columnId = model.columns[position.col]?.id;
+    if (rowId !== undefined && columnId !== undefined) onCellFocus(rowId, columnId);
+  };
   const close = () => {
     setDialog(undefined);
   };
@@ -495,7 +515,13 @@ export function TableView({
       <p className="table-view__message" role="alert">
         {message}
       </p>
-      <div className="table-view__grid">
+      <div
+        ref={gridAreaRef}
+        className="table-view__grid"
+        onFocus={(event) => {
+          if (event.target.getAttribute('role') === 'grid') reportCell(activeRef.current);
+        }}
+      >
         <Grid
           label={table.name}
           columns={model.columns}
@@ -517,8 +543,13 @@ export function TableView({
             const index = model.rowIndex.get(rowId);
             if (index !== undefined) run([setRowHeight(model, index, height, maker)]);
           }}
-          onSelectionChange={setSelection}
+          onSelectionChange={(next) => {
+            activeRef.current = next.active;
+            setSelection(next);
+            reportCell(next.active);
+          }}
           scale={scale}
+          selectRequest={selectRequest}
         />
       </div>
       {renderDialog()}

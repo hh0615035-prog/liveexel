@@ -60,6 +60,22 @@ export const ru: Messages = {
   'canvas.rename.description': 'Название видно в заголовке таблицы и в списке таблиц.',
   'canvas.delete.title': 'Удалить таблицу {table}?',
 
+  'flow.bundleAll': 'Объединить стрелки',
+  'flow.table.bundle': 'Объединить стрелки этой таблицы',
+  'flow.table.unbundle': 'Показать стрелки этой таблицы по одной',
+  'flow.autoBundled': 'В области просмотра больше {max} стрелок, поэтому они объединены.',
+  'flow.reference': '{table}.{field}, строка {row}',
+  'flow.deletedCell': 'Удалённая ячейка',
+
+  'dependencies.title': 'Зависимости',
+  'dependencies.none': 'Выберите ячейку, чтобы увидеть, что она использует и что использует её.',
+  'dependencies.selected': 'Ячейка: {cell}',
+  'dependencies.incoming': 'Использует ({count})',
+  'dependencies.outgoing': 'Используется в ({count})',
+  'dependencies.noIncoming': 'Не использует другие ячейки.',
+  'dependencies.noOutgoing': 'Её не использует ни одна ячейка.',
+  'dependencies.hint': 'Нажмите Enter на ячейке, чтобы перейти к ней.',
+
   'terminal.title': 'Терминал',
   'terminal.show': 'Показать терминал (Ctrl+`)',
   'terminal.hide': 'Скрыть терминал (Ctrl+`)',

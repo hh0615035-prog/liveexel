@@ -142,6 +142,25 @@ export const placeTable = (
   return { x, y };
 };
 
+/**
+ * The view, unchanged when it shows all of `rect`; otherwise panned (same zoom) so that `rect`'s
+ * centre is in the middle of the viewport.
+ */
+export const ensureVisible = (view: Viewport, rect: Rect, size: Size): Viewport => {
+  const shown = visibleRect(view, size);
+  const inside =
+    rect.x >= shown.x &&
+    rect.y >= shown.y &&
+    rect.x + rect.width <= shown.x + shown.width &&
+    rect.y + rect.height <= shown.y + shown.height;
+  if (inside) return view;
+  return {
+    zoom: view.zoom,
+    x: size.width / 2 - (rect.x + rect.width / 2) * view.zoom,
+    y: size.height / 2 - (rect.y + rect.height / 2) * view.zoom,
+  };
+};
+
 /** The distance and midpoint of two pointers (for pinch zoom). */
 export const pinchOf = (
   a: Point,

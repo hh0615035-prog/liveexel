@@ -59,6 +59,22 @@ export const en = {
   'canvas.rename.description': 'The name shows in the table header and in the table list.',
   'canvas.delete.title': 'Delete table {table}?',
 
+  'flow.bundleAll': 'Bundle arrows',
+  'flow.table.bundle': 'Bundle this table’s arrows',
+  'flow.table.unbundle': 'Show this table’s arrows one by one',
+  'flow.autoBundled': 'More than {max} arrows in view, so they are bundled.',
+  'flow.reference': '{table}.{field}, row {row}',
+  'flow.deletedCell': 'A deleted cell',
+
+  'dependencies.title': 'Dependencies',
+  'dependencies.none': 'Select a cell to see what it uses and what uses it.',
+  'dependencies.selected': 'Cell: {cell}',
+  'dependencies.incoming': 'Uses ({count})',
+  'dependencies.outgoing': 'Used by ({count})',
+  'dependencies.noIncoming': 'It uses no other cell.',
+  'dependencies.noOutgoing': 'No cell uses it.',
+  'dependencies.hint': 'Press Enter on a cell to go to it.',
+
   'terminal.title': 'Terminal',
   'terminal.show': 'Show terminal (Ctrl+`)',
   'terminal.hide': 'Hide terminal (Ctrl+`)',

@@ -100,6 +100,12 @@ export const maxCanvasZoom = 4;
  */
 export const browserSaveDelayMillis = 500;
 
+/**
+ * Most flow arrows the canvas draws one by one. With more in view, it bundles them: the arrows
+ * between the same two tables become one trunk with a count.
+ */
+export const maxOpenFlowArrows = 500;
+
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;
 

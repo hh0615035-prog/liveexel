@@ -61,6 +61,22 @@ export const es: Messages = {
     'El nombre aparece en el encabezado de la tabla y en la lista de tablas.',
   'canvas.delete.title': '¿Eliminar la tabla {table}?',
 
+  'flow.bundleAll': 'Agrupar flechas',
+  'flow.table.bundle': 'Agrupar las flechas de esta tabla',
+  'flow.table.unbundle': 'Mostrar las flechas de esta tabla una a una',
+  'flow.autoBundled': 'Hay más de {max} flechas a la vista, así que se agrupan.',
+  'flow.reference': '{table}.{field}, fila {row}',
+  'flow.deletedCell': 'Una celda eliminada',
+
+  'dependencies.title': 'Dependencias',
+  'dependencies.none': 'Selecciona una celda para ver qué usa y qué la usa.',
+  'dependencies.selected': 'Celda: {cell}',
+  'dependencies.incoming': 'Usa ({count})',
+  'dependencies.outgoing': 'La usan ({count})',
+  'dependencies.noIncoming': 'No usa ninguna otra celda.',
+  'dependencies.noOutgoing': 'Ninguna celda la usa.',
+  'dependencies.hint': 'Pulsa Intro en una celda para ir a ella.',
+
   'terminal.title': 'Terminal',
   'terminal.show': 'Mostrar terminal (Ctrl+`)',
   'terminal.hide': 'Ocultar terminal (Ctrl+`)',

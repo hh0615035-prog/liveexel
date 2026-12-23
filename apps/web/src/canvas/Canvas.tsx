@@ -2,7 +2,14 @@
 // the background (or use the arrow keys) to pan; the wheel, a trackpad pinch or a two-finger
 // pinch zooms. Only the tables the view shows are rendered. Adding, renaming, moving and
 // deleting tables are operations dispatched to the workbook store (AGENTS.md invariant 16).
-import type { CellValue, Operation } from '@livetables/contracts';
+// Flow arrows from the engine's dependency graph are drawn over the tables, and the
+// Dependencies panel lists the selected cell's links.
+import {
+  maxOpenFlowArrows,
+  type CellValue,
+  type Operation,
+  type Table,
+} from '@livetables/contracts';
 import { analyzeChange } from '@livetables/engine';
 import {
   useEffect,
@@ -37,10 +44,29 @@ import {
   removeTable,
   renameTable,
 } from './commands.js';
+import { useMeasuredCells } from './anchors.js';
+import { DependenciesPanel } from './DependenciesPanel.js';
+import { FlowArrows, drawFlow, linkEnds } from './FlowArrows.js';
+import {
+  arrowInView,
+  cellIdAt,
+  cellPlaces,
+  flowGraphOf,
+  flowLinks,
+  linkedPlaces,
+  planFlow,
+  tableMode,
+  toggleAllModes,
+  toggleTableMode,
+  type CellPlace,
+  type CellPosition,
+  type FlowModes,
+} from './flow.js';
 import { TableFrame } from './TableFrame.js';
 import {
   HOME,
   ZOOM_STEP,
+  ensureVisible,
   fitRect,
   fitTables,
   panBy,
@@ -48,6 +74,7 @@ import {
   pinchStep,
   placeTable,
   tableRect,
+  visibleRect,
   visibleTables,
   wheelFactor,
   zoomAt,
@@ -60,6 +87,19 @@ import {
 export const PAN_STEP = 50;
 
 const NO_SIZE: Size = { width: 0, height: 0 };
+/** Every table shows its arrows one by one until a toggle bundles them. */
+const ALL_OPEN: FlowModes = { global: 'open', tables: new Map() };
+
+/** A cell to select in a table, from a link in the Dependencies panel. */
+interface Jump {
+  readonly tableId: string;
+  readonly row: number;
+  readonly col: number;
+  readonly key: number;
+}
+
+const samePosition = (a: CellPosition | undefined, b: CellPosition): boolean =>
+  a !== undefined && a.tableId === b.tableId && a.rowId === b.rowId && a.columnId === b.columnId;
 
 export type ViewKeyAction =
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
@@ -129,6 +169,10 @@ export interface CanvasProps {
   readonly initialView?: Viewport;
   /** The viewport's size before it is measured (server rendering and tests). */
   readonly initialSize?: Size;
+  /** The arrow modes to start with (tests); all open when absent. */
+  readonly initialFlowModes?: FlowModes;
+  /** The cell selected at first (tests); none when absent. */
+  readonly initialSelected?: CellPosition;
 }
 
 export function Canvas({
@@ -138,6 +182,8 @@ export function Canvas({
   ref,
   initialView,
   initialSize,
+  initialFlowModes = ALL_OPEN,
+  initialSelected,
 }: CanvasProps) {
   const { t, locale } = useI18n();
   const store = useWorkbookStore();
@@ -153,6 +199,13 @@ export function Canvas({
   const fittedFor = useRef(initialView === undefined ? undefined : store);
   // Pointers down on the background: one pans, two pinch.
   const pointers = useRef(new Map<number, Point>());
+  const layerRef = useRef<HTMLDivElement>(null);
+  // Flow arrows: open or bundled (a view setting of this session), the selected cell, and the
+  // cell the Dependencies panel last jumped to.
+  const [modes, setModes] = useState<FlowModes>(initialFlowModes);
+  const [selected, setSelected] = useState<CellPosition | undefined>(initialSelected);
+  const [jump, setJump] = useState<Jump | undefined>(undefined);
+  const jumps = useRef(0);
 
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
   const show = (value: CellValue) => format.display(value, { type: 'text' });
@@ -324,6 +377,63 @@ export function Canvas({
   const shown = visibleTables(tables, view, size ?? NO_SIZE);
   const offscreen = size === undefined ? 0 : tables.length - shown.length;
 
+  // ---- flow arrows and the Dependencies panel ----
+
+  const graph = useMemo(() => flowGraphOf(workbook), [workbook]);
+  const places = useMemo(() => cellPlaces(workbook), [workbook]);
+  const links = useMemo(
+    () => (graph === undefined ? [] : flowLinks(graph, places)),
+    [graph, places],
+  );
+  const linked = useMemo(() => linkedPlaces(links, places), [links, places]);
+  const tablesById = useMemo(
+    () => new Map<string, Table>(tables.map((table) => [table.id, table])),
+    [tables],
+  );
+  const measured = useMeasuredCells(
+    layerRef,
+    view.zoom,
+    linked,
+    `${shown.map((table) => table.id).join(' ')}|${density}`,
+  );
+  const inView = visibleRect(view, size ?? NO_SIZE);
+  const plan = planFlow(links, modes, (link) => {
+    const ends = linkEnds(link, measured, tablesById);
+    return ends !== undefined && arrowInView(ends.start, ends.end, inView);
+  });
+  const drawing = drawFlow(
+    plan,
+    measured,
+    tablesById,
+    selected === undefined ? undefined : cellIdAt(workbook, selected),
+  );
+
+  const toggleAll = () => {
+    setModes(toggleAllModes);
+  };
+  const toggleTable = (tableId: string) => {
+    setModes((current) => toggleTableMode(current, tableId));
+  };
+  const jumpTo = (place: CellPlace) => {
+    const table = tablesById.get(place.tableId);
+    if (table === undefined) return;
+    setView((current) => ensureVisible(current, tableRect(table), sizeRef.current));
+    jumps.current += 1;
+    setJump({ tableId: place.tableId, row: place.row, col: place.col, key: jumps.current });
+    setSelected({ tableId: place.tableId, rowId: place.rowId, columnId: place.columnId });
+  };
+  const onCellFocus = (tableId: string, rowId: string, columnId: string) => {
+    const next = { tableId, rowId, columnId };
+    setSelected((current) => (samePosition(current, next) ? current : next));
+  };
+
+  const status = [
+    offscreen > 0 ? t('canvas.offscreen', { count: offscreen }) : '',
+    plan.autoBundled ? t('flow.autoBundled', { max: maxOpenFlowArrows }) : '',
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+
   return (
     <div className="canvas">
       <div className="canvas__toolbar" role="toolbar" aria-label={t('canvas.toolbar')}>
@@ -367,57 +477,75 @@ export function Canvas({
           <FitIcon />
           {t('canvas.fit')}
         </Button>
+        <Button aria-pressed={modes.global === 'bundled'} onClick={toggleAll}>
+          {t('flow.bundleAll')}
+        </Button>
       </div>
       <p className="canvas__message" role="alert">
         {message}
       </p>
       <p className="canvas__status" role="status">
-        {offscreen > 0 ? t('canvas.offscreen', { count: offscreen }) : ''}
+        {status}
       </p>
-      <div
-        ref={viewportRef}
-        className="canvas__viewport"
-        tabIndex={0}
-        aria-label={t('canvas.viewport')}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
-        onLostPointerCapture={onPointerEnd}
-        onKeyDown={onKeyDown}
-      >
-        {tables.length === 0 ? (
-          <div className="canvas__empty">
-            <EmptyState message="main.canvas.empty" />
-          </div>
-        ) : null}
+      <div className="canvas__body">
         <div
-          className="canvas__layer"
-          style={{
-            transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.zoom)})`,
-          }}
+          ref={viewportRef}
+          className="canvas__viewport"
+          tabIndex={0}
+          aria-label={t('canvas.viewport')}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerEnd}
+          onPointerCancel={onPointerEnd}
+          onLostPointerCapture={onPointerEnd}
+          onKeyDown={onKeyDown}
         >
-          {shown.map((table) => (
-            <TableFrame
-              key={table.id}
-              table={table}
-              zoom={view.zoom}
-              density={density}
-              onDensityChange={onDensityChange}
-              maker={maker}
-              onMove={(tableId, to) => {
-                run(moveTable(workbook, tableId, to, maker));
-              }}
-              onRename={(tableId) => {
-                setDialog({ kind: 'rename', tableId });
-              }}
-              onDelete={(tableId) => {
-                setDialog({ kind: 'delete', tableId });
-              }}
-              onZoomTo={zoomToTable}
-            />
-          ))}
+          {tables.length === 0 ? (
+            <div className="canvas__empty">
+              <EmptyState message="main.canvas.empty" />
+            </div>
+          ) : null}
+          <div
+            ref={layerRef}
+            className="canvas__layer"
+            style={{
+              transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.zoom)})`,
+            }}
+          >
+            {shown.map((table) => (
+              <TableFrame
+                key={table.id}
+                table={table}
+                zoom={view.zoom}
+                density={density}
+                onDensityChange={onDensityChange}
+                maker={maker}
+                onMove={(tableId, to) => {
+                  run(moveTable(workbook, tableId, to, maker));
+                }}
+                onRename={(tableId) => {
+                  setDialog({ kind: 'rename', tableId });
+                }}
+                onDelete={(tableId) => {
+                  setDialog({ kind: 'delete', tableId });
+                }}
+                onZoomTo={zoomToTable}
+                flowMode={tableMode(modes, table.id)}
+                onToggleFlow={toggleTable}
+                selectRequest={jump?.tableId === table.id ? jump : undefined}
+                onCellFocus={onCellFocus}
+              />
+            ))}
+            <FlowArrows drawing={drawing} />
+          </div>
         </div>
+        <DependenciesPanel
+          workbook={workbook}
+          graph={graph}
+          places={places}
+          selected={selected}
+          onJump={jumpTo}
+        />
       </div>
       {renderDialog()}
     </div>

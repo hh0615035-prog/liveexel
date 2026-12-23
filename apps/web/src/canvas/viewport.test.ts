@@ -7,6 +7,7 @@ import {
   ZOOM_STEP,
   boundsOf,
   clampZoom,
+  ensureVisible,
   fitRect,
   fitTables,
   intersects,
@@ -179,6 +180,29 @@ describe('fit-to-view and zoom-to-table', () => {
       expect(rect.x + rect.width).toBeLessThanOrEqual(shown.x + shown.width);
       expect(rect.y + rect.height).toBeLessThanOrEqual(shown.y + shown.height);
     }
+  });
+});
+
+describe('ensureVisible', () => {
+  const size = { width: 800, height: 600 };
+
+  it('keeps the view when the rectangle is already all in view', () => {
+    const view = { x: -100, y: 0, zoom: 1 };
+    expect(ensureVisible(view, { x: 100, y: 0, width: 800, height: 600 }, size)).toBe(view);
+  });
+
+  it('otherwise centres the rectangle, keeping the zoom', () => {
+    const view = { x: 0, y: 0, zoom: 0.5 };
+    // At 50% the view shows 1600 × 1200 canvas units. Centre (2100, 250) goes to the middle of
+    // the viewport (400, 300).
+    expect(ensureVisible(view, { x: 2000, y: 200, width: 200, height: 100 }, size)).toEqual({
+      zoom: 0.5,
+      x: 400 - 2100 * 0.5,
+      y: 300 - 250 * 0.5,
+    });
+    // Partly in view is not enough.
+    expect(ensureVisible(HOME, { x: 700, y: 0, width: 200, height: 100 }, size)).not.toBe(HOME);
+    expect(ensureVisible(HOME, { x: 0, y: 550, width: 100, height: 100 }, size)).not.toBe(HOME);
   });
 });
 

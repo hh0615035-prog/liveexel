@@ -84,6 +84,16 @@ export interface GridProps {
   readonly onSelectionChange?: (selection: GridSelection) => void;
   /** The zoom the grid is drawn at (on the canvas); dragging divides pointer movement by it. */
   readonly scale?: number;
+  /** Selects this cell, scrolls to it and focuses the grid; each new `key` does it once. */
+  readonly selectRequest?: SelectRequest | undefined;
+}
+
+/** A request to select a cell from outside the grid (such as a link in another panel). */
+export interface SelectRequest {
+  readonly row: number;
+  readonly col: number;
+  /** Tells requests apart: the same cell can be asked for twice. */
+  readonly key: number;
 }
 
 interface Editing {
@@ -284,6 +294,7 @@ export function Grid({
   onResizeRow,
   onSelectionChange,
   scale = 1,
+  selectRequest,
 }: GridProps) {
   const { t, locale } = useI18n();
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
@@ -393,6 +404,19 @@ export function Grid({
     if (next.active.row >= fr) rowVirtualizer.scrollToIndex(next.active.row - fr);
     if (next.active.col >= fc) columnVirtualizer.scrollToIndex(next.active.col - fc);
   };
+  // A cell asked for from outside: select it and focus the grid, once per request.
+  const requestKey = selectRequest?.key;
+  // Only a new request selects; the ref holds the newest values to do it with.
+  const latestRequest = useRef({ selectRequest, show, empty, bounds });
+  latestRequest.current = { selectRequest, show, empty, bounds };
+  useEffect(() => {
+    const latest = latestRequest.current;
+    if (latest.selectRequest === undefined || latest.empty) return;
+    const target = { row: latest.selectRequest.row, col: latest.selectRequest.col };
+    latest.show(selectCell(clampSelection(selectCell(target), latest.bounds).active));
+    scrollRef.current?.focus({ preventScroll: true });
+  }, [requestKey]);
+
   const valueOf = ({ row, col }: Position): CellValue => {
     const rowId = rows[row]?.id;
     const columnId = columns[col]?.id;

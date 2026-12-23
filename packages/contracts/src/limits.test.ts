@@ -24,6 +24,7 @@ describe('limits', () => {
         'minCanvasZoom',
         'maxCanvasZoom',
         'browserSaveDelayMillis',
+        'maxOpenFlowArrows',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',
@@ -71,5 +72,10 @@ describe('limits', () => {
     expect(limits.minCanvasZoom).toBeGreaterThan(0);
     expect(limits.minCanvasZoom).toBeLessThan(1);
     expect(limits.maxCanvasZoom).toBeGreaterThan(1);
+  });
+
+  it('draws a useful number of flow arrows one by one before bundling them', () => {
+    expect(Number.isInteger(limits.maxOpenFlowArrows)).toBe(true);
+    expect(limits.maxOpenFlowArrows).toBeGreaterThan(0);
   });
 });

@@ -12,6 +12,7 @@ import { createWorkbookStore } from '../workbook/store.js';
 import { counterIdentity } from '../workbook/test-kit.js';
 import { Canvas, PAN_STEP, applyViewKey, viewKeyAction, wheelZooms } from './Canvas.js';
 import { MOVE_STEP, MOVE_STEP_LARGE, arrowMove, draggedTo } from './TableFrame.js';
+import type { CellPosition, FlowModes } from './flow.js';
 import { HOME, ZOOM_STEP, type Size, type Viewport } from './viewport.js';
 
 interface Options {
@@ -20,6 +21,8 @@ interface Options {
   readonly size?: Size;
   readonly locale?: Locale;
   readonly density?: Density;
+  readonly modes?: FlowModes;
+  readonly selected?: CellPosition;
 }
 
 const WIDE: Size = { width: 1200, height: 800 };
@@ -30,6 +33,8 @@ const render = ({
   size,
   locale = 'en',
   density = 'comfortable',
+  modes,
+  selected,
 }: Options = {}) =>
   renderToStaticMarkup(
     <I18nProvider locale={locale}>
@@ -41,6 +46,8 @@ const render = ({
             maker={{ identity: counterIdentity(), newId: () => 'id' }}
             initialView={view}
             {...(size === undefined ? {} : { initialSize: size })}
+            {...(modes === undefined ? {} : { initialFlowModes: modes })}
+            {...(selected === undefined ? {} : { initialSelected: selected })}
           />
         </WorkbookProvider>
       </TooltipProvider>
@@ -157,6 +164,83 @@ describe('Canvas', () => {
     expect(russian).toContain(`>${translate('ru', 'table.menu.rows')}</button>`);
     expect(russian).toContain(`>${translate('ru', 'canvas.addTable')}</button>`);
     expect(leakedKeys(russian)).toEqual([]);
+  });
+});
+
+describe('flow arrows on the canvas', () => {
+  const svgOf = (html: string) => /<svg class="flow"[\s\S]*?<\/svg>/.exec(html)?.[0] ?? '';
+
+  it('draws the links between tables as decorative arrows over the tables', () => {
+    const html = render({ size: WIDE });
+    const svg = svgOf(html);
+    expect(svg).toMatch(/^<svg class="flow" aria-hidden="true" focusable="false">/);
+    // Before measuring, the three Prices → Order links end on the tables' borders; links inside
+    // a table wait for their cells to be measured.
+    expect(count(svg, 'class="flow__arrow"')).toBe(3);
+    expect(count(svg, 'class="flow__trunk"')).toBe(0);
+    // Inside the transformed layer, after the tables.
+    expect(html.indexOf('<svg class="flow"')).toBeGreaterThan(
+      html.lastIndexOf('class="table-frame"'),
+    );
+  });
+
+  it('has a global toggle that says whether arrows are bundled', () => {
+    expect(render({ size: WIDE })).toContain(
+      `<button type="button" class="button" aria-pressed="false">${en('flow.bundleAll')}</button>`,
+    );
+    expect(render({ size: WIDE, modes: { global: 'bundled', tables: new Map() } })).toContain(
+      `aria-pressed="true">${en('flow.bundleAll')}</button>`,
+    );
+  });
+
+  it('bundles arrows between the same two tables into one trunk with a count', () => {
+    const svg = svgOf(render({ size: WIDE, modes: { global: 'bundled', tables: new Map() } }));
+    expect(count(svg, 'class="flow__arrow"')).toBe(0);
+    expect(count(svg, 'class="flow__trunk"')).toBe(2);
+    expect(svg).toMatch(/<text class="flow__count"[^>]*>6<\/text>/);
+    expect(svg).toMatch(/<text class="flow__count"[^>]*>3<\/text>/);
+  });
+
+  it('bundles only the arrows of a table whose own toggle says so', () => {
+    const svg = svgOf(
+      render({ size: WIDE, modes: { global: 'open', tables: new Map([['prices', 'bundled']]) } }),
+    );
+    expect(count(svg, 'class="flow__trunk"')).toBe(1);
+    expect(svg).toMatch(/<text class="flow__count"[^>]*>3<\/text>/);
+    expect(count(svg, 'class="flow__arrow"')).toBe(0);
+  });
+
+  it('draws no arrow that is out of view', () => {
+    const away = render({ size: WIDE, view: { x: -5000, y: 0, zoom: 1 } });
+    expect(away).not.toContain('class="flow__arrow');
+  });
+
+  it('marks the selected cell’s arrows', () => {
+    const svg = svgOf(
+      render({
+        size: WIDE,
+        selected: { tableId: 'order', rowId: 'order-r2', columnId: 'order-total' },
+      }),
+    );
+    expect(count(svg, 'class="flow__arrow flow__arrow--selected"')).toBe(1);
+    expect(count(svg, 'class="flow__arrow"')).toBe(2);
+  });
+
+  it('shows the Dependencies panel beside the viewport', () => {
+    const html = render({
+      size: WIDE,
+      selected: { tableId: 'order', rowId: 'order-r1', columnId: 'order-total' },
+    });
+    expect(html).toContain('<div class="canvas__body"><div class="canvas__viewport"');
+    expect(html).toContain('<aside class="dependencies"');
+    expect(html).toContain('>Prices.Unit price, row 1</button>');
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('shows the panel for an empty workbook too, asking for a cell', () => {
+    const html = render({ workbook: emptyWorkbook('Empty', () => 'wb'), size: WIDE });
+    expect(html).toContain(en('dependencies.none'));
+    expect(html).not.toContain('<svg class="flow"');
   });
 });
 

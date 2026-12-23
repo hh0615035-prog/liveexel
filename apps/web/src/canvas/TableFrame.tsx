@@ -16,6 +16,8 @@ import { TableView, type HeaderHandlers } from '../table/TableView.js';
 import { Button } from '../ui/Button.js';
 import { Menu } from '../ui/Menu.js';
 import { MoveIcon } from '../ui/icons.js';
+import type { SelectRequest } from '../grid/Grid.js';
+import type { ArrowMode } from './flow.js';
 import type { Point } from './viewport.js';
 
 /** How far one arrow key press moves a table, in canvas units (with Shift: `MOVE_STEP_LARGE`). */
@@ -71,6 +73,11 @@ export interface TableFrameProps {
   readonly onRename: (tableId: string) => void;
   readonly onDelete: (tableId: string) => void;
   readonly onZoomTo: (tableId: string) => void;
+  /** Whether this table's flow arrows are open or bundled (its own toggle, or the global one). */
+  readonly flowMode?: ArrowMode;
+  readonly onToggleFlow?: (tableId: string) => void;
+  readonly selectRequest?: SelectRequest | undefined;
+  readonly onCellFocus?: (tableId: string, rowId: string, columnId: string) => void;
 }
 
 export function TableFrame({
@@ -83,6 +90,10 @@ export function TableFrame({
   onRename,
   onDelete,
   onZoomTo,
+  flowMode = 'open',
+  onToggleFlow,
+  selectRequest,
+  onCellFocus,
 }: TableFrameProps) {
   const { t } = useI18n();
   const hintId = useId();
@@ -159,6 +170,17 @@ export function TableFrame({
             onZoomTo(table.id);
           },
         },
+        ...(onToggleFlow === undefined
+          ? []
+          : [
+              {
+                id: 'flow',
+                label: t(flowMode === 'open' ? 'flow.table.bundle' : 'flow.table.unbundle'),
+                onSelect: () => {
+                  onToggleFlow(table.id);
+                },
+              },
+            ]),
         {
           id: 'rename',
           label: t('canvas.table.rename'),
@@ -197,6 +219,14 @@ export function TableFrame({
         actions={actions}
         headerHandlers={headerHandlers}
         scale={zoom}
+        selectRequest={selectRequest}
+        {...(onCellFocus === undefined
+          ? {}
+          : {
+              onCellFocus: (rowId: string, columnId: string) => {
+                onCellFocus(table.id, rowId, columnId);
+              },
+            })}
       />
     </div>
   );

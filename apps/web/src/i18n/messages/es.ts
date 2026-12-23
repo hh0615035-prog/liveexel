@@ -82,6 +82,27 @@ export const es: Messages = {
   'error.copied': 'ID de solicitud copiado.',
   'error.copyFailed': 'No se pudo copiar. Selecciona el ID y cópialo a mano.',
 
+  'grid.rowNumber': 'Fila',
+  'grid.value.true': 'VERDADERO',
+  'grid.value.false': 'FALSO',
+  'grid.value.list': 'Lista ({count})',
+  'grid.edit.label': '{column}, fila {row}',
+  'grid.edit.invalid.number': 'Escribe un número, por ejemplo 12,5.',
+  'grid.edit.invalid.boolean': 'Escribe {true} o {false}.',
+  'grid.edit.invalid.datetime':
+    'Escribe una fecha UTC, por ejemplo 2026-12-23, o una fecha y hora, por ejemplo 2026-12-23T10:00:00Z.',
+  'grid.edit.invalid.currency': 'Escribe un importe y un código de moneda, por ejemplo 12.50 USD.',
+  'grid.edit.invalid.json': 'Escribe un JSON válido.',
+  'grid.edit.invalid.array': 'Las listas se calculan y no se pueden escribir.',
+  'grid.paste.skipped':
+    'Celdas sin cambios porque el valor pegado no encaja con el tipo de la columna: {count}.',
+
+  'link.confirm.title': '¿Abrir este enlace?',
+  'link.confirm.description':
+    'Abre un sitio externo en una pestaña nueva. Revisa la dirección antes.',
+  'link.confirm.open': 'Abrir enlace',
+  'link.confirm.cancel': 'Cancelar',
+
   'design.title': 'Sistema de diseño',
   'design.intro': 'Los tokens y componentes compartidos con los que se construye cada pantalla.',
   'design.back': 'Volver al libro',
@@ -126,6 +147,10 @@ export const es: Messages = {
   'design.states.emptyBody': 'Los estados vacíos dicen qué falta y cómo añadirlo.',
   'design.states.error': 'Error',
   'design.states.errorMessages': 'Mensaje para cada código de error de la API',
+  'design.section.grid': 'Cuadrícula de datos',
+  'design.grid.description':
+    'Una muestra de {rows} filas y {columns} columnas ({cells} celdas). Solo se dibujan las filas y columnas visibles. Usa las flechas, Tab, Enter, F2 y Escape; Ctrl+C y Ctrl+V copian y pegan; Ctrl+Enter abre un enlace.',
+  'design.grid.label': 'Datos de ejemplo',
 
   'token.color.background': 'Fondo de la página',
   'token.color.surface': 'Paneles y tarjetas',

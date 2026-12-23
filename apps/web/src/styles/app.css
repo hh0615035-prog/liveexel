@@ -455,3 +455,158 @@ body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-small);
 }
+.design__grid {
+  height: calc(var(--row-height) * 14);
+}
+
+/* ---- data grid ------------------------------------------------------------------------- */
+
+.grid-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  min-height: 0;
+}
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  color: var(--color-text);
+  font-family: var(--font-data);
+  font-size: var(--font-data-size);
+}
+.grid:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.grid__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.grid__body {
+  position: relative;
+}
+.grid__row {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.grid__row--head {
+  position: relative;
+}
+.grid__row--editing {
+  z-index: 1;
+}
+.grid__cell,
+.grid__column-header,
+.grid__corner,
+.grid__row-header {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  border-right: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+.grid__cell,
+.grid__column-header {
+  position: absolute;
+  top: 0;
+}
+.grid__column-header,
+.grid__corner,
+.grid__row-header {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-ui-size);
+}
+.grid__column-header {
+  font-weight: 600;
+}
+/* The row numbers stay in view when scrolling sideways. */
+.grid__corner,
+.grid__row-header {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  justify-content: flex-end;
+}
+.grid__cell--number {
+  justify-content: flex-end;
+}
+/* The selected range: tinted, with a border, so it does not rely on color alone. */
+.grid__cell[aria-selected='true'] {
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+.grid__cell--active {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.grid__cell--editing {
+  overflow: visible;
+  z-index: 1;
+}
+.grid__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grid__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.grid__editor {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 var(--space-2);
+  border: 2px solid var(--color-focus);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+.grid__editor[aria-invalid='true'] {
+  border-color: var(--color-status-error);
+  border-style: dashed;
+}
+.grid__error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-status-error);
+  box-shadow: var(--shadow-raised);
+  color: var(--color-status-error);
+  font-family: var(--font-ui);
+  font-size: var(--font-ui-size);
+  white-space: normal;
+}
+.grid-view__status {
+  margin: 0;
+  color: var(--color-status-warn);
+}
+.link-confirm__address {
+  overflow-wrap: anywhere;
+}
+.link-confirm__open {
+  text-decoration: none;
+}

@@ -1,6 +1,6 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement, ReactNode } from 'react';
-import { Button } from './Button.js';
+import { Button, type ButtonVariant } from './Button.js';
 
 export interface DialogProps {
   readonly title: string;
@@ -11,6 +11,8 @@ export interface DialogProps {
   readonly trigger?: ReactElement;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
+  /** Style of the close button: primary (the default) or secondary next to another action. */
+  readonly closeVariant?: ButtonVariant;
 }
 
 /** A modal dialog: traps focus, closes with Escape, and returns focus to its trigger. */
@@ -22,6 +24,7 @@ export function Dialog({
   trigger,
   open,
   onOpenChange,
+  closeVariant = 'primary',
 }: DialogProps) {
   const state = {
     ...(open === undefined ? {} : { open }),
@@ -40,7 +43,7 @@ export function Dialog({
           {children}
           <div className="dialog__footer">
             <RadixDialog.Close asChild>
-              <Button variant="primary">{closeLabel}</Button>
+              <Button variant={closeVariant}>{closeLabel}</Button>
             </RadixDialog.Close>
           </div>
         </RadixDialog.Content>

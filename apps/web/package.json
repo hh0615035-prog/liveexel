@@ -17,6 +17,7 @@
     "@radix-ui/react-dropdown-menu": "catalog:",
     "@radix-ui/react-tabs": "catalog:",
     "@radix-ui/react-tooltip": "catalog:",
+    "@tanstack/react-virtual": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zustand": "catalog:"

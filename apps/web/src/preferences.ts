@@ -5,6 +5,16 @@ import { DEFAULT_LOCALE, type Locale, type MessageKey } from './i18n/translate.j
 export const DENSITIES = ['compact', 'comfortable', 'spacious'] as const;
 export type Density = (typeof DENSITIES)[number];
 
+/**
+ * Row height of each density in px: the `--row-height` token in tokens.css, for components that
+ * need it as a number (the virtualized grid). A test keeps the two equal.
+ */
+export const ROW_HEIGHT_PX: Readonly<Record<Density, number>> = {
+  compact: 24,
+  comfortable: 28,
+  spacious: 36,
+};
+
 export const DATA_FONTS = ['mono', 'sans'] as const;
 export type DataFont = (typeof DATA_FONTS)[number];
 

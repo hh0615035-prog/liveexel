@@ -80,6 +80,26 @@ export const en = {
   'error.copied': 'Request ID copied.',
   'error.copyFailed': 'Could not copy. Select the ID and copy it by hand.',
 
+  'grid.rowNumber': 'Row',
+  'grid.value.true': 'TRUE',
+  'grid.value.false': 'FALSE',
+  'grid.value.list': 'List ({count})',
+  'grid.edit.label': '{column}, row {row}',
+  'grid.edit.invalid.number': 'Enter a number, such as 12.5.',
+  'grid.edit.invalid.boolean': 'Enter {true} or {false}.',
+  'grid.edit.invalid.datetime':
+    'Enter a UTC date, such as 2026-12-23, or a date and time, such as 2026-12-23T10:00:00Z.',
+  'grid.edit.invalid.currency': 'Enter an amount and a currency code, such as 12.50 USD.',
+  'grid.edit.invalid.json': 'Enter valid JSON.',
+  'grid.edit.invalid.array': 'Lists are computed and cannot be typed in.',
+  'grid.paste.skipped':
+    'Cells left unchanged because the pasted value does not fit the column type: {count}.',
+
+  'link.confirm.title': 'Open this link?',
+  'link.confirm.description': 'It opens an outside site in a new tab. Check the address first.',
+  'link.confirm.open': 'Open link',
+  'link.confirm.cancel': 'Cancel',
+
   'design.title': 'Design system',
   'design.intro': 'The tokens and shared components every screen is built from.',
   'design.back': 'Back to the workbook',
@@ -124,6 +144,10 @@ export const en = {
   'design.states.emptyBody': 'Empty states say what is missing and how to add it.',
   'design.states.error': 'Error',
   'design.states.errorMessages': 'Error message for each API error code',
+  'design.section.grid': 'Data grid',
+  'design.grid.description':
+    'A sample of {rows} rows and {columns} columns ({cells} cells). Only the visible rows and columns are rendered. Use the arrow keys, Tab, Enter, F2 and Escape; Ctrl+C and Ctrl+V copy and paste; Ctrl+Enter opens a link.',
+  'design.grid.label': 'Sample data',
 
   'token.color.background': 'Page background',
   'token.color.surface': 'Panels and cards',

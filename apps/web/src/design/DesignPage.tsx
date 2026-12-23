@@ -17,6 +17,7 @@ import { STATUSES, StatusBadge } from '../ui/StatusBadge.js';
 import { Tabs } from '../ui/Tabs.js';
 import { Tooltip } from '../ui/Tooltip.js';
 import { EmptyState, ErrorState, LoadingState } from '../ui/states.js';
+import { GridDemo } from './GridDemo.js';
 import { tokensIn, type DesignToken, type TokenGroup } from './tokens.js';
 
 /**
@@ -220,6 +221,10 @@ export function DesignPage({ preferences }: { preferences: Preferences }) {
             <ErrorMessage key={String(index)} error={sample} />
           ))}
         </div>
+      </Section>
+
+      <Section title={t('design.section.grid')}>
+        <GridDemo density={preferences.density} />
       </Section>
     </main>
   );

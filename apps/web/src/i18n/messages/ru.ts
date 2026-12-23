@@ -83,6 +83,26 @@ export const ru: Messages = {
   'error.copied': 'ID запроса скопирован.',
   'error.copyFailed': 'Не удалось скопировать. Выделите ID и скопируйте его вручную.',
 
+  'grid.rowNumber': 'Строка',
+  'grid.value.true': 'ИСТИНА',
+  'grid.value.false': 'ЛОЖЬ',
+  'grid.value.list': 'Список ({count})',
+  'grid.edit.label': '{column}, строка {row}',
+  'grid.edit.invalid.number': 'Введите число, например 12,5.',
+  'grid.edit.invalid.boolean': 'Введите {true} или {false}.',
+  'grid.edit.invalid.datetime':
+    'Введите дату UTC, например 2026-12-23, или дату и время, например 2026-12-23T10:00:00Z.',
+  'grid.edit.invalid.currency': 'Введите сумму и код валюты, например 12.50 USD.',
+  'grid.edit.invalid.json': 'Введите корректный JSON.',
+  'grid.edit.invalid.array': 'Списки вычисляются, их нельзя ввести вручную.',
+  'grid.paste.skipped':
+    'Ячейки оставлены без изменений, потому что вставленное значение не подходит к типу столбца: {count}.',
+
+  'link.confirm.title': 'Открыть ссылку?',
+  'link.confirm.description': 'Она откроет внешний сайт в новой вкладке. Сначала проверьте адрес.',
+  'link.confirm.open': 'Открыть ссылку',
+  'link.confirm.cancel': 'Отмена',
+
   'design.title': 'Дизайн-система',
   'design.intro': 'Токены и общие компоненты, из которых строится каждый экран.',
   'design.back': 'Вернуться к книге',
@@ -127,6 +147,10 @@ export const ru: Messages = {
   'design.states.emptyBody': 'Пустое состояние объясняет, чего не хватает и как это добавить.',
   'design.states.error': 'Ошибка',
   'design.states.errorMessages': 'Сообщение для каждого кода ошибки API',
+  'design.section.grid': 'Таблица данных',
+  'design.grid.description':
+    'Пример: строк — {rows}, столбцов — {columns} (ячеек — {cells}). Отрисовываются только видимые строки и столбцы. Используйте стрелки, Tab, Enter, F2 и Escape; Ctrl+C и Ctrl+V копируют и вставляют; Ctrl+Enter открывает ссылку.',
+  'design.grid.label': 'Пример данных',
 
   'token.color.background': 'Фон страницы',
   'token.color.surface': 'Панели и карточки',

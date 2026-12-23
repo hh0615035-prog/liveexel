@@ -218,6 +218,27 @@ describe('design page', () => {
     expect(html).not.toContain('Bad Gateway');
   });
 
+  it('shows the data grid with the 100,000-cell sample, rendering only part of it', () => {
+    expect(html).toContain(translate('en', 'design.section.grid'));
+    expect(html).toContain(
+      translate('en', 'design.grid.description', {
+        rows: '10,000',
+        columns: '10',
+        cells: '100,000',
+      }),
+    );
+    expect(html).toContain(
+      `role="grid" aria-label="${translate('en', 'design.grid.label')}" aria-rowcount="10001" aria-colcount="11"`,
+    );
+    expect(count(html, 'role="gridcell"')).toBeLessThan(300);
+  });
+
+  it('gives the grid the row height of the chosen density', () => {
+    expect(render('/design', { density: 'spacious' })).toMatch(
+      /role="row" aria-rowindex="2" class="grid__row" style="[^"]*height:36px/,
+    );
+  });
+
   it('renders no raw message keys', () => {
     expect(leakedKeys(html)).toEqual([]);
     expect(leakedKeys(render('/design', { locale: 'ru' }))).toEqual([]);

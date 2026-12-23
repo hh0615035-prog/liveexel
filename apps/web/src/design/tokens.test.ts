@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DATA_FONT_SIZES, DENSITIES } from '../preferences.js';
+import { DATA_FONT_SIZES, DENSITIES, ROW_HEIGHT_PX } from '../preferences.js';
 import appCss from '../styles/app.css?raw';
 import tokensCss from '../styles/tokens.css?raw';
 import { DESIGN_TOKENS, SPACE_STEP_PX, tokensIn } from './tokens.js';
@@ -94,6 +94,14 @@ describe('design tokens', () => {
     expect(declarations(blockOf(tokens, "[data-font-data='sans']")).get('--font-data')).toBe(
       'var(--font-ui)',
     );
+  });
+
+  it('gives the grid the same row height as the --row-height token of each density', () => {
+    for (const density of DENSITIES) {
+      const preset = declarations(blockOf(tokens, `[data-density='${density}']`));
+      expect(preset.get('--row-height')).toBe(`${String(ROW_HEIGHT_PX[density])}px`);
+    }
+    expect(valueOf('--row-height')).toBe(`${String(ROW_HEIGHT_PX.comfortable)}px`);
   });
 
   it('turns motion off when the user prefers reduced motion', () => {

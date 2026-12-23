@@ -1,5 +1,6 @@
 // Validates the browser configuration before anything renders (fails fast on bad variables).
 import './env.js';
+import '@xyflow/react/dist/style.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import type { Workbook } from '@livetables/contracts';
@@ -10,7 +11,7 @@ import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
 import { emptyWorkbook } from './workbook/empty-workbook.js';
 import { browserIds } from './workbook/identity.js';
-import { indexedDbStorage } from './workbook/indexeddb-storage.js';
+import { indexedDbDraftStorage, indexedDbStorage } from './workbook/indexeddb-storage.js';
 import { loadWorkbook, type LoadResult } from './workbook/persistence.js';
 import { startupFrom } from './workbook/startup.js';
 
@@ -43,6 +44,10 @@ const start = async (): Promise<void> => {
         path: window.location.pathname,
         workbook: startup.workbook,
         storage: startup.save ? storage : undefined,
+        draftStorage:
+          startup.save && typeof indexedDB !== 'undefined'
+            ? indexedDbDraftStorage(indexedDB)
+            : undefined,
         stored: startup.stored,
         initialSaveStatus: startup.status,
       }),

@@ -12,6 +12,7 @@ import type { GridSelection } from '../grid/types.js';
 import { BOOLEAN_WORDS, cellWordsOf } from '../grid/words.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { DENSITIES, DENSITY_LABELS, ROW_HEIGHT_PX, type Density } from '../preferences.js';
+import { useSchemaEditorOpener } from '../schema-editor/context.js';
 import { Button } from '../ui/Button.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { useWorkbook, useWorkbookStore } from '../workbook/WorkbookProvider.js';
@@ -132,6 +133,7 @@ export function TableView({
   const { t, locale } = useI18n();
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
+  const schemaEditor = useSchemaEditorOpener();
   const model = tableModelOf(table);
   const evaluation = useEvaluation();
   const cells = useMemo(() => evaluatedCells(model, evaluation), [model, evaluation]);
@@ -276,6 +278,30 @@ export function TableView({
         }))),
   ];
 
+  const inMerge = mergeAt(model.merges, active.row, active.col) !== undefined;
+  const activeRowId = model.rows[active.row]?.id;
+  const activeColumnId = model.columns[active.col]?.id;
+  // A merged cell cannot have a schema, so its schema editor is not offered.
+  const schemaItems: MenuItem[] =
+    schemaEditor === undefined ||
+    inMerge ||
+    activeRowId === undefined ||
+    activeColumnId === undefined
+      ? []
+      : [
+          {
+            id: 'schema',
+            label: t('table.cells.editSchema'),
+            onSelect: () => {
+              schemaEditor.open({
+                tableId: table.id,
+                rowId: activeRowId,
+                columnId: activeColumnId,
+              });
+            },
+          },
+        ];
+
   const cellItems: MenuItem[] = empty
     ? []
     : [
@@ -288,6 +314,7 @@ export function TableView({
             setDialog({ kind: 'style' });
           },
         },
+        ...schemaItems,
       ];
 
   const viewItems: MenuItem[] = [
@@ -489,8 +516,6 @@ export function TableView({
       }
     }
   };
-
-  const inMerge = mergeAt(model.merges, active.row, active.col) !== undefined;
 
   return (
     <section className="table-view" aria-labelledby={`table-${table.id}-title`}>

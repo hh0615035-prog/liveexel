@@ -56,6 +56,37 @@ export function TextField({
   );
 }
 
+/** Several lines of text, such as JSON. Spell checking is off: the text is code, not prose. */
+export function TextAreaField({
+  label,
+  value,
+  onChange,
+  error,
+  rows = 6,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly error?: string | undefined;
+  readonly rows?: number;
+}) {
+  const id = useId();
+  return (
+    <FieldFrame id={id} label={label} error={error}>
+      <textarea
+        id={id}
+        rows={rows}
+        spellCheck={false}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        {...describedBy(id, error)}
+      />
+    </FieldFrame>
+  );
+}
+
 export function NumberField({
   label,
   value,

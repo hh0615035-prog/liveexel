@@ -11,6 +11,14 @@ import { I18nProvider } from './i18n/I18nProvider.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf } from './routes.js';
+import { SchemaDraftsProvider } from './schema-editor/context.js';
+import {
+  createSchemaDrafts,
+  keepDrafts,
+  loadDrafts,
+  type DraftStorage,
+  type SchemaDrafts,
+} from './schema-editor/drafts.js';
 import { AppShell } from './shell/AppShell.js';
 import { TooltipProvider } from './ui/Tooltip.js';
 import { WorkbookProvider } from './workbook/WorkbookProvider.js';
@@ -34,6 +42,8 @@ export interface AppProps {
   readonly workbook?: Workbook | undefined;
   /** Where the workbook is saved (IndexedDB in the browser). Absent: it is not saved. */
   readonly storage?: WorkbookStorage | undefined;
+  /** Where the schema editor keeps unsaved drafts (IndexedDB in the browser). Absent: in memory. */
+  readonly draftStorage?: DraftStorage | undefined;
   /** Whether `workbook` is already the stored one; when not, it is saved at once. */
   readonly stored?: boolean;
   /** What to report about saving at start (such as a stored workbook that could not be read). */
@@ -46,9 +56,10 @@ export interface AppProps {
   readonly createWorker?: WorkerFactory;
 }
 
-/** The open workbook's store, and whether its workbook is already in storage. */
+/** The open workbook's store and schema drafts, and whether it is already in storage. */
 interface OpenWorkbook {
   readonly store: WorkbookStore;
+  readonly drafts: SchemaDrafts;
   readonly stored: boolean;
 }
 
@@ -58,6 +69,7 @@ export function App({
   initialTerminalOpen = true,
   workbook,
   storage,
+  draftStorage,
   stored = true,
   initialSaveStatus = IDLE,
   identity = browserIdentity,
@@ -68,7 +80,9 @@ export function App({
   const [maker] = useState(() => ({ identity, newId }));
   // The open workbook's store: created once, and again only for a new workbook.
   const [open, setOpen] = useState<OpenWorkbook | undefined>(() =>
-    workbook === undefined ? undefined : { store: createWorkbookStore(workbook, identity), stored },
+    workbook === undefined
+      ? undefined
+      : { store: createWorkbookStore(workbook, identity), drafts: createSchemaDrafts(), stored },
   );
   const [saveStatus, setSaveStatus] = useState(initialSaveStatus);
   const { locale } = preferences;
@@ -103,10 +117,45 @@ export function App({
     };
   }, [storage, open]);
 
+  // Reads the workbook's stored schema drafts, then keeps them a moment after each change.
+  useEffect(() => {
+    if (draftStorage === undefined || open === undefined) return;
+    const workbookId = open.store.getState().workbook.id;
+    let saver: ReturnType<typeof keepDrafts> | undefined;
+    let cancelled = false;
+    const flush = () => {
+      void saver?.flush();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    void loadDrafts(draftStorage, workbookId).then((entries) => {
+      if (cancelled) return;
+      // Edits made while loading are newer than the stored drafts, and are saved at once.
+      const editedMeanwhile = Object.keys(open.drafts.getState().entries).length > 0;
+      open.drafts.restore(entries);
+      saver = keepDrafts(open.drafts, draftStorage, workbookId, browserSaveDelayMillis, {
+        saveNow: editedMeanwhile,
+      });
+    });
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      saver?.stop();
+    };
+  }, [draftStorage, open]);
+
   const onNewWorkbook = () => {
     const workspaceId = open?.store.getState().workbook.workspaceId;
     const fresh = emptyWorkbook(translate(locale, 'topBar.workbookName'), newId, workspaceId);
-    setOpen({ store: createWorkbookStore(fresh, identity), stored: false });
+    setOpen({
+      store: createWorkbookStore(fresh, identity),
+      drafts: createSchemaDrafts(),
+      stored: false,
+    });
   };
 
   const route = routeOf(path);
@@ -135,9 +184,11 @@ export function App({
             shell
           ) : (
             <WorkbookProvider store={open.store}>
-              <EvaluationProvider store={open.store} createWorker={createWorker}>
-                {shell}
-              </EvaluationProvider>
+              <SchemaDraftsProvider drafts={open.drafts}>
+                <EvaluationProvider store={open.store} createWorker={createWorker}>
+                  {shell}
+                </EvaluationProvider>
+              </SchemaDraftsProvider>
             </WorkbookProvider>
           )}
         </div>

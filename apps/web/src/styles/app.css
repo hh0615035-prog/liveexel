@@ -131,10 +131,62 @@ body {
   overflow: auto;
   padding: var(--space-6);
 }
-.main-area:has(> .canvas) {
+.main-area:has(> .main-view) {
   display: flex;
+  flex-direction: column;
   overflow: hidden;
   padding: 0;
+}
+/* A schema editor tab fills the main area: the left panel is not shown. */
+.workspace--full {
+  grid-template-columns: minmax(0, 1fr);
+}
+.main-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.main-view[hidden] {
+  display: none;
+}
+
+/* ---- Main area tabs (the canvas and schema editors) -------------------------------------- */
+
+.main-tabs {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.main-tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) var(--space-2) 0;
+  list-style: none;
+}
+.main-tabs__item {
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+.main-tabs__item:has(> [aria-current='page']) {
+  border-bottom-color: var(--color-accent);
+}
+.main-tabs__tab {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.main-tabs__tab[aria-current='page'] {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.main-tabs__close {
+  border-color: transparent;
 }
 
 /* ---- Canvas ------------------------------------------------------------------------------ */
@@ -507,6 +559,18 @@ body {
   background: var(--color-accent);
   filter: brightness(0.92);
 }
+/* Disabled: faded and a not-allowed pointer, so it never reads as a live action. */
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.button:disabled:hover {
+  background: var(--color-surface);
+}
+.button--primary:disabled:hover {
+  background: var(--color-accent);
+  filter: none;
+}
 .button--icon {
   width: var(--control-height);
   padding: 0;
@@ -600,7 +664,8 @@ body {
   margin: 0;
   color: var(--color-status-error);
 }
-.field input[aria-invalid='true'] {
+.field input[aria-invalid='true'],
+.field textarea[aria-invalid='true'] {
   border-color: var(--color-status-error);
   border-style: dashed;
 }
@@ -699,7 +764,8 @@ body {
   margin-bottom: var(--space-3);
 }
 .field input:not([type='checkbox']),
-.field select {
+.field select,
+.field textarea {
   min-height: var(--control-height);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border);
@@ -1187,4 +1253,225 @@ body {
 }
 .link-confirm__open {
   text-decoration: none;
+}
+
+/* ---- Schema editor ----------------------------------------------------------------------- */
+
+.field textarea {
+  padding: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-data-size);
+  resize: vertical;
+}
+.schema-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: auto;
+}
+.schema-editor__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.schema-editor__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.schema-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.schema-editor__status,
+.schema-editor__note,
+.schema-editor__warning,
+.schema-editor__message {
+  margin: 0;
+}
+.schema-editor__status,
+.schema-editor__note {
+  color: var(--color-text-muted);
+}
+.schema-editor__warning strong {
+  color: var(--color-status-warn);
+}
+.schema-editor__message {
+  color: var(--color-status-error);
+}
+.schema-editor__message:empty {
+  display: none;
+}
+.schema-editor__body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-height: calc(var(--space-8) * 14);
+}
+.schema-editor__body--split {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.schema-editor__table {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-right: var(--space-3);
+  border-right: 1px solid var(--color-border);
+}
+.schema-editor__graph {
+  display: grid;
+  grid-template-columns: calc(var(--space-8) * 5) minmax(0, 1fr) calc(var(--space-8) * 9);
+  gap: var(--space-3);
+  min-height: 0;
+}
+.schema-editor__body--split .schema-editor__graph {
+  grid-template-columns: minmax(0, 1fr) calc(var(--space-8) * 8);
+}
+.schema-editor__body--split .schema-palette {
+  grid-column: 1 / -1;
+}
+.schema-editor__flow {
+  position: relative;
+  min-height: calc(var(--space-8) * 12);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  overflow: hidden;
+}
+.schema-editor__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+.schema-editor__analysis {
+  max-height: calc(var(--space-8) * 5);
+  overflow-y: auto;
+}
+.schema-panel__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-ui-size);
+}
+.schema-panel__note {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+}
+.schema-palette__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.schema-inspector {
+  min-width: 0;
+  overflow-y: auto;
+}
+.schema-inspector__heading {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+.schema-inspector__config {
+  display: grid;
+  justify-items: start;
+  margin-bottom: var(--space-3);
+}
+.schema-inspector__config .field {
+  justify-self: stretch;
+}
+
+/* React Flow draws with its own variables: they are pointed at the design tokens. */
+.schema-editor__flow .react-flow {
+  --xy-background-color-default: var(--color-background);
+  --xy-background-pattern-dots-color-default: var(--color-border);
+  --xy-edge-stroke-default: var(--color-text-muted);
+  --xy-edge-stroke-selected-default: var(--color-accent);
+  --xy-connectionline-stroke-default: var(--color-accent);
+  --xy-handle-background-color-default: var(--color-surface);
+  --xy-handle-border-color-default: var(--color-text-muted);
+  --xy-controls-button-background-color-default: var(--color-surface);
+  --xy-controls-button-background-color-hover-default: var(--color-surface-sunken);
+  --xy-controls-button-color-default: var(--color-text);
+  --xy-controls-button-border-color-default: var(--color-border);
+  --xy-controls-box-shadow-default: var(--shadow-raised);
+  --xy-attribution-background-color-default: var(--color-surface);
+  font-family: var(--font-ui);
+}
+.schema-editor__flow .react-flow__node:focus-visible,
+.schema-editor__flow .react-flow__edge:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.schema-editor__flow .react-flow__handle {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-width: 2px;
+}
+.schema-node {
+  min-width: calc(var(--space-8) * 5);
+  max-width: calc(var(--space-8) * 8);
+  padding: var(--space-2) 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-ui-size);
+}
+/* Selected: a thicker border and a shadow, not a color change alone. */
+.schema-node--selected {
+  border: 3px solid var(--color-accent);
+  box-shadow: var(--shadow-raised);
+}
+.schema-node__title,
+.schema-node__summary {
+  margin: 0;
+  padding: 0 var(--space-3);
+}
+.schema-node__id {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+}
+.schema-node__summary {
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+  font-family: var(--font-data);
+  font-size: var(--font-data-size);
+}
+.schema-node__body {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+.schema-node__ports {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.schema-node__ports--output {
+  margin-left: auto;
+  text-align: right;
+}
+.schema-node__port {
+  position: relative;
+  padding: 0 var(--space-3);
+  font-size: var(--font-small-size);
+}
+.schema-node__port-key {
+  font-family: var(--font-mono);
+}
+.schema-node__port-type {
+  color: var(--color-text-muted);
 }

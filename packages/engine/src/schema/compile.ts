@@ -61,6 +61,30 @@ const fixedPorts = (
   }
 };
 
+/** The input and output port keys of a node, as the engine connects edges to them. */
+export interface NodePorts {
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
+}
+
+/**
+ * A node's ports as compileSchema sees them: the registry block's ports when its config is
+ * valid, otherwise the kind's fixed ports or the declared ones. For editors, which may only
+ * connect edges to these.
+ */
+export const nodePorts = (node: SchemaNode): NodePorts => {
+  if (isBlockKind(node.kind)) {
+    const result = prepareBlock(node);
+    if (result.ok) {
+      return {
+        inputs: result.block.inputs.map((port) => port.key),
+        outputs: result.block.outputs.map((port) => port.key),
+      };
+    }
+  }
+  return fixedPorts(node);
+};
+
 /** Template problems of httpGet / notify, as a block InvalidConfig error. */
 const templateError = (node: SchemaNode, scope: Scope): EvaluationError | undefined => {
   const declared = new Set(node.inputs.map((port) => port.key));

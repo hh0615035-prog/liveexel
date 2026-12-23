@@ -1,0 +1,104 @@
+// Schema nodes in words, and the cells a reference node can point at.
+import {
+  maxNameLength,
+  type CellId,
+  type CellReference,
+  type CellValue,
+  type NodeKind,
+  type PortType,
+  type SchemaNode,
+  type Workbook,
+} from '@livetables/contracts';
+import type { MessageKey, Translate } from '../i18n/translate.js';
+import { TYPE_LABELS, cellLabelOf } from '../table/describe.js';
+
+export const KIND_LABELS: Readonly<Record<NodeKind, MessageKey>> = {
+  constant: 'schema.kind.constant',
+  cellRef: 'schema.kind.cellRef',
+  logic: 'schema.kind.logic',
+  switch: 'schema.kind.switch',
+  math: 'schema.kind.math',
+  aggregate: 'schema.kind.aggregate',
+  convert: 'schema.kind.convert',
+  ifEmpty: 'schema.kind.ifEmpty',
+  clock: 'schema.kind.clock',
+  repeat: 'schema.kind.repeat',
+  map: 'schema.kind.map',
+  httpGet: 'schema.kind.httpGet',
+  notify: 'schema.kind.notify',
+  setStyle: 'schema.kind.setStyle',
+  sendToCell: 'schema.kind.sendToCell',
+  customBlock: 'schema.kind.customBlock',
+  comment: 'schema.kind.comment',
+  bodyInput: 'schema.kind.bodyInput',
+};
+
+/** The longest summary a node shows; longer ones end with an ellipsis. */
+export const MAX_SUMMARY_LENGTH = 60;
+
+export const shorten = (text: string, max: number = MAX_SUMMARY_LENGTH): string =>
+  text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
+export const portTypeLabel = (type: PortType, t: Translate): string =>
+  type === 'any' ? t('schema.type.any') : t(TYPE_LABELS[type]);
+
+/** A node's kind and what it does, in short: its value, its cell, its text or its settings. */
+export const describeNode = (
+  node: SchemaNode,
+  t: Translate,
+  cellLabel: (cellId: CellId) => string,
+  show: (value: CellValue) => string,
+): { readonly label: string; readonly summary: string } => {
+  const label = t(KIND_LABELS[node.kind]);
+  switch (node.kind) {
+    case 'constant':
+      return { label, summary: shorten(show(node.config.value)) };
+    case 'cellRef':
+      return { label, summary: t('schema.summary.reads', { cell: cellLabel(node.config.ref.id) }) };
+    case 'setStyle':
+      return {
+        label,
+        summary: t('schema.summary.styles', { cell: cellLabel(node.config.target.id) }),
+      };
+    case 'sendToCell':
+      return {
+        label,
+        summary: t('schema.summary.sends', { cell: cellLabel(node.config.target.id) }),
+      };
+    case 'comment':
+      return { label, summary: shorten(node.config.text) };
+    default:
+      return { label, summary: shorten(JSON.stringify(node.config)) };
+  }
+};
+
+/** A cell a reference node can point at: its reference and its column's type. */
+export interface CellChoice {
+  readonly ref: CellReference;
+  readonly type: PortType;
+}
+
+/** Every stored cell of the workbook, in table and cell order, as references. */
+export const cellChoices = (workbook: Workbook, t: Translate): CellChoice[] =>
+  workbook.tables.flatMap((table) =>
+    table.cells.map((cell) => ({
+      ref: {
+        kind: 'cell' as const,
+        id: cell.id,
+        label: shorten(cellLabelOf(workbook, cell.id, t), maxNameLength),
+      },
+      type: table.columns.find((column) => column.id === cell.columnId)?.type ?? 'any',
+    })),
+  );
+
+/**
+ * The cell a new reference node points at: `preferred` (the cell selected beside the editor)
+ * when it is another stored cell, else the first stored cell other than the edited one.
+ */
+export const defaultChoice = (
+  choices: readonly CellChoice[],
+  edited: CellId | undefined,
+  preferred: CellId | undefined,
+): CellChoice | undefined =>
+  choices.find((choice) => choice.ref.id === preferred && choice.ref.id !== edited) ??
+  choices.find((choice) => choice.ref.id !== edited);

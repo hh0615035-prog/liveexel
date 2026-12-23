@@ -11,6 +11,7 @@ export * from './migrations.js';
 export * from './operation.js';
 export * from './reference.js';
 export * from './role.js';
+export * from './schema-drafts.js';
 export * from './settings.js';
 export * from './style.js';
 export * from './values.js';

@@ -62,6 +62,15 @@ export function MoveIcon() {
   );
 }
 
+/** A cross: close. */
+export function CloseIcon() {
+  return (
+    <svg {...iconProps}>
+      <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  );
+}
+
 export function ChevronIcon({ direction }: { direction: 'up' | 'down' }) {
   return (
     <svg {...iconProps}>

@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, type CanvasHandle } from '../canvas/Canvas.js';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { Motion } from '../motion.js';
 import type { Preferences } from '../preferences.js';
+import { SchemaEditor } from '../schema-editor/SchemaEditor.js';
+import {
+  SchemaEditorOpenerProvider,
+  useOptionalSchemaDrafts,
+  type SchemaEditorOpener,
+} from '../schema-editor/context.js';
+import { draftKey } from '../schema-editor/drafts.js';
 import type { OperationMaker } from '../table/commands.js';
 import { EmptyState } from '../ui/states.js';
 import { useOptionalWorkbookStore } from '../workbook/WorkbookProvider.js';
@@ -10,6 +17,7 @@ import { handleHistoryKey } from '../workbook/history-keys.js';
 import { browserIdentity, browserIds } from '../workbook/identity.js';
 import type { SaveStatus } from '../workbook/persistence.js';
 import { LeftPanel } from './LeftPanel.js';
+import { CANVAS_TAB, MainTabs, closeTab, openTab, type SchemaTab } from './MainTabs.js';
 import { SettingsDialog } from './SettingsDialog.js';
 import { TerminalPanel } from './TerminalPanel.js';
 import { TopBar } from './TopBar.js';
@@ -35,7 +43,10 @@ export interface AppShellProps {
 
 const ANIMATING: Motion = { animate: true };
 
-/** Top bar, left panel, the canvas and the collapsible terminal panel. */
+/**
+ * Top bar, left panel, the main area and the collapsible terminal panel. The main area shows the
+ * canvas, or a cell's schema editor full size (without the left panel), one tab each.
+ */
 export function AppShell({
   preferences,
   onPreferencesChange,
@@ -51,6 +62,31 @@ export function AppShell({
   const [openTableId, setOpenTableId] = useState<string | undefined>(undefined);
   const canvasRef = useRef<CanvasHandle>(null);
   const store = useOptionalWorkbookStore();
+  const drafts = useOptionalSchemaDrafts();
+  const [tabs, setTabs] = useState<readonly SchemaTab[]>([]);
+  const [active, setActive] = useState(CANVAS_TAB);
+  // Tabs belong to one workbook: a new workbook starts with the canvas only.
+  const [tabsStore, setTabsStore] = useState(store);
+  if (tabsStore !== store) {
+    setTabsStore(store);
+    setTabs([]);
+    setActive(CANVAS_TAB);
+  }
+  const opener = useMemo<SchemaEditorOpener>(
+    () => ({
+      open: (position) => {
+        setTabs((current) => openTab(current, position));
+        setActive(draftKey(position));
+      },
+    }),
+    [],
+  );
+  const activeTab = tabs.find((tab) => tab.key === active);
+  const editing = store !== undefined && drafts !== undefined ? activeTab : undefined;
+
+  const onDensityChange = (density: Preferences['density']) => {
+    onPreferencesChange({ ...preferences, density });
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -77,27 +113,59 @@ export function AppShell({
         {...(onNewWorkbook === undefined ? {} : { onNewWorkbook })}
         {...(saveStatus === undefined ? {} : { saveStatus })}
       />
-      <div className="workspace">
-        <LeftPanel
-          openTableId={openTableId}
-          onOpenTable={(tableId) => {
-            setOpenTableId(tableId);
-            canvasRef.current?.zoomToTable(tableId);
-          }}
-        />
+      <div className={editing === undefined ? 'workspace' : 'workspace workspace--full'}>
+        {editing === undefined ? (
+          <LeftPanel
+            openTableId={openTableId}
+            onOpenTable={(tableId) => {
+              setOpenTableId(tableId);
+              canvasRef.current?.zoomToTable(tableId);
+            }}
+          />
+        ) : null}
         <main className="main-area" id={MAIN_ID} tabIndex={-1}>
           <h1 className="visually-hidden">{t('main.canvas.title')}</h1>
           {store === undefined ? (
             <EmptyState message="main.canvas.empty" />
           ) : (
-            <Canvas
-              ref={canvasRef}
-              density={preferences.density}
-              onDensityChange={(density) => {
-                onPreferencesChange({ ...preferences, density });
-              }}
-              maker={maker}
-            />
+            <SchemaEditorOpenerProvider value={drafts === undefined ? undefined : opener}>
+              {drafts === undefined || tabs.length === 0 ? null : (
+                <MainTabs
+                  tabs={tabs}
+                  active={activeTab === undefined ? CANVAS_TAB : active}
+                  drafts={drafts}
+                  onSelect={setActive}
+                  onClose={(key) => {
+                    const next = closeTab(tabs, key, active);
+                    setTabs(next.tabs);
+                    setActive(next.active);
+                  }}
+                />
+              )}
+              <div className="main-view" hidden={editing !== undefined}>
+                <Canvas
+                  ref={canvasRef}
+                  density={preferences.density}
+                  onDensityChange={onDensityChange}
+                  maker={maker}
+                />
+              </div>
+              {editing === undefined ? null : (
+                <SchemaEditor
+                  key={editing.key}
+                  position={editing.position}
+                  split={editing.split}
+                  onSplitChange={(split) => {
+                    setTabs((current) =>
+                      current.map((tab) => (tab.key === editing.key ? { ...tab, split } : tab)),
+                    );
+                  }}
+                  density={preferences.density}
+                  onDensityChange={onDensityChange}
+                  maker={maker}
+                />
+              )}
+            </SchemaEditorOpenerProvider>
           )}
         </main>
       </div>
@@ -107,6 +175,7 @@ export function AppShell({
           setTerminalOpen((open) => !open);
         }}
         onSelectCell={(cellId) => {
+          setActive(CANVAS_TAB);
           canvasRef.current?.selectCell(cellId);
         }}
       />

@@ -107,6 +107,8 @@ export interface SelectRequest {
   readonly col: number;
   /** Tells requests apart: the same cell can be asked for twice. */
   readonly key: number;
+  /** False: select the cell without moving focus to the grid (focus moves by default). */
+  readonly focus?: boolean;
 }
 
 interface Editing {
@@ -460,7 +462,7 @@ export function Grid({
     if (latest.selectRequest === undefined || latest.empty) return;
     const target = { row: latest.selectRequest.row, col: latest.selectRequest.col };
     latest.show(selectCell(clampSelection(selectCell(target), latest.bounds).active));
-    scrollRef.current?.focus({ preventScroll: true });
+    if (latest.selectRequest.focus !== false) scrollRef.current?.focus({ preventScroll: true });
   }, [requestKey]);
 
   const valueOf = ({ row, col }: Position): CellValue => {

@@ -1,3 +1,4 @@
+export { nodePorts, type NodePorts } from './compile.js';
 export { collectExternalRequests, defaultEvaluationLimits, evaluateSchema } from './evaluate.js';
 export type {
   BudgetLimit,

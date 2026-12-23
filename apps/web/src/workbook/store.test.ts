@@ -21,6 +21,7 @@ describe('createWorkbookStore', () => {
   it('exposes no way to change the state other than dispatch, undo and redo', () => {
     expect(Object.keys(newStore()).sort()).toEqual([
       'dispatch',
+      'dispatchAll',
       'getInitialState',
       'getState',
       'redo',
@@ -56,7 +57,7 @@ describe('createWorkbookStore', () => {
     expect(() => {
       if (cell !== undefined) cell.value = { type: 'number', value: '0' };
     }).toThrow(TypeError);
-    expect(Object.isFrozen(undo[0]?.inverse)).toBe(true);
+    expect(Object.isFrozen(undo[0]?.inverses[0])).toBe(true);
     expect(store.getState().workbook.name).toBe('Sample order');
   });
 
@@ -67,7 +68,7 @@ describe('createWorkbookStore', () => {
     const before = store.getState();
     expect(store.dispatch(setQuantity('2', '4'))).toEqual({
       ok: true,
-      applied: setQuantity('2', '4'),
+      applied: [setQuantity('2', '4')],
     });
     expect(selectCell(CellId.parse('order-quantity-1'))(store.getState())?.value).toEqual({
       type: 'number',
@@ -113,6 +114,20 @@ describe('createWorkbookStore', () => {
     expect(store.redo().ok).toBe(true);
     expect(store.getState().workbook).toEqual(done);
     expect(store.redo()).toEqual({ ok: false, error: { code: 'NothingToRedo' } });
+  });
+
+  it('dispatchAll applies one action of several operations, undone in one step', () => {
+    const store = newStore();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    const batch = [setQuantity('2', '4'), renamePrices('Prices', 'Menu')];
+    expect(store.dispatchAll(batch)).toEqual({ ok: true, applied: batch });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.getState().workbook.tables[0]?.name).toBe('Menu');
+    expect(store.undo().ok).toBe(true);
+    expect(store.getState().workbook).toEqual(sampleWorkbook);
+    expect(store.dispatchAll([setQuantity('2', '4'), setQuantity('7', '8')]).ok).toBe(false);
+    expect(store.getState().workbook).toEqual(sampleWorkbook);
   });
 
   it('unsubscribing stops notifications', () => {

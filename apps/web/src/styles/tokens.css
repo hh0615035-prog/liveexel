@@ -42,8 +42,10 @@
   --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-ui-size: 14px;
   --font-heading-size: 16px;
-  --font-data:
+  --font-mono:
     ui-monospace, 'SFMono-Regular', 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
+  --font-serif: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+  --font-data: var(--font-mono);
   --font-data-size: 13px;
 
   /* Density: the comfortable preset (see the presets below) */

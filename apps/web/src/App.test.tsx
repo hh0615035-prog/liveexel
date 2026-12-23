@@ -148,7 +148,76 @@ describe('App with a loaded workbook', () => {
   });
 
   it('keeps the rest of the shell as it is', () => {
-    expect(html.replace('Sample order', translate('en', 'topBar.workbookName'))).toBe(render('/'));
+    // Only the tables tab and the main area change; generated ids are numbered differently.
+    const withoutIds = (part: string) => part.replace(/_R_\w+_/g, '');
+    const before = (page: string) => withoutIds(page.slice(0, page.indexOf('role="tabpanel"')));
+    const after = (page: string) => withoutIds(page.slice(page.indexOf('</main>')));
+    const empty = render('/');
+    const named = html.replace('Sample order', translate('en', 'topBar.workbookName'));
+    expect(before(named).length).toBeGreaterThan(500);
+    expect(before(named)).toBe(before(empty));
+    expect(after(named).length).toBeGreaterThan(500);
+    expect(after(named)).toBe(after(empty));
+  });
+
+  it('lists the tables in the left panel, the open one marked current', () => {
+    expect(html).toContain(
+      `<ul class="table-list" aria-label="${translate('en', 'leftPanel.tables.list')}">`,
+    );
+    expect(html).toContain(
+      '<button type="button" class="table-list__item" aria-current="true">Prices</button>',
+    );
+    expect(html).toContain('<button type="button" class="table-list__item">Order</button>');
+    expect(count(html, 'aria-current=')).toBe(1);
+  });
+
+  it('opens the first table in the main area: a titled section, a toolbar and the grid', () => {
+    expect(html).not.toContain(translate('en', 'main.canvas.empty'));
+    expect(html).toContain('<section class="table-view" aria-labelledby="table-prices-title">');
+    expect(html).toContain('<h2 id="table-prices-title" class="table-view__title">Prices</h2>');
+    expect(html).toContain(
+      `<div class="table-view__toolbar" role="toolbar" aria-label="${translate('en', 'table.toolbar.label')}">`,
+    );
+    for (const key of [
+      'table.menu.rows',
+      'table.menu.columns',
+      'table.menu.cells',
+      'table.menu.view',
+    ] as const) {
+      expect(html).toMatch(
+        new RegExp(`aria-haspopup="menu"[^>]*>${translate('en', key)}</button>`),
+      );
+    }
+    expect(html).toContain('<p class="table-view__message" role="alert"></p>');
+    expect(html).toMatch(/<div class="grid" role="grid" aria-label="Prices" aria-rowcount="4"/);
+    expect(html).toContain('<span class="grid__text">Coffee</span>');
+    expect(html).toContain('<span class="grid__text">$3.50</span>');
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('sizes the grid rows by the density preset', () => {
+    const compact = renderToStaticMarkup(
+      <App
+        path="/"
+        initialPreferences={{ ...DEFAULT_PREFERENCES, density: 'compact' }}
+        workbook={sampleWorkbook}
+      />,
+    );
+    expect(html).toMatch(/aria-rowindex="2" class="grid__row" style="[^"]*height:28px/);
+    expect(compact).toMatch(/aria-rowindex="2" class="grid__row" style="[^"]*height:24px/);
+  });
+
+  it('shows the table in the chosen language with its number formats', () => {
+    const russian = renderToStaticMarkup(
+      <App
+        path="/"
+        initialPreferences={{ ...DEFAULT_PREFERENCES, locale: 'ru' }}
+        workbook={sampleWorkbook}
+      />,
+    );
+    expect(russian).toMatch(/<span class="grid__text">3,50\s\$<\/span>/u);
+    expect(russian).toContain(`>${translate('ru', 'table.menu.rows')}</button>`);
+    expect(leakedKeys(russian)).toEqual([]);
   });
 
   it('a workbook name that looks like markup is shown as text', () => {

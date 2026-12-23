@@ -17,6 +17,10 @@ describe('limits', () => {
         'maxJsonDepth',
         'maxLogRedactionDepth',
         'maxLogStringLength',
+        'minColumnWidth',
+        'maxColumnWidth',
+        'minRowHeight',
+        'maxRowHeight',
         'maxMessageKeyLength',
         'maxMillis',
         'minIdempotencyKeyLength',
@@ -53,5 +57,10 @@ describe('limits', () => {
     expect(limits.maxRowsPerTable).toBe(100_000);
     expect(limits.maxNotifyMessageLength).toBe(200);
     expect(limits.maxUndoOperations).toBe(100);
+  });
+
+  it('keeps each resize range in order', () => {
+    expect(limits.minColumnWidth).toBeLessThan(limits.maxColumnWidth);
+    expect(limits.minRowHeight).toBeLessThan(limits.maxRowHeight);
   });
 });

@@ -16,6 +16,7 @@ import {
   DisplayName,
   MergedRange,
   Row,
+  RowHeight,
   Table,
 } from './workbook.js';
 
@@ -145,6 +146,23 @@ export const AddRowOperation = rowListOperation('addRow');
 /** Removes the row at `index` with all of its cells, which it carries to restore them. */
 export const RemoveRowOperation = rowListOperation('removeRow');
 
+const rowChange = <K extends string, F extends z.ZodType>(kind: K, field: F) =>
+  z
+    .object({
+      ...operationBase,
+      kind: z.literal(kind),
+      tableId: TableId,
+      rowId: RowId,
+      from: field,
+      to: field,
+    })
+    .strict();
+
+/** Sets or clears (null: the row's number) a row's label. */
+export const RenameRowOperation = rowChange('renameRow', DisplayName.nullable());
+/** Sets or clears (null: the default height) a row's height in pixels. */
+export const SetRowHeightOperation = rowChange('setRowHeight', RowHeight.nullable());
+
 const mergeOperation = <K extends string>(kind: K) =>
   z
     .object({ ...operationBase, kind: z.literal(kind), tableId: TableId, range: MergedRange })
@@ -171,6 +189,8 @@ export const Operation = z.discriminatedUnion('kind', [
   ChangeColumnTypeOperation,
   AddRowOperation,
   RemoveRowOperation,
+  RenameRowOperation,
+  SetRowHeightOperation,
   SetColumnWidthOperation,
   SetColumnFormatOperation,
   MergeCellsOperation,

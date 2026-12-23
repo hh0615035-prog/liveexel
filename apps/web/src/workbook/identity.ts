@@ -14,3 +14,6 @@ export const browserIdentity: IdentitySource = identitySource(
   () => crypto.randomUUID(),
   () => new Date(),
 );
+
+/** IDs of new rows, columns and cells in the browser: random UUIDs. */
+export const browserIds = (): string => crypto.randomUUID();

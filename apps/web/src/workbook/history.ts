@@ -9,10 +9,13 @@ import {
   type OperationIdentity,
 } from '@livetables/engine';
 
-/** One change that can be undone: the operation applied and the one that reverses it. */
+/**
+ * One change that can be undone: the operations applied (one, or several made by one action,
+ * such as a paste) and the ones that reverse them, in the order they are applied to undo.
+ */
 export interface HistoryEntry {
-  readonly operation: Operation;
-  readonly inverse: Operation;
+  readonly operations: readonly Operation[];
+  readonly inverses: readonly Operation[];
 }
 
 export interface WorkbookHistory {
@@ -25,14 +28,17 @@ export interface WorkbookHistory {
 
 /** Why a step changed nothing. */
 export type HistoryError =
-  OperationError | { readonly code: 'NothingToUndo' } | { readonly code: 'NothingToRedo' };
+  | OperationError
+  | { readonly code: 'NothingToUndo' }
+  | { readonly code: 'NothingToRedo' }
+  | { readonly code: 'NothingToApply' };
 
 export type StepResult =
   | {
       readonly ok: true;
       readonly history: WorkbookHistory;
-      /** The operation that was applied (for undo and redo: the inverse, or the redone change). */
-      readonly applied: Operation;
+      /** The operations that were applied (for undo and redo: the inverses, or the redone ones). */
+      readonly applied: readonly Operation[];
     }
   | {
       readonly ok: false;
@@ -61,46 +67,70 @@ const restamp = (operation: Operation, identity: OperationIdentity): Operation =
   at: identity.at,
 });
 
+type Applied =
+  | { readonly ok: true; readonly workbook: Workbook }
+  | { readonly ok: false; readonly error: OperationError };
+
+/** Applies operations in order: all of them, or (when one does not apply) none. */
+const applyAll = (workbook: Workbook, operations: readonly Operation[]): Applied => {
+  let current = workbook;
+  for (const operation of operations) {
+    const applied = applyOperation(current, operation);
+    if (!applied.ok) return applied;
+    current = applied.workbook;
+  }
+  return { ok: true, workbook: current };
+};
+
 /**
- * Applies a new change. On success it can be undone, and whatever was undone before can no
- * longer be redone. An operation that does not apply changes nothing.
+ * Applies a new change made of one or more operations, as one step: all of them apply, or none
+ * does. On success the change can be undone in one step, and whatever was undone before can no
+ * longer be redone.
  */
 export const dispatchStep = (
   history: WorkbookHistory,
-  operation: Operation,
+  operations: readonly Operation[],
   nextIdentity: IdentitySource,
 ): StepResult => {
-  const applied = applyOperation(history.workbook, operation);
-  if (!applied.ok) return { ok: false, error: applied.error, history };
-  const inverted = invertOperation(history.workbook, operation, nextIdentity());
-  if (!inverted.ok) return { ok: false, error: inverted.error, history };
-  // A private copy, so the caller changing its object later cannot change the history.
-  const own = Operation.parse(operation);
+  if (operations.length === 0) return { ok: false, error: { code: 'NothingToApply' }, history };
+  let workbook = history.workbook;
+  const own: Operation[] = [];
+  const inverses: Operation[] = [];
+  for (const operation of operations) {
+    const inverted = invertOperation(workbook, operation, nextIdentity());
+    if (!inverted.ok) return { ok: false, error: inverted.error, history };
+    const applied = applyOperation(workbook, operation);
+    if (!applied.ok) return { ok: false, error: applied.error, history };
+    // A private copy, so the caller changing its object later cannot change the history.
+    own.push(Operation.parse(operation));
+    inverses.unshift(inverted.operation);
+    workbook = applied.workbook;
+  }
   return {
     ok: true,
     applied: own,
     history: {
-      workbook: applied.workbook,
-      undo: capped([...history.undo, { operation: own, inverse: inverted.operation }]),
+      workbook,
+      undo: capped([...history.undo, { operations: own, inverses }]),
       redo: [],
     },
   };
 };
 
 /**
- * Undoes the newest change by applying its inverse as a new operation. If the inverse no longer
- * applies, nothing changes and the undo history is cleared, because the older entries depend on
+ * Undoes the newest change by applying its inverses as new operations. If they no longer
+ * apply, nothing changes and the undo history is cleared, because the older entries depend on
  * this one being undone first.
  */
 export const undoStep = (history: WorkbookHistory, nextIdentity: IdentitySource): StepResult => {
   const entry = history.undo.at(-1);
   if (entry === undefined) return { ok: false, error: { code: 'NothingToUndo' }, history };
-  const operation = restamp(entry.inverse, nextIdentity());
-  const applied = applyOperation(history.workbook, operation);
+  const operations = entry.inverses.map((inverse) => restamp(inverse, nextIdentity()));
+  const applied = applyAll(history.workbook, operations);
   if (!applied.ok) return { ok: false, error: applied.error, history: { ...history, undo: [] } };
   return {
     ok: true,
-    applied: operation,
+    applied: operations,
     history: {
       workbook: applied.workbook,
       undo: history.undo.slice(0, -1),
@@ -110,18 +140,18 @@ export const undoStep = (history: WorkbookHistory, nextIdentity: IdentitySource)
 };
 
 /**
- * Redoes the newest undone change by applying it again as a new operation. If it no longer
- * applies, nothing changes and the redo history is cleared.
+ * Redoes the newest undone change by applying its operations again as new operations. If they
+ * no longer apply, nothing changes and the redo history is cleared.
  */
 export const redoStep = (history: WorkbookHistory, nextIdentity: IdentitySource): StepResult => {
   const entry = history.redo.at(-1);
   if (entry === undefined) return { ok: false, error: { code: 'NothingToRedo' }, history };
-  const operation = restamp(entry.operation, nextIdentity());
-  const applied = applyOperation(history.workbook, operation);
+  const operations = entry.operations.map((operation) => restamp(operation, nextIdentity()));
+  const applied = applyAll(history.workbook, operations);
   if (!applied.ok) return { ok: false, error: applied.error, history: { ...history, redo: [] } };
   return {
     ok: true,
-    applied: operation,
+    applied: operations,
     history: {
       workbook: applied.workbook,
       // Within the limit: every redo entry was taken off the undo history.

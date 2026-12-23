@@ -38,9 +38,10 @@ describe('messages', () => {
       Object.entries(MESSAGES.en).filter(
         ([key, text]) => MESSAGES[locale][key as MessageKey] === text,
       ).length;
-    // Only names and technical strings may read the same (brand, language names, "{size} px").
+    // Only names and technical strings may read the same (brand, language names, "{size} px",
+    // "JSON"), and words spelt alike in Spanish ("Error", "Terminal").
     expect(same('ru')).toBeLessThan(10);
-    expect(same('es')).toBeLessThan(12);
+    expect(same('es')).toBeLessThan(14);
   });
 });
 

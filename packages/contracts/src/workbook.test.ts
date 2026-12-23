@@ -75,6 +75,28 @@ describe('Workbook', () => {
     ).toEqual(merges);
   });
 
+  it('still opens a workbook saved before row names and border, radius and font existed', () => {
+    expect(table.rows.some((row) => 'name' in row)).toBe(false);
+    expect(Workbook.safeParse(workbook).success).toBe(true);
+  });
+
+  it('accepts row names and the border, radius and font styles', () => {
+    const styled = {
+      ...table,
+      rows: [{ id: 'r1', name: 'Opening' }, { id: 'r2' }],
+      cells: [
+        {
+          id: 'c1',
+          rowId: 'r1',
+          columnId: 'col1',
+          value: { type: 'empty' },
+          style: { backgroundColor: '#FFEEAA', border: 'thick', radius: 'small', font: 'mono' },
+        },
+      ],
+    };
+    expect(Table.parse(styled)).toEqual(styled);
+  });
+
   it('accepts an empty workbook at a later revision', () => {
     expect(Workbook.safeParse({ ...workbook, tables: [], revision: 17 }).success).toBe(true);
   });
@@ -106,6 +128,37 @@ describe('Table', () => {
       { ...table, columns: [{ id: 'c', name: 'A', type: 'empty', width: 10 }] },
     ],
     ['row with zero height', { ...table, rows: [{ id: 'r', height: 0 }] }],
+    ['row with an empty name', { ...table, rows: [{ id: 'r', name: '' }] }],
+    [
+      'unknown border style',
+      {
+        ...table,
+        cells: [
+          {
+            id: 'c',
+            rowId: 'r1',
+            columnId: 'col1',
+            value: { type: 'empty' },
+            style: { border: 'dotted' },
+          },
+        ],
+      },
+    ],
+    [
+      'unknown font',
+      {
+        ...table,
+        cells: [
+          {
+            id: 'c',
+            rowId: 'r1',
+            columnId: 'col1',
+            value: { type: 'empty' },
+            style: { font: 'Comic Sans' },
+          },
+        ],
+      },
+    ],
     [
       'cell with an invalid value',
       {

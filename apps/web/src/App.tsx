@@ -1,4 +1,4 @@
-import type { Workbook } from '@livetables/contracts';
+import type { IdGenerator, Workbook } from '@livetables/contracts';
 import { useEffect, useState } from 'react';
 import { DesignPage } from './design/DesignPage.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
@@ -9,7 +9,7 @@ import { AppShell } from './shell/AppShell.js';
 import { TooltipProvider } from './ui/Tooltip.js';
 import { WorkbookProvider } from './workbook/WorkbookProvider.js';
 import type { IdentitySource } from './workbook/history.js';
-import { browserIdentity } from './workbook/identity.js';
+import { browserIdentity, browserIds } from './workbook/identity.js';
 import { createWorkbookStore } from './workbook/store.js';
 
 /** How long the pointer rests on a control before its tooltip shows. */
@@ -22,8 +22,10 @@ export interface AppProps {
   readonly initialTerminalOpen?: boolean;
   /** The workbook to open (the sample workbook in development). Absent: none is loaded. */
   readonly workbook?: Workbook | undefined;
-  /** IDs and timestamps of the operations the workbook store creates. */
+  /** IDs and timestamps of the operations the workbook store and the table view create. */
   readonly identity?: IdentitySource;
+  /** IDs of the rows, columns and cells the table view creates. */
+  readonly newId?: IdGenerator;
 }
 
 export function App({
@@ -32,8 +34,10 @@ export function App({
   initialTerminalOpen = true,
   workbook,
   identity = browserIdentity,
+  newId = browserIds,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
+  const [maker] = useState(() => ({ identity, newId }));
   // The app's one workbook store, created once.
   const [store] = useState(() =>
     workbook === undefined ? undefined : createWorkbookStore(workbook, identity),
@@ -52,6 +56,7 @@ export function App({
       preferences={preferences}
       onPreferencesChange={setPreferences}
       initialTerminalOpen={initialTerminalOpen}
+      maker={maker}
     />
   );
   return (

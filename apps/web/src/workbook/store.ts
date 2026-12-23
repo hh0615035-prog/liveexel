@@ -1,5 +1,6 @@
 // The one in-memory workbook store of the browser (Zustand). Every change goes through
-// dispatch(operation), undo() or redo(), which use the engine's applyOperation; the store's
+// dispatch(operation), dispatchAll(operations), undo() or redo(), which use the engine's
+// applyOperation; the store's
 // state cannot be set or changed in place any other way. The undo history lives only in this
 // store, so it lasts for the session and is never saved.
 import { Workbook, type Operation } from '@livetables/contracts';
@@ -19,9 +20,9 @@ import {
 
 export type { HistoryError, OperationError };
 
-/** What a change did: applied, or nothing changed and why. */
+/** What a change did: applied (these operations), or nothing changed and why. */
 export type ChangeResult =
-  | { readonly ok: true; readonly applied: Operation }
+  | { readonly ok: true; readonly applied: readonly Operation[] }
   | { readonly ok: false; readonly error: HistoryError };
 
 export interface WorkbookStore {
@@ -35,6 +36,11 @@ export interface WorkbookStore {
   ) => () => void;
   /** Applies a change through the engine. One that does not apply changes nothing. */
   readonly dispatch: (operation: Operation) => ChangeResult;
+  /**
+   * Applies the operations of one action (such as a paste) in order, as one change that one
+   * undo reverses: all of them apply, or none does.
+   */
+  readonly dispatchAll: (operations: readonly Operation[]) => ChangeResult;
   /** Undoes the newest change (Ctrl+Z). */
   readonly undo: () => ChangeResult;
   /** Redoes the newest undone change (Ctrl+Shift+Z). */
@@ -67,7 +73,8 @@ export const createWorkbookStore = (
     getState: store.getState,
     getInitialState: store.getInitialState,
     subscribe: store.subscribe,
-    dispatch: (operation) => commit(dispatchStep(store.getState(), operation, nextIdentity)),
+    dispatch: (operation) => commit(dispatchStep(store.getState(), [operation], nextIdentity)),
+    dispatchAll: (operations) => commit(dispatchStep(store.getState(), operations, nextIdentity)),
     undo: () => commit(undoStep(store.getState(), nextIdentity)),
     redo: () => commit(redoStep(store.getState(), nextIdentity)),
   };

@@ -71,7 +71,9 @@ describe('design tokens', () => {
 
   it('uses system sans for the interface and monospace 13 px for data by default', () => {
     expect(valueOf('--font-ui')).toMatch(/^system-ui,[\s\S]*sans-serif$/);
-    expect(valueOf('--font-data')).toMatch(/^ui-monospace,[\s\S]*monospace$/);
+    expect(valueOf('--font-mono')).toMatch(/^ui-monospace,[\s\S]*monospace$/);
+    expect(valueOf('--font-serif')).toMatch(/^ui-serif,[\s\S]*serif$/);
+    expect(valueOf('--font-data')).toBe('var(--font-mono)');
     expect(valueOf('--font-data-size')).toBe('13px');
   });
 

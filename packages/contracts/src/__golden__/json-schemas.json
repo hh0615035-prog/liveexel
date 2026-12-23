@@ -217,6 +217,11 @@
                   "height": {
                     "type": "number",
                     "exclusiveMinimum": 0
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -354,6 +359,28 @@
                           "left",
                           "center",
                           "right"
+                        ]
+                      },
+                      "border": {
+                        "type": "string",
+                        "enum": [
+                          "thin",
+                          "thick"
+                        ]
+                      },
+                      "radius": {
+                        "type": "string",
+                        "enum": [
+                          "small",
+                          "large"
+                        ]
+                      },
+                      "font": {
+                        "type": "string",
+                        "enum": [
+                          "sans",
+                          "serif",
+                          "mono"
                         ]
                       }
                     },
@@ -2438,6 +2465,28 @@
                                 "center",
                                 "right"
                               ]
+                            },
+                            "border": {
+                              "type": "string",
+                              "enum": [
+                                "thin",
+                                "thick"
+                              ]
+                            },
+                            "radius": {
+                              "type": "string",
+                              "enum": [
+                                "small",
+                                "large"
+                              ]
+                            },
+                            "font": {
+                              "type": "string",
+                              "enum": [
+                                "sans",
+                                "serif",
+                                "mono"
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -3154,6 +3203,11 @@
             "height": {
               "type": "number",
               "exclusiveMinimum": 0
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           },
           "required": [
@@ -3291,6 +3345,28 @@
                     "left",
                     "center",
                     "right"
+                  ]
+                },
+                "border": {
+                  "type": "string",
+                  "enum": [
+                    "thin",
+                    "thick"
+                  ]
+                },
+                "radius": {
+                  "type": "string",
+                  "enum": [
+                    "small",
+                    "large"
+                  ]
+                },
+                "font": {
+                  "type": "string",
+                  "enum": [
+                    "sans",
+                    "serif",
+                    "mono"
                   ]
                 }
               },
@@ -5363,6 +5439,28 @@
                                 "center",
                                 "right"
                               ]
+                            },
+                            "border": {
+                              "type": "string",
+                              "enum": [
+                                "thin",
+                                "thick"
+                              ]
+                            },
+                            "radius": {
+                              "type": "string",
+                              "enum": [
+                                "small",
+                                "large"
+                              ]
+                            },
+                            "font": {
+                              "type": "string",
+                              "enum": [
+                                "sans",
+                                "serif",
+                                "mono"
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -6026,6 +6124,11 @@
       "height": {
         "type": "number",
         "exclusiveMinimum": 0
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
       }
     },
     "required": [
@@ -6161,6 +6264,28 @@
               "left",
               "center",
               "right"
+            ]
+          },
+          "border": {
+            "type": "string",
+            "enum": [
+              "thin",
+              "thick"
+            ]
+          },
+          "radius": {
+            "type": "string",
+            "enum": [
+              "small",
+              "large"
+            ]
+          },
+          "font": {
+            "type": "string",
+            "enum": [
+              "sans",
+              "serif",
+              "mono"
             ]
           }
         },
@@ -8181,6 +8306,28 @@
                                 "center",
                                 "right"
                               ]
+                            },
+                            "border": {
+                              "type": "string",
+                              "enum": [
+                                "thin",
+                                "thick"
+                              ]
+                            },
+                            "radius": {
+                              "type": "string",
+                              "enum": [
+                                "small",
+                                "large"
+                              ]
+                            },
+                            "font": {
+                              "type": "string",
+                              "enum": [
+                                "sans",
+                                "serif",
+                                "mono"
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -9328,6 +9475,28 @@
                       "center",
                       "right"
                     ]
+                  },
+                  "border": {
+                    "type": "string",
+                    "enum": [
+                      "thin",
+                      "thick"
+                    ]
+                  },
+                  "radius": {
+                    "type": "string",
+                    "enum": [
+                      "small",
+                      "large"
+                    ]
+                  },
+                  "font": {
+                    "type": "string",
+                    "enum": [
+                      "sans",
+                      "serif",
+                      "mono"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -9365,6 +9534,28 @@
                       "left",
                       "center",
                       "right"
+                    ]
+                  },
+                  "border": {
+                    "type": "string",
+                    "enum": [
+                      "thin",
+                      "thick"
+                    ]
+                  },
+                  "radius": {
+                    "type": "string",
+                    "enum": [
+                      "small",
+                      "large"
+                    ]
+                  },
+                  "font": {
+                    "type": "string",
+                    "enum": [
+                      "sans",
+                      "serif",
+                      "mono"
                     ]
                   }
                 },
@@ -9514,6 +9705,11 @@
                     "height": {
                       "type": "number",
                       "exclusiveMinimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     }
                   },
                   "required": [
@@ -9651,6 +9847,28 @@
                             "left",
                             "center",
                             "right"
+                          ]
+                        },
+                        "border": {
+                          "type": "string",
+                          "enum": [
+                            "thin",
+                            "thick"
+                          ]
+                        },
+                        "radius": {
+                          "type": "string",
+                          "enum": [
+                            "small",
+                            "large"
+                          ]
+                        },
+                        "font": {
+                          "type": "string",
+                          "enum": [
+                            "sans",
+                            "serif",
+                            "mono"
                           ]
                         }
                       },
@@ -9859,6 +10077,11 @@
                     "height": {
                       "type": "number",
                       "exclusiveMinimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     }
                   },
                   "required": [
@@ -9996,6 +10219,28 @@
                             "left",
                             "center",
                             "right"
+                          ]
+                        },
+                        "border": {
+                          "type": "string",
+                          "enum": [
+                            "thin",
+                            "thick"
+                          ]
+                        },
+                        "radius": {
+                          "type": "string",
+                          "enum": [
+                            "small",
+                            "large"
+                          ]
+                        },
+                        "font": {
+                          "type": "string",
+                          "enum": [
+                            "sans",
+                            "serif",
+                            "mono"
                           ]
                         }
                       },
@@ -10463,6 +10708,28 @@
                         "center",
                         "right"
                       ]
+                    },
+                    "border": {
+                      "type": "string",
+                      "enum": [
+                        "thin",
+                        "thick"
+                      ]
+                    },
+                    "radius": {
+                      "type": "string",
+                      "enum": [
+                        "small",
+                        "large"
+                      ]
+                    },
+                    "font": {
+                      "type": "string",
+                      "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -10692,6 +10959,28 @@
                         "center",
                         "right"
                       ]
+                    },
+                    "border": {
+                      "type": "string",
+                      "enum": [
+                        "thin",
+                        "thick"
+                      ]
+                    },
+                    "radius": {
+                      "type": "string",
+                      "enum": [
+                        "small",
+                        "large"
+                      ]
+                    },
+                    "font": {
+                      "type": "string",
+                      "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -10872,6 +11161,11 @@
               "height": {
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
               }
             },
             "required": [
@@ -11013,6 +11307,28 @@
                         "left",
                         "center",
                         "right"
+                      ]
+                    },
+                    "border": {
+                      "type": "string",
+                      "enum": [
+                        "thin",
+                        "thick"
+                      ]
+                    },
+                    "radius": {
+                      "type": "string",
+                      "enum": [
+                        "small",
+                        "large"
+                      ]
+                    },
+                    "font": {
+                      "type": "string",
+                      "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
                       ]
                     }
                   },
@@ -11076,6 +11392,11 @@
               "height": {
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
               }
             },
             "required": [
@@ -11218,6 +11539,28 @@
                         "center",
                         "right"
                       ]
+                    },
+                    "border": {
+                      "type": "string",
+                      "enum": [
+                        "thin",
+                        "thick"
+                      ]
+                    },
+                    "radius": {
+                      "type": "string",
+                      "enum": [
+                        "small",
+                        "large"
+                      ]
+                    },
+                    "font": {
+                      "type": "string",
+                      "enum": [
+                        "sans",
+                        "serif",
+                        "mono"
+                      ]
                     }
                   },
                   "additionalProperties": false
@@ -11241,6 +11584,136 @@
           "row",
           "index",
           "cells"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "kind": {
+            "type": "string",
+            "const": "renameRow"
+          },
+          "tableId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "rowId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "tableId",
+          "rowId",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "kind": {
+            "type": "string",
+            "const": "setRowHeight"
+          },
+          "tableId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "rowId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "tableId",
+          "rowId",
+          "from",
+          "to"
         ],
         "additionalProperties": false
       },
@@ -13506,6 +13979,28 @@
                                 "center",
                                 "right"
                               ]
+                            },
+                            "border": {
+                              "type": "string",
+                              "enum": [
+                                "thin",
+                                "thick"
+                              ]
+                            },
+                            "radius": {
+                              "type": "string",
+                              "enum": [
+                                "small",
+                                "large"
+                              ]
+                            },
+                            "font": {
+                              "type": "string",
+                              "enum": [
+                                "sans",
+                                "serif",
+                                "mono"
+                              ]
                             }
                           },
                           "additionalProperties": false
@@ -14321,6 +14816,28 @@
           "left",
           "center",
           "right"
+        ]
+      },
+      "border": {
+        "type": "string",
+        "enum": [
+          "thin",
+          "thick"
+        ]
+      },
+      "radius": {
+        "type": "string",
+        "enum": [
+          "small",
+          "large"
+        ]
+      },
+      "font": {
+        "type": "string",
+        "enum": [
+          "sans",
+          "serif",
+          "mono"
         ]
       }
     },
@@ -16228,6 +16745,28 @@
                             "left",
                             "center",
                             "right"
+                          ]
+                        },
+                        "border": {
+                          "type": "string",
+                          "enum": [
+                            "thin",
+                            "thick"
+                          ]
+                        },
+                        "radius": {
+                          "type": "string",
+                          "enum": [
+                            "small",
+                            "large"
+                          ]
+                        },
+                        "font": {
+                          "type": "string",
+                          "enum": [
+                            "sans",
+                            "serif",
+                            "mono"
                           ]
                         }
                       },
@@ -18980,6 +19519,28 @@
                       "center",
                       "right"
                     ]
+                  },
+                  "border": {
+                    "type": "string",
+                    "enum": [
+                      "thin",
+                      "thick"
+                    ]
+                  },
+                  "radius": {
+                    "type": "string",
+                    "enum": [
+                      "small",
+                      "large"
+                    ]
+                  },
+                  "font": {
+                    "type": "string",
+                    "enum": [
+                      "sans",
+                      "serif",
+                      "mono"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -19974,6 +20535,28 @@
                   "left",
                   "center",
                   "right"
+                ]
+              },
+              "border": {
+                "type": "string",
+                "enum": [
+                  "thin",
+                  "thick"
+                ]
+              },
+              "radius": {
+                "type": "string",
+                "enum": [
+                  "small",
+                  "large"
+                ]
+              },
+              "font": {
+                "type": "string",
+                "enum": [
+                  "sans",
+                  "serif",
+                  "mono"
                 ]
               }
             },

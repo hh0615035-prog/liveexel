@@ -122,6 +122,81 @@ body {
   overflow: auto;
   padding: var(--space-6);
 }
+.main-area:has(> .table-view) {
+  display: flex;
+  overflow: hidden;
+  padding: var(--space-3);
+}
+
+.table-list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.table-list__item {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.table-list__item:hover {
+  background: var(--color-surface-sunken);
+}
+/* The open table: bold with a bar, not color alone. */
+.table-list__item[aria-current='true'] {
+  border-left-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.table-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+}
+.table-view__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.table-view__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.table-view__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.table-view__state {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.table-view__message {
+  margin: 0;
+  color: var(--color-status-error);
+}
+.table-view__message:empty {
+  display: none;
+}
+.table-view__grid {
+  flex: 1;
+  min-height: 0;
+}
 
 .terminal {
   background: var(--color-surface-sunken);
@@ -246,7 +321,46 @@ body {
 .dialog__footer {
   display: flex;
   justify-content: flex-end;
+  gap: var(--space-2);
   margin-top: var(--space-6);
+}
+.dialog__preview {
+  margin: 0;
+  font-family: var(--font-data);
+  font-size: var(--font-data-size);
+}
+.field--checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.field input[type='color'] {
+  width: 64px;
+  padding: var(--space-1);
+}
+.field__error {
+  margin: 0;
+  color: var(--color-status-error);
+}
+.field input[aria-invalid='true'] {
+  border-color: var(--color-status-error);
+  border-style: dashed;
+}
+.diagnostics {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.diagnostics__item--error strong {
+  color: var(--color-status-error);
+}
+.diagnostics__item--warning strong {
+  color: var(--color-status-warn);
+}
+.diagnostics__none,
+.diagnostics__note {
+  margin: 0 0 var(--space-2);
 }
 
 .tabs__list {
@@ -307,6 +421,7 @@ body {
   gap: var(--space-1);
   margin-bottom: var(--space-3);
 }
+.field input:not([type='checkbox']),
 .field select {
   min-height: var(--control-height);
   padding: 0 var(--space-2);
@@ -492,13 +607,86 @@ body {
 .grid__body {
   position: relative;
 }
+/* Rows are flex rows: the row header and the frozen strip sit side by side in the flow (so they
+   can stick), while the scrolling cells are placed absolutely. */
 .grid__row {
   position: absolute;
   top: 0;
   left: 0;
+  display: flex;
 }
-.grid__row--head {
+.grid__row--head,
+.grid__row--frozen {
   position: relative;
+}
+/* The frozen rows and columns: opaque, so cells scroll under them, with a darker freeze line. */
+.grid__head .grid__cell,
+.grid__frozen .grid__cell {
+  background-color: var(--color-surface);
+}
+.grid__row--frozen:last-child {
+  box-shadow: 0 1px 0 var(--color-text-muted);
+}
+.grid__frozen {
+  position: sticky;
+  z-index: 1;
+  flex: none;
+  height: 100%;
+  box-shadow: 1px 0 0 var(--color-text-muted);
+}
+.grid__cell--merged {
+  z-index: 0;
+  background-color: var(--color-surface);
+}
+/* Cell styles: border, corners and font (fill and text styles are inline). */
+.grid__cell--border-thin {
+  box-shadow: inset 0 0 0 1px var(--color-text);
+}
+.grid__cell--border-thick {
+  box-shadow: inset 0 0 0 2px var(--color-text);
+}
+.grid__cell--radius-small {
+  border-radius: var(--radius-small);
+}
+.grid__cell--radius-large {
+  border-radius: var(--radius-large);
+}
+.grid__cell--font-sans {
+  font-family: var(--font-ui);
+}
+.grid__cell--font-serif {
+  font-family: var(--font-serif);
+}
+.grid__cell--font-mono {
+  font-family: var(--font-mono);
+}
+/* Drag handles on header edges; the size dialogs are the keyboard way to resize. */
+.grid__resize {
+  position: absolute;
+  z-index: 2;
+}
+.grid__resize:hover {
+  background: var(--color-accent);
+}
+.grid__resize--column {
+  top: 0;
+  right: 0;
+  width: var(--space-1);
+  height: 100%;
+  cursor: col-resize;
+}
+.grid__resize--row {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: var(--space-1);
+  cursor: row-resize;
+}
+.grid--resizing-column {
+  cursor: col-resize;
+}
+.grid--resizing-row {
+  cursor: row-resize;
 }
 .grid__row--editing {
   z-index: 1;
@@ -539,14 +727,18 @@ body {
   position: sticky;
   left: 0;
   z-index: 1;
+  flex: none;
   justify-content: flex-end;
 }
 .grid__cell--number {
   justify-content: flex-end;
 }
-/* The selected range: tinted, with a border, so it does not rely on color alone. */
+/* The selected range: tinted over any fill, with a border, so it does not rely on color alone. */
 .grid__cell[aria-selected='true'] {
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-accent) 12%, transparent),
+    color-mix(in srgb, var(--color-accent) 12%, transparent)
+  );
   box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 .grid__cell--active {
@@ -585,11 +777,12 @@ body {
   border-color: var(--color-status-error);
   border-style: dashed;
 }
-.grid__error {
+.grid__note {
   position: absolute;
   top: 100%;
   left: 0;
   min-width: 100%;
+  max-width: 360px;
   box-sizing: border-box;
   padding: var(--space-1) var(--space-2);
   background: var(--color-surface);
@@ -599,6 +792,12 @@ body {
   font-family: var(--font-ui);
   font-size: var(--font-ui-size);
   white-space: normal;
+}
+/* How ambiguous input will be read: a warning, not an error. */
+.grid__note--hint {
+  border-color: var(--color-status-warn);
+  border-style: dashed;
+  color: var(--color-status-warn);
 }
 .grid-view__status {
   margin: 0;

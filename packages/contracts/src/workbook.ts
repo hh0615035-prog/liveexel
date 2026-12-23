@@ -43,11 +43,16 @@ export const Column = z
   .strict();
 export type Column = z.infer<typeof Column>;
 
+/** Row height in pixels. */
+export const RowHeight = z.number().positive();
+
 export const Row = z
   .object({
     id: RowId,
     /** Height in pixels. Absent: the default height. */
-    height: z.number().positive().optional(),
+    height: RowHeight.optional(),
+    /** Label shown in the row header. Absent: the row's number (rows saved before names existed). */
+    name: DisplayName.optional(),
   })
   .strict();
 export type Row = z.infer<typeof Row>;

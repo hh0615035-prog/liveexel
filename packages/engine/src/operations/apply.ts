@@ -469,6 +469,24 @@ const removeColumn = (workbook: Workbook, operation: OperationOf<'removeColumn'>
     };
   });
 
+/** Sets (or, for null, deletes) one optional field of a row, after checking `from`. */
+const changeRow = (
+  workbook: Workbook,
+  operation: OperationOf<'renameRow' | 'setRowHeight'>,
+  field: 'name' | 'height',
+): Workbook =>
+  updateTable(workbook, operation.tableId, (table) => {
+    const index = table.rows.findIndex((row) => row.id === operation.rowId);
+    const row = table.rows[index];
+    if (row === undefined) return fail({ code: 'NotFound', entity: 'row', id: operation.rowId });
+    requireFrom('from', row[field] ?? null, operation.from);
+    const next: Table['rows'][number] = { ...row };
+    if (operation.to === null) delete next[field];
+    else if (operation.kind === 'renameRow') next.name = operation.to;
+    else next.height = operation.to;
+    return { ...table, rows: table.rows.map((r, at) => (at === index ? next : r)) };
+  });
+
 const addRow = (workbook: Workbook, operation: OperationOf<'addRow'>): Workbook =>
   updateTable(workbook, operation.tableId, (table) => {
     const { row, index, cells } = operation;
@@ -616,6 +634,10 @@ const apply = (workbook: Workbook, operation: Operation): Workbook => {
       return addRow(workbook, operation);
     case 'removeRow':
       return removeRow(workbook, operation);
+    case 'renameRow':
+      return changeRow(workbook, operation, 'name');
+    case 'setRowHeight':
+      return changeRow(workbook, operation, 'height');
     case 'mergeCells':
       return mergeCells(workbook, operation);
     case 'unmergeCells':

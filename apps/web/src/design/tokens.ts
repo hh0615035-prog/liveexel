@@ -51,6 +51,8 @@ export const DESIGN_TOKENS: readonly DesignToken[] = [
   { name: '--font-heading-size', group: 'typography', use: 'token.font.headingSize' },
   { name: '--font-data', group: 'typography', use: 'token.font.data' },
   { name: '--font-data-size', group: 'typography', use: 'token.font.dataSize' },
+  { name: '--font-mono', group: 'typography', use: 'token.font.mono' },
+  { name: '--font-serif', group: 'typography', use: 'token.font.serif' },
 
   { name: '--control-height', group: 'density', use: 'token.density.controlHeight' },
   { name: '--row-height', group: 'density', use: 'token.density.rowHeight' },

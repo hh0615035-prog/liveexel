@@ -20,7 +20,7 @@ const quantityOf = (workbook: Workbook): unknown =>
   workbook.tables[1]?.cells.find((cell) => cell.id === 'order-quantity-1')?.value;
 const run = (history: WorkbookHistory, operations: readonly Operation[]): WorkbookHistory => {
   const identity = counterIdentity();
-  return operations.reduce((current, next) => ok(dispatchStep(current, next, identity)), history);
+  return operations.reduce((current, next) => ok(dispatchStep(current, [next], identity)), history);
 };
 
 /** A change of each family: a cell value, a table, a new row and cell in it, a merge. */
@@ -56,25 +56,25 @@ describe('dispatchStep', () => {
   it('applies the operation with the engine and makes it undoable', () => {
     const start = startHistory(sampleWorkbook);
     const change = setQuantity('2', '5');
-    const result = dispatchStep(start, change, counterIdentity());
+    const result = dispatchStep(start, [change], counterIdentity());
     const expected = applyOperation(sampleWorkbook, change);
     if (!expected.ok) throw new Error('fixture');
     expect(ok(result).workbook).toEqual(expected.workbook);
     expect(ok(result).undo).toHaveLength(1);
     expect(ok(result).redo).toEqual([]);
-    expect(result.ok && result.applied).toEqual(change);
+    expect(result.ok && result.applied).toEqual([change]);
   });
 
   it('records the inverse from invertOperation, with its own identity', () => {
     const history = ok(
-      dispatchStep(startHistory(sampleWorkbook), setQuantity('2', '5'), counterIdentity()),
+      dispatchStep(startHistory(sampleWorkbook), [setQuantity('2', '5')], counterIdentity()),
     );
-    expect(history.undo[0]?.inverse).toEqual({ ...setQuantity('5', '2'), id: 'op-1' });
+    expect(history.undo[0]?.inverses).toEqual([{ ...setQuantity('5', '2'), id: 'op-1' }]);
   });
 
   it('changes nothing when the operation does not apply', () => {
     const start = startHistory(sampleWorkbook);
-    const stale = dispatchStep(start, setQuantity('9', '10'), counterIdentity());
+    const stale = dispatchStep(start, [setQuantity('9', '10')], counterIdentity());
     expect(stale).toEqual({
       ok: false,
       error: { code: 'Conflict', field: 'from' },
@@ -86,7 +86,7 @@ describe('dispatchStep', () => {
   it('rejects data that is not an operation', () => {
     const start = startHistory(sampleWorkbook);
     const bogus = { kind: 'setCellValue' } as unknown as Operation;
-    const result = dispatchStep(start, bogus, counterIdentity());
+    const result = dispatchStep(start, [bogus], counterIdentity());
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error.code).toBe('InvalidOperation');
     expect(result.history).toBe(start);
@@ -98,16 +98,84 @@ describe('dispatchStep', () => {
       undoStep(run(startHistory(sampleWorkbook), [setQuantity('2', '3')]), identity),
     );
     expect(undone.redo).toHaveLength(1);
-    expect(ok(dispatchStep(undone, setQuantity('2', '4'), identity)).redo).toEqual([]);
+    expect(ok(dispatchStep(undone, [setQuantity('2', '4')], identity)).redo).toEqual([]);
   });
 
   it('keeps its own copy of the operation', () => {
     const change = setQuantity('2', '4');
     const identity = counterIdentity();
-    const history = ok(dispatchStep(startHistory(sampleWorkbook), change, identity));
+    const history = ok(dispatchStep(startHistory(sampleWorkbook), [change], identity));
     if (change.kind === 'setCellValue') change.to = { type: 'number', value: '99' };
     const again = ok(redoStep(ok(undoStep(history, identity)), identity));
     expect(quantityOf(again.workbook)).toEqual({ type: 'number', value: '4' });
+  });
+});
+
+describe('a change of several operations', () => {
+  const batch = [setQuantity('2', '3'), setQuantity('3', '4'), renamePrices('Prices', 'Menu')];
+
+  it('applies them in order as one undo entry, with the inverses in undo order', () => {
+    const result = dispatchStep(startHistory(sampleWorkbook), batch, counterIdentity());
+    const history = ok(result);
+    expect(quantityOf(history.workbook)).toEqual({ type: 'number', value: '4' });
+    expect(history.workbook.tables[0]?.name).toBe('Menu');
+    expect(history.undo).toHaveLength(1);
+    expect(history.undo[0]?.operations).toEqual(batch);
+    expect(history.undo[0]?.inverses).toEqual([
+      { ...renamePrices('Menu', 'Prices'), id: 'op-3' },
+      { ...setQuantity('4', '3'), id: 'op-2' },
+      { ...setQuantity('3', '2'), id: 'op-1' },
+    ]);
+    expect(result.ok && result.applied).toEqual(batch);
+  });
+
+  it('undoes and redoes all of them in one step', () => {
+    const identity = counterIdentity();
+    const done = ok(dispatchStep(startHistory(sampleWorkbook), batch, identity));
+    const undone = ok(undoStep(done, identity));
+    expect(undone.workbook).toEqual(sampleWorkbook);
+    expect(undone.undo).toEqual([]);
+    const redone = ok(redoStep(undone, identity));
+    expect(redone.workbook).toEqual(done.workbook);
+  });
+
+  it('applies none of them when one does not apply', () => {
+    const start = startHistory(sampleWorkbook);
+    const result = dispatchStep(
+      start,
+      [setQuantity('2', '3'), setQuantity('9', '4')],
+      counterIdentity(),
+    );
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'Conflict', field: 'from' },
+      history: start,
+    });
+  });
+
+  it('refuses an empty change', () => {
+    const start = startHistory(sampleWorkbook);
+    expect(dispatchStep(start, [], counterIdentity())).toEqual({
+      ok: false,
+      error: { code: 'NothingToApply' },
+      history: start,
+    });
+  });
+
+  it('an undo that stops applying halfway changes nothing', () => {
+    const stale: WorkbookHistory = {
+      workbook: sampleWorkbook,
+      undo: [
+        {
+          operations: [setQuantity('1', '2'), setQuantity('2', '5')],
+          inverses: [setQuantity('2', '1'), setQuantity('5', '2')],
+        },
+      ],
+      redo: [],
+    };
+    const result = undoStep(stale, counterIdentity());
+    expect(!result.ok && result.error.code).toBe('Conflict');
+    expect(result.history.workbook).toBe(sampleWorkbook);
   });
 });
 
@@ -120,7 +188,7 @@ describe('undoStep and redoStep', () => {
     expect(ok(result).workbook).toEqual(sampleWorkbook);
     expect(ok(result).undo).toEqual([]);
     expect(ok(result).redo).toEqual(changed.undo);
-    expect(result.ok && result.applied).toEqual({ ...setQuantity('5', '2'), id: 'op-2' });
+    expect(result.ok && result.applied).toEqual([{ ...setQuantity('5', '2'), id: 'op-2' }]);
   });
 
   it('redo applies the change again as a new operation', () => {
@@ -131,7 +199,7 @@ describe('undoStep and redoStep', () => {
     expect(ok(result).workbook).toEqual(changed.workbook);
     expect(ok(result).undo).toEqual(changed.undo);
     expect(ok(result).redo).toEqual([]);
-    expect(result.ok && result.applied).toEqual({ ...setQuantity('2', '5'), id: 'op-2' });
+    expect(result.ok && result.applied).toEqual([{ ...setQuantity('2', '5'), id: 'op-2' }]);
   });
 
   it('undoes and redoes every kind of change in order', () => {
@@ -163,10 +231,10 @@ describe('undoStep and redoStep', () => {
     const stale: WorkbookHistory = {
       workbook: sampleWorkbook,
       undo: [
-        { operation: setQuantity('1', '2'), inverse: setQuantity('2', '1') },
-        { operation: setQuantity('9', '10'), inverse: setQuantity('10', '9') },
+        { operations: [setQuantity('1', '2')], inverses: [setQuantity('2', '1')] },
+        { operations: [setQuantity('9', '10')], inverses: [setQuantity('10', '9')] },
       ],
-      redo: [{ operation: setQuantity('2', '3'), inverse: setQuantity('3', '2') }],
+      redo: [{ operations: [setQuantity('2', '3')], inverses: [setQuantity('3', '2')] }],
     };
     const result = undoStep(stale, counterIdentity());
     expect(result.ok).toBe(false);
@@ -178,8 +246,8 @@ describe('undoStep and redoStep', () => {
   it('drops the redo history when its newest entry no longer applies', () => {
     const stale: WorkbookHistory = {
       workbook: sampleWorkbook,
-      undo: [{ operation: setQuantity('1', '2'), inverse: setQuantity('2', '1') }],
-      redo: [{ operation: setQuantity('9', '10'), inverse: setQuantity('10', '9') }],
+      undo: [{ operations: [setQuantity('1', '2')], inverses: [setQuantity('2', '1')] }],
+      redo: [{ operations: [setQuantity('9', '10')], inverses: [setQuantity('10', '9')] }],
     };
     const result = redoStep(stale, counterIdentity());
     expect(!result.ok && result.error.code).toBe('Conflict');
@@ -196,8 +264,8 @@ describe('the undo limit', () => {
   it(`keeps the newest ${String(maxUndoOperations)} changes`, () => {
     const history = run(startHistory(sampleWorkbook), changes);
     expect(history.undo).toHaveLength(maxUndoOperations);
-    expect(history.undo[0]?.operation).toEqual(changes[5]);
-    expect(history.undo.at(-1)?.operation).toEqual(changes.at(-1));
+    expect(history.undo[0]?.operations).toEqual([changes[5]]);
+    expect(history.undo.at(-1)?.operations).toEqual([changes.at(-1)]);
   });
 
   it('undoes back to the oldest kept change, then stops', () => {

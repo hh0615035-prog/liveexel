@@ -1,6 +1,6 @@
 // The cells whose value an operation changes, creates or deletes: what a recompute after the
-// operation must start from. Styles, settings, names, positions, sizes, widths, formats, merges
-// and column types never change a stored value, so they start no recompute.
+// operation must start from. Styles, settings, names, positions, sizes, widths, row heights,
+// formats, merges and column types never change a stored value, so they start no recompute.
 import type { CellId, Operation } from '@livetables/contracts';
 import { compareIds } from '../graph/dependency-graph.js';
 
@@ -33,6 +33,8 @@ export const changedCellsOf = (operation: Operation): readonly CellId[] => {
     case 'changeColumnType':
     case 'setColumnWidth':
     case 'setColumnFormat':
+    case 'renameRow':
+    case 'setRowHeight':
     case 'mergeCells':
     case 'unmergeCells':
       changed = [];

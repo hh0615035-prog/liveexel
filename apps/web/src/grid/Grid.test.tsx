@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider.js';
 import { translate, type Locale } from '../i18n/translate.js';
 import { ExternalLink } from '../ui/ExternalLink.js';
-import { DEFAULT_ROW_HEIGHT, Grid, ROW_HEADER_WIDTH, type GridProps } from './Grid.js';
+import {
+  DEFAULT_ROW_HEIGHT,
+  Grid,
+  NAMED_ROW_HEADER_WIDTH,
+  ROW_HEADER_WIDTH,
+  withAnchors,
+  type GridProps,
+} from './Grid.js';
 import { LinkConfirmDialog } from './LinkConfirmDialog.js';
 import { SAMPLE_COLUMNS, SAMPLE_ROWS, sampleValueAt } from './sample-grid.js';
 import type { GridColumn, GridRow } from './types.js';
@@ -52,10 +59,16 @@ describe('Grid structure and ARIA', () => {
     expect(html).toContain(
       `<div role="columnheader" aria-colindex="1" class="grid__corner" style="width:${String(ROW_HEADER_WIDTH)}px"><span class="visually-hidden">${translate('en', 'grid.rowNumber')}</span></div>`,
     );
-    expect(html).toMatch(/role="columnheader" aria-colindex="2" [^>]*>Name<\/div>/);
-    expect(html).toMatch(/role="columnheader" aria-colindex="3" [^>]*>Amount<\/div>/);
+    expect(html).toMatch(
+      /role="columnheader" aria-colindex="2" [^>]*><span class="grid__text">Name<\/span>/,
+    );
+    expect(html).toMatch(
+      /role="columnheader" aria-colindex="3" [^>]*><span class="grid__text">Amount<\/span>/,
+    );
     expect(count(html, 'role="rowheader"')).toBe(2);
-    expect(html).toMatch(/role="rowheader" aria-colindex="1" [^>]*>2<\/div>/);
+    expect(html).toMatch(
+      /role="rowheader" aria-colindex="1" [^>]*><span class="grid__text">2<\/span>/,
+    );
     expect(count(html, 'role="gridcell"')).toBe(4);
   });
 
@@ -151,6 +164,199 @@ describe('Grid cell content', () => {
       </I18nProvider>,
     );
     expect(russian).toContain('>ЛОЖЬ<');
+  });
+});
+
+describe('Grid views: freeze, merges, styles, row names, resize and locale', () => {
+  const THREE_COLUMNS: GridColumn[] = [
+    { id: 'a', name: 'A', type: 'text', width: 100 },
+    { id: 'b', name: 'B', type: 'number', width: 100 },
+    { id: 'c', name: 'C', type: 'text', width: 100 },
+  ];
+  const THREE_ROWS: GridRow[] = [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }];
+  const renderThree = (props: Partial<GridProps> = {}, locale: Locale = 'en') =>
+    render(
+      {
+        columns: THREE_COLUMNS,
+        rows: THREE_ROWS,
+        valueAt: (rowId, columnId): CellValue =>
+          columnId === 'b'
+            ? { type: 'number', value: '1234.5' }
+            : { type: 'text', value: `${rowId}${columnId}` },
+        ...props,
+      },
+      locale,
+    );
+
+  it('keeps frozen rows in the sticky header and frozen columns in a sticky strip', () => {
+    const html = renderThree({ frozenRows: 1, frozenColumns: 1 });
+    expect(html).toContain(
+      '<div role="rowgroup" class="grid__head" style="width:356px;height:56px">',
+    );
+    expect(html).toMatch(
+      /role="row" aria-rowindex="2" class="grid__row grid__row--frozen" style="width:356px;height:28px"/,
+    );
+    expect(html).toContain(
+      `<div role="presentation" class="grid__frozen" style="left:${String(ROW_HEADER_WIDTH)}px;width:100px">`,
+    );
+    // The header row, the frozen row and both scrolling rows each have the strip.
+    expect(count(html, 'class="grid__frozen"')).toBe(4);
+    expect(html).toMatch(/data-row="1" data-col="0" class="grid__cell" style="left:0;width:100px"/);
+    expect(html).toMatch(
+      new RegExp(
+        `data-row="1" data-col="1" class="grid__cell grid__cell--number" style="left:${String(ROW_HEADER_WIDTH + 100)}px`,
+      ),
+    );
+    expect(html).toMatch(
+      /role="row" aria-rowindex="3" class="grid__row" style="transform:translateY\(0px\)/,
+    );
+    expect(html).toContain(
+      '<div role="rowgroup" class="grid__body" style="width:356px;height:56px">',
+    );
+    expect(count(html, 'role="gridcell"')).toBe(9);
+  });
+
+  it('has no frozen parts by default, and never freezes more than there is', () => {
+    expect(renderThree()).not.toContain('grid__frozen');
+    expect(renderThree()).not.toContain('grid__row--frozen');
+    const all = renderThree({ frozenRows: 9, frozenColumns: 9 });
+    expect(count(all, 'grid__row--frozen')).toBe(3);
+    expect(count(all, 'role="gridcell"')).toBe(9);
+  });
+
+  it('draws a merge once, from its anchor, spanning its rows and columns', () => {
+    const html = renderThree({ merges: [{ top: 1, left: 1, bottom: 2, right: 2 }] });
+    expect(html).toMatch(
+      /role="gridcell" aria-colindex="3" aria-rowspan="2" aria-colspan="2" aria-selected="false" data-row="1" data-col="1" class="grid__cell grid__cell--number grid__cell--merged" style="left:156px;width:200px;height:56px"/,
+    );
+    expect(count(html, 'role="gridcell"')).toBe(6);
+    expect(html).not.toContain('data-row="2" data-col="2"');
+    expect(html).not.toContain('data-row="1" data-col="2"');
+    expect(html).toContain('data-row="2" data-col="0"');
+  });
+
+  it('starts the selection on the anchor when the first cell is in a merge', () => {
+    const html = renderThree({ merges: [{ top: 0, left: 0, bottom: 1, right: 1 }] });
+    const active = /aria-activedescendant="([^"]+)"/.exec(html)?.[1] ?? '';
+    expect(active).toMatch(/cell-0-0$/);
+    expect(html).toMatch(
+      /aria-rowspan="2" aria-colspan="2" aria-selected="true" data-row="0" data-col="0"/,
+    );
+    expect(count(html, 'aria-selected="true"')).toBe(1);
+  });
+
+  it('applies cell styles as classes and safe inline colours', () => {
+    const html = renderThree({
+      styleAt: (rowId, columnId) =>
+        rowId === 'r3' && columnId === 'c'
+          ? {
+              backgroundColor: '#FFF3BF',
+              bold: true,
+              border: 'thick',
+              radius: 'small',
+              font: 'serif',
+            }
+          : undefined,
+    });
+    expect(html).toMatch(
+      /data-row="2" data-col="2" class="grid__cell grid__cell--border-thick grid__cell--radius-small grid__cell--font-serif" style="background-color:#FFF3BF;font-weight:700;left:256px;width:100px"/,
+    );
+    expect(count(html, 'grid__cell--border')).toBe(1);
+  });
+
+  it('gives a row its own height, moving the rows below it', () => {
+    const html = renderThree({ rows: [{ id: 'r1', height: 50 }, { id: 'r2' }] });
+    expect(html).toMatch(
+      /role="row" aria-rowindex="2" class="grid__row" style="transform:translateY\(0px\);width:356px;height:50px"/,
+    );
+    expect(html).toMatch(
+      /role="row" aria-rowindex="3" class="grid__row" style="transform:translateY\(50px\);width:356px;height:28px"/,
+    );
+    const frozen = renderThree({ rows: [{ id: 'r1', height: 50 }, { id: 'r2' }], frozenRows: 1 });
+    expect(frozen).toContain(
+      '<div role="rowgroup" class="grid__head" style="width:356px;height:78px">',
+    );
+  });
+
+  it('shows row names in a wider row header', () => {
+    const html = renderThree({ rows: [{ id: 'r1', name: 'Total' }, { id: 'r2' }] });
+    expect(html).toContain(
+      `<div role="columnheader" aria-colindex="1" class="grid__corner" style="width:${String(NAMED_ROW_HEADER_WIDTH)}px">`,
+    );
+    expect(html).toMatch(
+      /role="rowheader" aria-colindex="1" [^>]*><span class="grid__text">Total<\/span>/,
+    );
+    expect(html).toMatch(
+      /role="rowheader" aria-colindex="1" [^>]*><span class="grid__text">2<\/span>/,
+    );
+    expect(renderThree()).not.toContain(`width:${String(NAMED_ROW_HEADER_WIDTH)}px`);
+  });
+
+  it('offers resize handles, hidden from assistive technology, only with a resize callback', () => {
+    expect(renderThree()).not.toContain('grid__resize');
+    const columnsOnly = renderThree({ onResizeColumn: () => undefined });
+    expect(
+      count(columnsOnly, '<div aria-hidden="true" class="grid__resize grid__resize--column">'),
+    ).toBe(3);
+    expect(columnsOnly).not.toContain('grid__resize--row');
+    const rowsOnly = renderThree({ onResizeRow: () => undefined });
+    expect(count(rowsOnly, '<div aria-hidden="true" class="grid__resize grid__resize--row">')).toBe(
+      3,
+    );
+    expect(rowsOnly).not.toContain('grid__resize--column');
+  });
+
+  it('formats numbers by the active language', () => {
+    expect(renderThree()).toContain('<span class="grid__text">1,234.5</span>');
+    expect(renderThree({}, 'ru')).toMatch(/<span class="grid__text">1\s234,5<\/span>/u);
+    expect(renderThree({}, 'es')).toMatch(/<span class="grid__text">1\.?234,5<\/span>/);
+  });
+
+  it('shows a column format: currency and fixed decimals', () => {
+    const html = renderThree({
+      columns: [
+        { id: 'a', name: 'A', type: 'currency', width: 120 },
+        { id: 'b', name: 'B', type: 'number', width: 100, format: '0.00' },
+      ],
+      valueAt: (_rowId, columnId): CellValue =>
+        columnId === 'a'
+          ? { type: 'currency', amount: '1234.5', currency: 'USD' }
+          : { type: 'number', value: '2' },
+    });
+    expect(html).toContain('<span class="grid__text">$1,234.50</span>');
+    expect(html).toContain('<span class="grid__text">2.00</span>');
+  });
+});
+
+describe('withAnchors', () => {
+  const span = { startIndex: 10, endIndex: 12, overscan: 1, count: 100 };
+
+  it('adds the anchor of a merge that reaches into the span, once', () => {
+    expect(withAnchors([], 0, 'rows')(span)).toEqual([9, 10, 11, 12, 13]);
+    expect(withAnchors([{ top: 3, left: 0, bottom: 11, right: 0 }], 0, 'rows')(span)).toEqual([
+      3, 9, 10, 11, 12, 13,
+    ]);
+    expect(withAnchors([{ top: 0, left: 4, bottom: 0, right: 10 }], 0, 'cols')(span)).toEqual([
+      4, 9, 10, 11, 12, 13,
+    ]);
+    expect(withAnchors([{ top: 10, left: 0, bottom: 11, right: 0 }], 0, 'rows')(span)).toEqual([
+      9, 10, 11, 12, 13,
+    ]);
+  });
+
+  it('skips merges outside the span and merges in the frozen part, counting after it', () => {
+    expect(withAnchors([{ top: 0, left: 0, bottom: 8, right: 0 }], 0, 'rows')(span)).toEqual([
+      9, 10, 11, 12, 13,
+    ]);
+    expect(withAnchors([{ top: 20, left: 0, bottom: 30, right: 0 }], 0, 'rows')(span)).toEqual([
+      9, 10, 11, 12, 13,
+    ]);
+    expect(withAnchors([{ top: 1, left: 0, bottom: 12, right: 0 }], 2, 'rows')(span)).toEqual([
+      9, 10, 11, 12, 13,
+    ]);
+    expect(withAnchors([{ top: 5, left: 0, bottom: 12, right: 0 }], 2, 'rows')(span)).toEqual([
+      3, 9, 10, 11, 12, 13,
+    ]);
   });
 });
 

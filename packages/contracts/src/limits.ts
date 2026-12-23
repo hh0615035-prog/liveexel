@@ -75,8 +75,20 @@ export const maxLogRedactionDepth = 20;
 /** Longest string a log entry keeps; longer ones are cut (also bounds redaction time). */
 export const maxLogStringLength = 8_192;
 
-/** Most operations the browser's undo history keeps per session; older ones are dropped. */
+/**
+ * Most changes the browser's undo history keeps per session; older ones are dropped. A change
+ * is one operation, or the operations of one action (such as a paste), undone together.
+ */
 export const maxUndoOperations = 100;
+
+/**
+ * The range the grid lets people resize columns and rows to, in px (dragging and the size
+ * dialog). The contracts accept any positive size, so older or imported data may lie outside it.
+ */
+export const minColumnWidth = 24;
+export const maxColumnWidth = 2_000;
+export const minRowHeight = 16;
+export const maxRowHeight = 600;
 
 /** Most cases one `switch` block may list. */
 export const maxSwitchCases = 100;

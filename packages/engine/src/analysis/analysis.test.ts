@@ -418,6 +418,12 @@ describe('changedCellsOf', () => {
       op('setColumnFormat', { tableId: 'prices', columnId: 'qty', from: null, to: '0.0' }),
       [],
     ],
+    ['renameRow', op('renameRow', { tableId: 'prices', rowId: 'r1', from: null, to: 'First' }), []],
+    [
+      'setRowHeight',
+      op('setRowHeight', { tableId: 'prices', rowId: 'r1', from: null, to: 40 }),
+      [],
+    ],
     [
       'mergeCells',
       op('mergeCells', {

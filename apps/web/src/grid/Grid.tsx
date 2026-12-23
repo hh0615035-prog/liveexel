@@ -1,47 +1,59 @@
 // The data grid: a virtualized spreadsheet view (TanStack Virtual renders only the rows and
-// columns in view). It is presentational: values come in through `valueAt`, and edits go out
-// through `onEdit`, already checked against the contracts value types; the caller turns them into
-// operations. It knows nothing about the workbook or the engine.
-import type { CellValue } from '@livetables/contracts';
-import { useVirtualizer } from '@tanstack/react-virtual';
+// columns in view). It is presentational: values and styles come in through props, and edits,
+// resizes and the selection go out through callbacks; the caller turns them into operations. It
+// knows nothing about the workbook or the engine.
+import {
+  maxColumnWidth,
+  maxRowHeight,
+  minColumnWidth,
+  minRowHeight,
+  type CellValue,
+} from '@livetables/contracts';
+import { defaultRangeExtractor, useVirtualizer, type Range as Span } from '@tanstack/react-virtual';
 import {
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
 } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
-import type { MessageKey, Translate } from '../i18n/translate.js';
-import { displayText, editText, parseCellInput, sameValue, type CellWords } from './cell-text.js';
+import type { Translate } from '../i18n/translate.js';
+import { sameValue } from './cell-text.js';
+import { cellCssOf } from './cell-style.js';
 import { copyRange, pasteEdits } from './copy-paste.js';
 import { editCommandOf, gridCommandOf } from './keys.js';
 import { LinkConfirmDialog } from './LinkConfirmDialog.js';
 import { firstLink, linkify } from './links.js';
+import { cellFormatFor, type Hint } from './locale-format.js';
+import { coverMerges, isCovered, mergeAt, snapToAnchor, stepFrom } from './merges.js';
 import {
   clampSelection,
-  enterTarget,
   inRange,
   isEmpty,
   isSingleCell,
-  moveSelection,
   rangeOf,
   selectCell,
   tabTarget,
   type Bounds,
   type Position,
+  type Range,
   type Selection,
 } from './selection.js';
-import type { CellEdit, GridColumn, GridRow, ValueAt } from './types.js';
+import type { CellEdit, GridColumn, GridRow, GridSelection, StyleAt, ValueAt } from './types.js';
 import { BOOLEAN_WORDS, cellWordsOf } from './words.js';
 
 /** Row height when the caller gives none: the comfortable density. */
 export const DEFAULT_ROW_HEIGHT = 28;
 /** Width of the row number column, in px. */
 export const ROW_HEADER_WIDTH = 56;
+/** Width of the row header column when some rows have names. */
+export const NAMED_ROW_HEADER_WIDTH = 120;
 /** Size assumed before the grid is measured (and on the server): what the first render shows. */
 export const DEFAULT_VIEWPORT = { width: 960, height: 400 } as const;
 /** Rows and columns rendered beyond the visible ones, so fast scrolling shows no gaps. */
@@ -59,6 +71,17 @@ export interface GridProps {
   /** Row height in px (see ROW_HEIGHT_PX for the densities). The header row has the same. */
   readonly rowHeight?: number;
   readonly viewport?: { readonly width: number; readonly height: number };
+  readonly styleAt?: StyleAt;
+  /** Merged cells, by position. They must not overlap. */
+  readonly merges?: readonly Range[];
+  /** Rows and columns that stay in view when scrolling (from the top and from the left). */
+  readonly frozenRows?: number;
+  readonly frozenColumns?: number;
+  /** A column was resized by dragging its header's edge (width in px, within the limits). */
+  readonly onResizeColumn?: (columnId: string, width: number) => void;
+  /** A row was resized by dragging its header's edge (height in px, within the limits). */
+  readonly onResizeRow?: (rowId: string, height: number) => void;
+  readonly onSelectionChange?: (selection: GridSelection) => void;
 }
 
 interface Editing {
@@ -66,11 +89,23 @@ interface Editing {
   readonly col: number;
   readonly text: string;
   /** Why the text is not a value of the column's type, after a try to save it. */
-  readonly error?: MessageKey;
+  readonly error?: Hint;
+  /** How ambiguous text will be read; shown before saving, saved on the next try. */
+  readonly hint?: Hint;
+}
+
+/** A resize being dragged: what, from where, and the size now. */
+interface Resize {
+  readonly kind: 'column' | 'row';
+  readonly index: number;
+  readonly origin: number;
+  readonly start: number;
+  readonly size: number;
 }
 
 const START: Selection = selectCell({ row: 0, col: 0 });
 const EMPTY_VALUE: CellValue = { type: 'empty' };
+const NO_MERGES: readonly Range[] = [];
 
 /** The cell a pointer event happened in, from its gridcell's data attributes. */
 const positionOf = (target: EventTarget | null): Position | undefined => {
@@ -84,6 +119,36 @@ const positionOf = (target: EventTarget | null): Position | undefined => {
 
 const isNumeric = (value: CellValue): boolean =>
   value.type === 'number' || value.type === 'currency';
+
+const clampSize = (size: number, min: number, max: number): number =>
+  Math.round(Math.min(Math.max(size, min), max));
+
+/** Sums of sizes before each index: offsets[i] is where item i starts. */
+const offsetsOf = (count: number, sizeOf: (index: number) => number): number[] => {
+  const offsets = [0];
+  for (let index = 0; index < count; index += 1) {
+    offsets.push((offsets[index] ?? 0) + sizeOf(index));
+  }
+  return offsets;
+};
+
+/**
+ * The virtualizer's range extractor: the rendered span, plus the anchor of every merge that
+ * reaches into it (a merged cell is drawn by its anchor, even when the anchor is scrolled away).
+ * Indexes count the scrolling part only, after `frozen` rows or columns.
+ */
+export const withAnchors =
+  (merges: readonly Range[], frozen: number, axis: 'rows' | 'cols') =>
+  (span: Span): number[] => {
+    const indexes = new Set(defaultRangeExtractor(span));
+    for (const merge of merges) {
+      const [first, last] = axis === 'rows' ? [merge.top, merge.bottom] : [merge.left, merge.right];
+      if (first < frozen) continue;
+      const start = first - frozen;
+      if (last - frozen >= span.startIndex && start <= span.endIndex) indexes.add(start);
+    }
+    return [...indexes].sort((a, b) => a - b);
+  };
 
 /** Cell text as plain text; http(s) addresses become buttons that ask before opening. */
 function CellText({
@@ -119,8 +184,7 @@ function CellText({
 function CellEditor({
   editing,
   label,
-  errorId,
-  words,
+  noteId,
   t,
   onChange,
   onKeyDown,
@@ -128,8 +192,7 @@ function CellEditor({
 }: {
   readonly editing: Editing;
   readonly label: string;
-  readonly errorId: string;
-  readonly words: CellWords;
+  readonly noteId: string;
   readonly t: Translate;
   readonly onChange: (text: string) => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -142,7 +205,8 @@ function CellEditor({
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }, []);
-  const { error } = editing;
+  const { error, hint } = editing;
+  const note = error ?? hint;
   return (
     <>
       <input
@@ -151,7 +215,7 @@ function CellEditor({
         value={editing.text}
         aria-label={label}
         aria-invalid={error !== undefined}
-        aria-describedby={error === undefined ? undefined : errorId}
+        aria-describedby={note === undefined ? undefined : noteId}
         spellCheck={false}
         onChange={(event) => {
           onChange(event.target.value);
@@ -159,12 +223,44 @@ function CellEditor({
         onKeyDown={onKeyDown}
         onBlur={onBlur}
       />
-      {error === undefined ? null : (
-        <span id={errorId} className="grid__error" role="alert">
-          {t(error, { true: words.true, false: words.false })}
+      {error !== undefined ? (
+        <span id={noteId} className="grid__note grid__note--error" role="alert">
+          {t(error.key, error.params)}
         </span>
-      )}
+      ) : hint !== undefined ? (
+        <span id={noteId} className="grid__note grid__note--hint" role="status">
+          {t(hint.key, hint.params)}
+        </span>
+      ) : null}
     </>
+  );
+}
+
+/** The edge of a header that resizes its column or row when dragged. */
+function ResizeHandle({
+  kind,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+}: {
+  readonly kind: 'column' | 'row';
+  readonly onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+  readonly onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
+  readonly onPointerUp: (event: PointerEvent<HTMLDivElement>) => void;
+  readonly onPointerCancel: () => void;
+}) {
+  // Pointer only: the size dialog is the keyboard way to resize, so the handle stays out of the
+  // accessibility tree and the tab order.
+  return (
+    <div
+      aria-hidden="true"
+      className={`grid__resize grid__resize--${kind}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+    />
   );
 }
 
@@ -176,54 +272,86 @@ export function Grid({
   onEdit,
   rowHeight = DEFAULT_ROW_HEIGHT,
   viewport = DEFAULT_VIEWPORT,
+  styleAt,
+  merges = NO_MERGES,
+  frozenRows = 0,
+  frozenColumns = 0,
+  onResizeColumn,
+  onResizeRow,
+  onSelectionChange,
 }: GridProps) {
-  const { t } = useI18n();
-  const words = useMemo(() => cellWordsOf(t), [t]);
+  const { t, locale } = useI18n();
+  const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
   const gridId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const bounds: Bounds = { rows: rows.length, cols: columns.length };
   const empty = isEmpty(bounds);
+  const fr = Math.min(Math.max(frozenRows, 0), rows.length);
+  const fc = Math.min(Math.max(frozenColumns, 0), columns.length);
+  const named = useMemo(() => rows.some((row) => row.name !== undefined), [rows]);
+  const headerWidth = named ? NAMED_ROW_HEADER_WIDTH : ROW_HEADER_WIDTH;
 
   const [storedSelection, setStoredSelection] = useState(START);
-  const selection = empty ? START : clampSelection(storedSelection, bounds);
-  const range = rangeOf(selection);
+  const clamped = empty ? START : clampSelection(storedSelection, bounds);
+  const selection: Selection = {
+    anchor: snapToAnchor(merges, clamped.anchor),
+    active: snapToAnchor(merges, clamped.active),
+  };
+  const range = coverMerges(rangeOf(selection), merges);
   const [editing, setEditingState] = useState<Editing | undefined>(undefined);
   // The editing state as of now (event handlers that run before a re-render read this).
   const editingRef = useRef<Editing | undefined>(undefined);
   const [linkHref, setLinkHref] = useState<string | undefined>(undefined);
   const [status, setStatus] = useState('');
   const dragging = useRef(false);
+  const [resize, setResize] = useState<Resize | undefined>(undefined);
+
+  const columnWidth = (index: number): number =>
+    resize?.kind === 'column' && resize.index === index
+      ? resize.size
+      : (columns[index]?.width ?? 0);
+  const rowSize = (index: number): number =>
+    resize?.kind === 'row' && resize.index === index
+      ? resize.size
+      : (rows[index]?.height ?? rowHeight);
+  const columnOffsets = offsetsOf(fc, columnWidth);
+  const rowOffsets = offsetsOf(fr, rowSize);
+  const frozenWidth = columnOffsets[fc] ?? 0;
+  const frozenHeight = rowOffsets[fr] ?? 0;
+  const headHeight = rowHeight + frozenHeight;
 
   const rowVirtualizer = useVirtualizer({
-    count: rows.length,
+    count: rows.length - fr,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => rows[index]?.height ?? rowHeight,
+    estimateSize: (index) => rowSize(index + fr),
     overscan: ROW_OVERSCAN,
-    // The sticky header row sits above the first row.
-    scrollMargin: rowHeight,
-    scrollPaddingStart: rowHeight,
+    rangeExtractor: withAnchors(merges, fr, 'rows'),
+    // The sticky header row and the frozen rows sit above the scrolling rows.
+    scrollMargin: headHeight,
+    scrollPaddingStart: headHeight,
     initialRect: viewport,
     useFlushSync: false,
   });
   const columnVirtualizer = useVirtualizer({
     horizontal: true,
-    count: columns.length,
+    count: columns.length - fc,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (index) => columns[index]?.width ?? 0,
+    estimateSize: (index) => columnWidth(index + fc),
     overscan: COLUMN_OVERSCAN,
-    // The sticky row number column sits left of the first column.
-    scrollMargin: ROW_HEADER_WIDTH,
-    scrollPaddingStart: ROW_HEADER_WIDTH,
+    rangeExtractor: withAnchors(merges, fc, 'cols'),
+    // The sticky row headers and the frozen columns sit left of the scrolling columns.
+    scrollMargin: headerWidth + frozenWidth,
+    scrollPaddingStart: headerWidth + frozenWidth,
     initialRect: viewport,
     useFlushSync: false,
   });
 
   useEffect(() => {
     rowVirtualizer.measure();
-  }, [rowVirtualizer, rows, rowHeight]);
+  }, [rowVirtualizer, rows, rowHeight, fr, resize]);
   useEffect(() => {
     columnVirtualizer.measure();
-  }, [columnVirtualizer, columns]);
+  }, [columnVirtualizer, columns, fc, resize]);
 
   useEffect(() => {
     const stop = () => {
@@ -235,6 +363,18 @@ export function Grid({
     };
   }, []);
 
+  // Tell the caller what is selected, when it changes.
+  const selectionKey = `${String(range.top)},${String(range.left)},${String(range.bottom)},${String(range.right)}:${String(selection.active.row)},${String(selection.active.col)}`;
+  // Range and active are new objects on every render, so the key (their numbers) decides when to
+  // call; the ref holds the newest values and callback.
+  const latestSelection = useRef({ range, active: selection.active, onSelectionChange });
+  latestSelection.current = { range, active: selection.active, onSelectionChange };
+  useEffect(() => {
+    if (empty) return;
+    const latest = latestSelection.current;
+    latest.onSelectionChange?.({ range: latest.range, active: latest.active });
+  }, [selectionKey, empty]);
+
   const setEditing = (next: Editing | undefined) => {
     editingRef.current = next;
     setEditingState(next);
@@ -242,11 +382,11 @@ export function Grid({
   const focusGrid = () => {
     scrollRef.current?.focus({ preventScroll: true });
   };
-  /** Selects and scrolls the active cell into view. */
+  /** Selects and scrolls the active cell into view (frozen rows and columns always are). */
   const show = (next: Selection) => {
     setStoredSelection(next);
-    rowVirtualizer.scrollToIndex(next.active.row);
-    columnVirtualizer.scrollToIndex(next.active.col);
+    if (next.active.row >= fr) rowVirtualizer.scrollToIndex(next.active.row - fr);
+    if (next.active.col >= fc) columnVirtualizer.scrollToIndex(next.active.col - fc);
   };
   const valueOf = ({ row, col }: Position): CellValue => {
     const rowId = rows[row]?.id;
@@ -256,11 +396,15 @@ export function Grid({
 
   const startEditing = (position: Position, text?: string) => {
     show(selectCell(position));
-    setEditing({ ...position, text: text ?? editText(valueOf(position), words) });
+    setEditing({ ...position, text: text ?? format.edit(valueOf(position)) });
   };
 
-  /** Saves the edit when its text is a valid value; otherwise shows why. Returns whether saved. */
-  const commitEditing = (): boolean => {
+  /**
+   * Saves the edit when its text is a valid value; otherwise shows why. Text that could be read
+   * another way first shows how it will be read, unless `confirm` (a second Enter, or leaving the
+   * cell). Returns whether the edit is closed.
+   */
+  const commitEditing = (confirm: boolean): boolean => {
     const current = editingRef.current;
     if (current === undefined) return true;
     const rowId = rows[current.row]?.id;
@@ -269,16 +413,30 @@ export function Grid({
       setEditing(undefined);
       return true;
     }
-    const parsed = parseCellInput(current.text, column.type, BOOLEAN_WORDS);
+    const previous = valueAt(rowId, column.id);
+    const parsed = format.parse(current.text, column.type, previous);
     if (!parsed.ok) {
-      setEditing({ ...current, error: parsed.error });
+      setEditing({ row: current.row, col: current.col, text: current.text, error: parsed.error });
+      return false;
+    }
+    if (parsed.hint !== undefined && !confirm && current.hint === undefined) {
+      setEditing({ row: current.row, col: current.col, text: current.text, hint: parsed.hint });
       return false;
     }
     setEditing(undefined);
-    if (!sameValue(parsed.value, valueAt(rowId, column.id))) {
+    if (!sameValue(parsed.value, previous)) {
       onEdit([{ rowId, columnId: column.id, value: parsed.value }]);
     }
     return true;
+  };
+
+  /** Where Tab goes from a position: past the merge it is in, or out of the grid at the edge. */
+  const tabFrom = (position: Position, back: boolean): Position | undefined => {
+    const merge = mergeAt(merges, position.row, position.col);
+    const edge =
+      merge === undefined ? position : { row: position.row, col: back ? merge.left : merge.right };
+    const next = tabTarget(edge, back, bounds);
+    return next === undefined ? undefined : snapToAnchor(merges, next);
   };
 
   const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -287,18 +445,20 @@ export function Grid({
     if (command === undefined) return;
     const { active } = selection;
     switch (command.kind) {
-      case 'move':
-        show(moveSelection(selection, command, command.extend, bounds));
+      case 'move': {
+        const next = stepFrom(merges, active, command, bounds);
+        show(command.extend ? { anchor: selection.anchor, active: next } : selectCell(next));
         break;
+      }
       case 'tab': {
-        const next = tabTarget(active, command.back, bounds);
+        const next = tabFrom(active, command.back);
         // At the end of the row Tab leaves the grid, as it does everywhere else.
         if (next === undefined) return;
         show(selectCell(next));
         break;
       }
       case 'enter':
-        show(selectCell(enterTarget(active, command.back, bounds)));
+        show(selectCell(stepFrom(merges, active, { row: command.back ? -1 : 1, col: 0 }, bounds)));
         break;
       case 'edit':
         startEditing(active, command.text);
@@ -308,7 +468,9 @@ export function Grid({
         show(selectCell(active));
         break;
       case 'openLink': {
-        const href = firstLink(displayText(valueOf(active), words));
+        const column = columns[active.col];
+        if (column === undefined) return;
+        const href = firstLink(format.display(valueOf(active), column));
         if (href === undefined) return;
         setLinkHref(href);
         break;
@@ -328,12 +490,12 @@ export function Grid({
       focusGrid();
       return;
     }
-    if (!commitEditing()) return;
+    if (!commitEditing(false)) return;
     const position = { row: current.row, col: current.col };
     const next =
       command.then === 'enter'
-        ? enterTarget(position, command.back, bounds)
-        : (tabTarget(position, command.back, bounds) ?? position);
+        ? stepFrom(merges, position, { row: command.back ? -1 : 1, col: 0 }, bounds)
+        : (tabFrom(position, command.back) ?? position);
     show(selectCell(next));
     focusGrid();
   };
@@ -353,7 +515,7 @@ export function Grid({
     if (current !== undefined) {
       if (current.row === position.row && current.col === position.col) return;
       // An edit that is not valid stays open, with its error, until fixed or cancelled.
-      if (!commitEditing()) return;
+      if (!commitEditing(true)) return;
     }
     show(event.shiftKey ? { anchor: selection.anchor, active: position } : selectCell(position));
     dragging.current = true;
@@ -372,6 +534,51 @@ export function Grid({
     if (position !== undefined && editingRef.current === undefined) startEditing(position);
   };
 
+  // ---- resizing by dragging a header's edge ---------------------------------------------------
+
+  const resizeRef = useRef<Resize | undefined>(undefined);
+  const setResizing = (next: Resize | undefined) => {
+    resizeRef.current = next;
+    setResize(next);
+  };
+  const resizeHandlers = (kind: 'column' | 'row', index: number) => {
+    const [min, max] =
+      kind === 'column' ? [minColumnWidth, maxColumnWidth] : [minRowHeight, maxRowHeight];
+    const along = (event: PointerEvent) => (kind === 'column' ? event.clientX : event.clientY);
+    return {
+      kind,
+      onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const start = kind === 'column' ? columnWidth(index) : rowSize(index);
+        setResizing({ kind, index, origin: along(event), start, size: start });
+      },
+      onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
+        const current = resizeRef.current;
+        if (current === undefined) return;
+        const size = clampSize(current.start + along(event) - current.origin, min, max);
+        if (size !== current.size) setResizing({ ...current, size });
+      },
+      onPointerUp: () => {
+        const current = resizeRef.current;
+        setResizing(undefined);
+        if (current === undefined || current.size === current.start) return;
+        if (kind === 'column') {
+          const column = columns[index];
+          if (column !== undefined) onResizeColumn?.(column.id, current.size);
+        } else {
+          const row = rows[index];
+          if (row !== undefined) onResizeRow?.(row.id, current.size);
+        }
+      },
+      onPointerCancel: () => {
+        setResizing(undefined);
+      },
+    };
+  };
+
   // Copy and paste come as document events: with nothing selected on the page, browsers send
   // them to the document rather than to the focused grid. They apply while the grid has focus
   // (not while a cell's editor does, which keeps the browser's own copy and paste).
@@ -383,7 +590,7 @@ export function Grid({
     clipboard.current = {
       copy: (data) => {
         if (empty) return false;
-        data.setData('text/plain', copyRange(range, columns, rows, valueAt, words));
+        data.setData('text/plain', copyRange(range, columns, rows, valueAt, format));
         return true;
       },
       paste: (data) => {
@@ -394,7 +601,8 @@ export function Grid({
           columns,
           rows,
           valueAt,
-          BOOLEAN_WORDS,
+          format,
+          (row, col) => isCovered(merges, row, col),
         );
         if (result.edits.length > 0) onEdit(result.edits);
         if (result.area !== undefined) {
@@ -405,7 +613,11 @@ export function Grid({
             active: { row: top, col: left },
           });
         }
-        setStatus(result.skipped > 0 ? t('grid.paste.skipped', { count: result.skipped }) : '');
+        const notes = [
+          result.skipped > 0 ? t('grid.paste.skipped', { count: result.skipped }) : '',
+          result.ambiguous > 0 ? t('grid.paste.ambiguous', { count: result.ambiguous }) : '',
+        ];
+        setStatus(notes.filter((note) => note !== '').join(' '));
         return true;
       },
     };
@@ -425,21 +637,149 @@ export function Grid({
     };
   }, []);
 
+  // ---- rendering --------------------------------------------------------------------------------
+
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualColumns = columnVirtualizer.getVirtualItems();
-  const totalWidth = ROW_HEADER_WIDTH + columnVirtualizer.getTotalSize();
+  const totalWidth = headerWidth + frozenWidth + columnVirtualizer.getTotalSize();
   const cellId = (row: number, col: number) => `${gridId}-cell-${String(row)}-${String(col)}`;
+  const rowShown = (row: number) => row < fr || virtualRows.some((item) => item.index === row - fr);
+  const columnShown = (col: number) =>
+    col < fc || virtualColumns.some((item) => item.index === col - fc);
   const activeRendered =
     !empty &&
     editing === undefined &&
-    virtualRows.some((item) => item.index === selection.active.row) &&
-    virtualColumns.some((item) => item.index === selection.active.col);
+    rowShown(selection.active.row) &&
+    columnShown(selection.active.col);
+
+  /** The span in px of a merged cell along one axis, from its first to its last index. */
+  const spanOf = (first: number, last: number, sizeOf: (index: number) => number): number => {
+    let total = 0;
+    for (let index = first; index <= last; index += 1) total += sizeOf(index);
+    return total;
+  };
+
+  /** One gridcell, at `left` px in its row (or its container, for frozen columns). */
+  const renderCell = (rowIndex: number, row: GridRow, col: number, left: number): ReactNode => {
+    const column = columns[col];
+    if (column === undefined || isCovered(merges, rowIndex, col)) return null;
+    const merge = mergeAt(merges, rowIndex, col);
+    const value = valueAt(row.id, column.id);
+    const css = cellCssOf(styleAt?.(row.id, column.id));
+    const active = !empty && selection.active.row === rowIndex && selection.active.col === col;
+    const cellEditing = editing?.row === rowIndex && editing.col === col ? editing : undefined;
+    const classes = [
+      'grid__cell',
+      isNumeric(value) ? 'grid__cell--number' : '',
+      merge === undefined ? '' : 'grid__cell--merged',
+      active ? 'grid__cell--active' : '',
+      cellEditing === undefined ? '' : 'grid__cell--editing',
+      ...css.classNames,
+    ].filter((name) => name !== '');
+    const style: CSSProperties = {
+      ...css.style,
+      left,
+      width: merge === undefined ? columnWidth(col) : spanOf(merge.left, merge.right, columnWidth),
+      ...(merge === undefined ? {} : { height: spanOf(merge.top, merge.bottom, rowSize) }),
+    };
+    return (
+      <div
+        key={column.id}
+        id={cellId(rowIndex, col)}
+        role="gridcell"
+        aria-colindex={col + 2}
+        aria-rowspan={merge === undefined ? undefined : merge.bottom - merge.top + 1}
+        aria-colspan={merge === undefined ? undefined : merge.right - merge.left + 1}
+        aria-selected={!empty && inRange(range, rowIndex, col)}
+        data-row={rowIndex}
+        data-col={col}
+        className={classes.join(' ')}
+        style={style}
+      >
+        {cellEditing === undefined ? (
+          <CellText text={format.display(value, column)} onOpenLink={setLinkHref} />
+        ) : (
+          <CellEditor
+            editing={cellEditing}
+            label={t('grid.edit.label', {
+              column: column.name,
+              row: row.name ?? rowIndex + 1,
+            })}
+            noteId={`${cellId(rowIndex, col)}-note`}
+            t={t}
+            onChange={(text) => {
+              setEditing({ row: rowIndex, col, text });
+            }}
+            onKeyDown={onEditorKeyDown}
+            onBlur={() => {
+              // Leaving the cell saves a valid edit; one that is not valid stays.
+              commitEditing(true);
+            }}
+          />
+        )}
+      </div>
+    );
+  };
+
+  /** The frozen columns of a row: a sticky strip that stays at the left when scrolling. */
+  const frozenStrip = (children: ReactNode): ReactNode =>
+    fc === 0 ? null : (
+      <div
+        role="presentation"
+        className="grid__frozen"
+        style={{ left: headerWidth, width: frozenWidth }}
+      >
+        {children}
+      </div>
+    );
+
+  const renderRowContent = (rowIndex: number, row: GridRow): ReactNode => (
+    <>
+      <div
+        role="rowheader"
+        aria-colindex={1}
+        className="grid__row-header"
+        style={{ width: headerWidth }}
+      >
+        <span className="grid__text">{row.name ?? rowIndex + 1}</span>
+        {onResizeRow === undefined ? null : <ResizeHandle {...resizeHandlers('row', rowIndex)} />}
+      </div>
+      {frozenStrip(
+        Array.from({ length: fc }, (_, col) =>
+          renderCell(rowIndex, row, col, columnOffsets[col] ?? 0),
+        ),
+      )}
+      {virtualColumns.map((item) => renderCell(rowIndex, row, item.index + fc, item.start))}
+    </>
+  );
+
+  const columnHeader = (col: number, left: number): ReactNode => {
+    const column = columns[col];
+    if (column === undefined) return null;
+    return (
+      <div
+        key={column.id}
+        role="columnheader"
+        aria-colindex={col + 2}
+        className="grid__column-header"
+        style={{ left, width: columnWidth(col) }}
+      >
+        <span className="grid__text">{column.name}</span>
+        {onResizeColumn === undefined ? null : <ResizeHandle {...resizeHandlers('column', col)} />}
+      </div>
+    );
+  };
+
+  const rowClass = (rowIndex: number, extra: string): string =>
+    ['grid__row', extra, editing?.row === rowIndex ? 'grid__row--editing' : '']
+      .filter((name) => name !== '')
+      .join(' ');
 
   return (
     <div className="grid-view">
       <div
         ref={scrollRef}
-        className="grid"
+        className={resize === undefined ? 'grid' : `grid grid--resizing-${resize.kind}`}
         role="grid"
         aria-label={label}
         aria-rowcount={rows.length + 1}
@@ -458,7 +798,7 @@ export function Grid({
         <div
           role="rowgroup"
           className="grid__head"
-          style={{ width: totalWidth, height: rowHeight }}
+          style={{ width: totalWidth, height: headHeight }}
         >
           <div
             role="row"
@@ -470,105 +810,49 @@ export function Grid({
               role="columnheader"
               aria-colindex={1}
               className="grid__corner"
-              style={{ width: ROW_HEADER_WIDTH }}
+              style={{ width: headerWidth }}
             >
               <span className="visually-hidden">{t('grid.rowNumber')}</span>
             </div>
-            {virtualColumns.map((item) => (
-              <div
-                key={columns[item.index]?.id ?? item.index}
-                role="columnheader"
-                aria-colindex={item.index + 2}
-                className="grid__column-header"
-                style={{ left: item.start, width: item.size }}
-              >
-                {columns[item.index]?.name}
-              </div>
-            ))}
+            {frozenStrip(
+              Array.from({ length: fc }, (_, col) => columnHeader(col, columnOffsets[col] ?? 0)),
+            )}
+            {virtualColumns.map((item) => columnHeader(item.index + fc, item.start))}
           </div>
+          {rows.slice(0, fr).map((row, rowIndex) => (
+            <div
+              key={row.id}
+              role="row"
+              aria-rowindex={rowIndex + 2}
+              className={rowClass(rowIndex, 'grid__row--frozen')}
+              style={{ width: totalWidth, height: rowSize(rowIndex) }}
+            >
+              {renderRowContent(rowIndex, row)}
+            </div>
+          ))}
         </div>
         <div
           role="rowgroup"
           className="grid__body"
           style={{ width: totalWidth, height: rowVirtualizer.getTotalSize() }}
         >
-          {virtualRows.map((rowItem) => {
-            const row = rows[rowItem.index];
+          {virtualRows.map((item) => {
+            const rowIndex = item.index + fr;
+            const row = rows[rowIndex];
             if (row === undefined) return null;
-            const rowEditing = editing?.row === rowItem.index;
             return (
               <div
                 key={row.id}
                 role="row"
-                aria-rowindex={rowItem.index + 2}
-                className={rowEditing ? 'grid__row grid__row--editing' : 'grid__row'}
+                aria-rowindex={rowIndex + 2}
+                className={rowClass(rowIndex, '')}
                 style={{
-                  transform: `translateY(${String(rowItem.start - rowHeight)}px)`,
+                  transform: `translateY(${String(item.start - headHeight)}px)`,
                   width: totalWidth,
-                  height: rowItem.size,
+                  height: item.size,
                 }}
               >
-                <div
-                  role="rowheader"
-                  aria-colindex={1}
-                  className="grid__row-header"
-                  style={{ width: ROW_HEADER_WIDTH }}
-                >
-                  {rowItem.index + 1}
-                </div>
-                {virtualColumns.map((columnItem) => {
-                  const column = columns[columnItem.index];
-                  if (column === undefined) return null;
-                  const { index: col } = columnItem;
-                  const value = valueAt(row.id, column.id);
-                  const active =
-                    !empty &&
-                    selection.active.row === rowItem.index &&
-                    selection.active.col === col;
-                  const cellEditing = rowEditing && editing.col === col ? editing : undefined;
-                  const classes = [
-                    'grid__cell',
-                    isNumeric(value) ? 'grid__cell--number' : '',
-                    active ? 'grid__cell--active' : '',
-                    cellEditing === undefined ? '' : 'grid__cell--editing',
-                  ].filter((name) => name !== '');
-                  return (
-                    <div
-                      key={column.id}
-                      id={cellId(rowItem.index, col)}
-                      role="gridcell"
-                      aria-colindex={col + 2}
-                      aria-selected={!empty && inRange(range, rowItem.index, col)}
-                      data-row={rowItem.index}
-                      data-col={col}
-                      className={classes.join(' ')}
-                      style={{ left: columnItem.start, width: columnItem.size }}
-                    >
-                      {cellEditing === undefined ? (
-                        <CellText text={displayText(value, words)} onOpenLink={setLinkHref} />
-                      ) : (
-                        <CellEditor
-                          editing={cellEditing}
-                          label={t('grid.edit.label', {
-                            column: column.name,
-                            row: rowItem.index + 1,
-                          })}
-                          errorId={`${cellId(rowItem.index, col)}-error`}
-                          words={words}
-                          t={t}
-                          onChange={(text) => {
-                            setEditing({ row: rowItem.index, col, text });
-                          }}
-                          onKeyDown={onEditorKeyDown}
-                          onBlur={() => {
-                            // Leaving the grid saves a valid edit; one that is not valid stays.
-                            commitEditing();
-                          }}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+                {renderRowContent(rowIndex, row)}
               </div>
             );
           })}

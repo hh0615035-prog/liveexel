@@ -38,6 +38,8 @@ const inverseOf = (operation: Operation, identity: OperationIdentity): Operation
     case 'changeColumnType':
     case 'setColumnWidth':
     case 'setColumnFormat':
+    case 'renameRow':
+    case 'setRowHeight':
       return { ...swap(operation), id, at };
     case 'addTable':
       return { ...operation, id, at, kind: 'removeTable' };

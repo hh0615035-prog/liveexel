@@ -1,10 +1,45 @@
 import { useI18n } from '../i18n/I18nProvider.js';
 import { Tabs } from '../ui/Tabs.js';
 import { EmptyState } from '../ui/states.js';
+import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
+import { selectTables } from '../workbook/selectors.js';
 
-/** The workbook's tables and custom blocks (empty until later steps fill them). */
-export function LeftPanel() {
+export interface LeftPanelProps {
+  /** The table shown in the main area. */
+  readonly openTableId?: string | undefined;
+  readonly onOpenTable?: (tableId: string) => void;
+}
+
+/** The loaded workbook's tables, as buttons that open them. */
+function TableList({ openTableId, onOpenTable }: LeftPanelProps) {
   const { t } = useI18n();
+  const tables = useWorkbook(selectTables);
+  if (tables.length === 0) return <EmptyState message="leftPanel.tables.empty" />;
+  const open = openTableId ?? tables[0]?.id;
+  return (
+    <ul className="table-list" aria-label={t('leftPanel.tables.list')}>
+      {tables.map((table) => (
+        <li key={table.id}>
+          <button
+            type="button"
+            className="table-list__item"
+            aria-current={table.id === open ? 'true' : undefined}
+            onClick={() => {
+              onOpenTable?.(table.id);
+            }}
+          >
+            {table.name}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The workbook's tables and custom blocks. */
+export function LeftPanel({ openTableId, onOpenTable }: LeftPanelProps) {
+  const { t } = useI18n();
+  const store = useOptionalWorkbookStore();
   return (
     <aside className="left-panel" aria-label={t('leftPanel.label')}>
       <Tabs
@@ -13,7 +48,15 @@ export function LeftPanel() {
           {
             value: 'tables',
             label: t('leftPanel.tabs.tables'),
-            content: <EmptyState message="leftPanel.tables.empty" />,
+            content:
+              store === undefined ? (
+                <EmptyState message="leftPanel.tables.empty" />
+              ) : (
+                <TableList
+                  openTableId={openTableId}
+                  {...(onOpenTable === undefined ? {} : { onOpenTable })}
+                />
+              ),
           },
           {
             value: 'blocks',

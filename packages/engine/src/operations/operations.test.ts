@@ -261,6 +261,9 @@ const operations: readonly [string, Operation][] = [
       cells: [pricesTable.cells[2]],
     }),
   ],
+  ['name a row', op('renameRow', { tableId: 't1', rowId: 'r1', from: null, to: 'Opening' })],
+  ['set a row height', op('setRowHeight', { tableId: 't1', rowId: 'r1', from: null, to: 44 })],
+  ['reset a row height', op('setRowHeight', { tableId: 't1', rowId: 'r2', from: 30, to: null })],
   [
     'merge cells (anchor keeps its value)',
     op('mergeCells', {
@@ -313,6 +316,35 @@ describe('applyOperation and invertOperation', () => {
     if (create === undefined) throw new Error('no operation');
     const cells = tableOf(applied(applyOperation(workbook, create)))?.cells.map((cell) => cell.id);
     expect(cells).toEqual(['a1', 'b1', 'n1', 'c2', 'b3']);
+  });
+
+  it('names rows and sets their heights, dropping a field set to null', () => {
+    const named = applied(
+      applyOperation(
+        workbook,
+        op('renameRow', { tableId: 't1', rowId: 'r2', from: null, to: 'Opening' }),
+      ),
+    );
+    expect(tableOf(named)?.rows[1]).toStrictEqual({ id: 'r2', height: 30, name: 'Opening' });
+    const taller = applied(
+      applyOperation(named, op('setRowHeight', { tableId: 't1', rowId: 'r2', from: 30, to: 48 })),
+    );
+    expect(tableOf(taller)?.rows[1]).toStrictEqual({ id: 'r2', height: 48, name: 'Opening' });
+    const reset = applied(
+      applyOperation(
+        taller,
+        op('setRowHeight', { tableId: 't1', rowId: 'r2', from: 48, to: null }),
+      ),
+    );
+    expect(tableOf(reset)?.rows[1]).toStrictEqual({ id: 'r2', name: 'Opening' });
+    const unnamed = applied(
+      applyOperation(
+        reset,
+        op('renameRow', { tableId: 't1', rowId: 'r2', from: 'Opening', to: null }),
+      ),
+    );
+    expect(tableOf(unnamed)?.rows[1]).toStrictEqual({ id: 'r2' });
+    expect(tableOf(unnamed)?.rows[0]).toBe(tableOf(workbook)?.rows[0]);
   });
 
   it('drops the merges field when the last merge goes', () => {
@@ -434,6 +466,24 @@ describe('rules: typed errors instead of applying', () => {
       'a stale name',
       workbook,
       op('renameTable', { tableId: 't1', from: 'Old', to: 'New' }),
+      { code: 'Conflict', field: 'from' },
+    ],
+    [
+      'renaming an unknown row',
+      workbook,
+      op('renameRow', { tableId: 't1', rowId: 'r9', from: null, to: 'Total' }),
+      { code: 'NotFound', entity: 'row', id: 'r9' },
+    ],
+    [
+      'a stale row name',
+      workbook,
+      op('renameRow', { tableId: 't1', rowId: 'r1', from: 'Old', to: 'New' }),
+      { code: 'Conflict', field: 'from' },
+    ],
+    [
+      'a stale row height',
+      workbook,
+      op('setRowHeight', { tableId: 't1', rowId: 'r1', from: 30, to: 40 }),
       { code: 'Conflict', field: 'from' },
     ],
     [

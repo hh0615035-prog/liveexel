@@ -8,7 +8,6 @@ import {
   cellChoices,
   defaultChoice,
   describeNode,
-  portTypeLabel,
   shorten,
 } from './describe.js';
 
@@ -41,13 +40,6 @@ describe('shorten', () => {
   });
 });
 
-describe('port type labels', () => {
-  it('reads a column type as the column type menu does, and any as its own word', () => {
-    expect(portTypeLabel('currency', t)).toBe(t('columnType.currency'));
-    expect(portTypeLabel('any', t)).toBe(t('schema.type.any'));
-  });
-});
-
 describe('describeNode', () => {
   const described = (value: object) => describeNode(node(value), t, cellLabel, show);
 
@@ -73,11 +65,20 @@ describe('describeNode', () => {
     );
   });
 
-  it('shows a comment’s text, shortened', () => {
-    const long = 'n'.repeat(MAX_SUMMARY_LENGTH + 10);
-    expect(described({ id: 'n', kind: 'comment', config: { text: long } }).summary).toBe(
-      shorten(long),
-    );
+  it('shows a comment’s whole text, since the node shows it as a note', () => {
+    const long = `${'n'.repeat(MAX_SUMMARY_LENGTH + 10)}\nsecond line`;
+    expect(described({ id: 'n', kind: 'comment', config: { text: long } })).toEqual({
+      label: t('schema.kind.comment'),
+      summary: long,
+    });
+  });
+
+  it('shortens a long constant and long settings', () => {
+    const text = 'v'.repeat(MAX_SUMMARY_LENGTH + 5);
+    expect(
+      described({ id: 'c', kind: 'constant', config: { value: { type: 'text', value: text } } })
+        .summary,
+    ).toHaveLength(MAX_SUMMARY_LENGTH);
   });
 
   it('shows other settings as JSON', () => {
@@ -99,11 +100,26 @@ describe('cell choices', () => {
       ref: {
         kind: 'cell',
         id: 'prices-item-1',
-        label: t('describe.cell', { table: 'Prices', column: 'Item', row: 1 }),
+        label: t('flow.reference', { table: 'Prices', field: 'Item', row: 1 }),
       },
       type: 'text',
     });
+    expect(choices[0]?.ref.label).toBe('Prices.Item, row 1');
     expect(choices.find((choice) => choice.ref.id === 'order-total-2')?.type).toBe('currency');
+  });
+
+  it('skips a stored cell whose row or column is gone', () => {
+    const [first, ...rest] = sampleWorkbook.tables;
+    if (first === undefined) throw new Error('sample has no table');
+    const fewer = {
+      ...sampleWorkbook,
+      tables: [{ ...first, rows: first.rows.slice(1) }, ...rest],
+    };
+    const ids = cellChoices(fewer, t).map((choice) => choice.ref.id);
+    const gone = first.cells.filter((cell) => cell.rowId === first.rows[0]?.id);
+    expect(gone.length).toBeGreaterThan(0);
+    for (const cell of gone) expect(ids).not.toContain(cell.id);
+    expect(ids).toHaveLength(cellChoices(sampleWorkbook, t).length - gone.length);
   });
 
   it('points a new reference at the preferred cell, else the first cell not being edited', () => {

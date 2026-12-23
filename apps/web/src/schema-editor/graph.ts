@@ -12,7 +12,14 @@ import {
   type Port,
   type PortType,
 } from '@livetables/contracts';
-import { isBlockKind, nodePorts, prepareBlock, type PortTypes } from '@livetables/engine';
+import {
+  blockKinds,
+  isBlockKind,
+  nodePorts,
+  prepareBlock,
+  type BlockKind,
+  type PortTypes,
+} from '@livetables/engine';
 
 export const EMPTY_SCHEMA: CellSchema = { schemaVersion: 1, nodes: [], edges: [] };
 
@@ -26,22 +33,22 @@ export const sameSchema = (a: CellSchema | null, b: CellSchema | null): boolean 
 
 // ---- adding nodes -----------------------------------------------------------------------------
 
-/** The kinds the palette adds. Other kinds (bodies, external calls) show and keep their config. */
-export const PALETTE_KINDS = [
+/** Kinds outside the block registry that the editor adds itself. */
+export const EDITOR_KINDS = [
   'constant',
   'cellRef',
-  'math',
-  'logic',
-  'switch',
-  'aggregate',
-  'convert',
-  'ifEmpty',
-  'clock',
   'setStyle',
   'sendToCell',
   'comment',
 ] as const satisfies readonly NodeKind[];
-export type PaletteKind = (typeof PALETTE_KINDS)[number];
+export type EditorKind = (typeof EDITOR_KINDS)[number];
+
+/**
+ * The kinds the palette adds: the editor's own, then every block of the engine's registry. Other
+ * kinds (bodies, external calls, custom blocks) show and keep their config.
+ */
+export type PaletteKind = EditorKind | BlockKind;
+export const PALETTE_KINDS: readonly PaletteKind[] = [...EDITOR_KINDS, ...blockKinds];
 
 /** Kinds that point at a cell (what they read, or the effect's target). */
 export const REFERENCE_KINDS: ReadonlySet<NodeKind> = new Set([
@@ -112,19 +119,32 @@ export const portTypeOf = (types: PortTypes): PortType => {
   return types[0] ?? 'any';
 };
 
+/**
+ * A declared type the engine's types still allow: a narrower declaration is kept, and a declared
+ * `any` gives way to the engine's single type.
+ */
+const stillAllowed = (declared: PortType, types: PortTypes): boolean =>
+  types === 'any' || (types as readonly string[]).includes(declared);
+
 const portsFrom = (
   specs: readonly { readonly key: string; readonly types: PortTypes }[],
   previous: readonly Port[],
 ): Port[] =>
-  specs.map((spec) => ({
-    key: spec.key,
-    type: previous.find((port) => port.key === spec.key)?.type ?? portTypeOf(spec.types),
-  }));
+  specs.map((spec) => {
+    const declared = previous.find((port) => port.key === spec.key)?.type;
+    return {
+      key: spec.key,
+      type:
+        declared !== undefined && stillAllowed(declared, spec.types)
+          ? declared
+          : portTypeOf(spec.types),
+    };
+  });
 
 /**
  * A node with its declared ports matching its config: a registry block's ports (keeping the
- * declared type of a port that stays), the value of a constant, a cell reference's type. Other
- * kinds keep the ports they declare.
+ * declared type of a port that stays, while its config still allows that type), the value of a
+ * constant, a cell reference's type. Other kinds keep the ports they declare.
  */
 export const withPorts = (node: SchemaNode, referenceType?: PortType): SchemaNode => {
   if (isBlockKind(node.kind)) {
@@ -279,10 +299,6 @@ export const removeElements = (
 
 // ---- node settings ----------------------------------------------------------------------------
 
-export type ConfigResult =
-  | { readonly ok: true; readonly schema: CellSchema }
-  | { readonly ok: false; readonly problem: 'json' | 'invalid' | 'unknownNode' };
-
 /** Edges whose ports still exist (after a node's ports changed). */
 const connectedEdges = (schema: CellSchema): Edge[] => {
   const ports = new Map(schema.nodes.map((node) => [node.id, nodePorts(node)]));
@@ -294,31 +310,10 @@ const connectedEdges = (schema: CellSchema): Edge[] => {
 };
 
 /** The schema with a node replaced (checked by the contracts), keeping only edges that fit. */
-const replaceNode = (schema: CellSchema, node: SchemaNode): CellSchema => {
+export const replaceNode = (schema: CellSchema, node: SchemaNode): CellSchema => {
   const nodes = schema.nodes.map((candidate) => (candidate.id === node.id ? node : candidate));
   const next = { ...schema, nodes };
   return CellSchema.parse({ ...next, edges: connectedEdges(next) });
-};
-
-/**
- * The schema with a node's config replaced by JSON text. The config must fit the node's kind
- * (and, for registry blocks, the block's own rules); edges to ports that are gone are dropped.
- */
-export const withConfigText = (schema: CellSchema, nodeId: string, text: string): ConfigResult => {
-  const node = schema.nodes.find((candidate) => candidate.id === nodeId);
-  if (node === undefined) return { ok: false, problem: 'unknownNode' };
-  let config: unknown;
-  try {
-    config = JSON.parse(text);
-  } catch {
-    return { ok: false, problem: 'json' };
-  }
-  const parsed = SchemaNode.safeParse({ ...node, config });
-  if (!parsed.success) return { ok: false, problem: 'invalid' };
-  if (isBlockKind(parsed.data.kind) && !prepareBlock(parsed.data).ok) {
-    return { ok: false, problem: 'invalid' };
-  }
-  return { ok: true, schema: replaceNode(schema, withPorts(parsed.data)) };
 };
 
 /** The schema with a reference node pointing at another cell (of column type `type`). */

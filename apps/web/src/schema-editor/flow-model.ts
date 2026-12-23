@@ -1,32 +1,45 @@
 // A cell schema as React Flow nodes and edges, and React Flow's connections back as schema edges.
 // Pure: what each node shows (its label and summary) is passed in already in words.
-import { Edge, type CellSchema, type PortType, type SchemaNode } from '@livetables/contracts';
-import { nodePorts } from '@livetables/engine';
+import { Edge, type CellSchema, type SchemaNode } from '@livetables/contracts';
+import { nodePorts, type PortTypes, type SchemaPortTypes } from '@livetables/engine';
 import type { Connection, Edge as FlowEdge, Node as FlowNode } from '@xyflow/react';
 import { edgeIdsOf, type Point } from './graph.js';
 
-/** A port as a node shows it: its key, and the type it declares (`any` when it declares none). */
+/** A port as a node shows it: its key, and the types it makes (output) or accepts (input). */
 export interface ShownPort {
   readonly key: string;
-  readonly type: PortType;
+  readonly types: PortTypes;
 }
 
-/** The ports a node is connected by: the engine's ports, typed by what the node declares. */
+/** Every port is typed `any`, as for a node shown without its workbook. */
+export const UNTYPED: SchemaPortTypes = { output: () => 'any', input: () => 'any' };
+
+/** The ports a node is connected by (the engine's ports), with the engine's types. */
 export const shownPorts = (
   node: SchemaNode,
+  types: SchemaPortTypes = UNTYPED,
 ): { readonly inputs: ShownPort[]; readonly outputs: ShownPort[] } => {
   const ports = nodePorts(node);
-  const typed = (keys: readonly string[], declared: SchemaNode['inputs']) =>
-    keys.map((key) => ({ key, type: declared.find((port) => port.key === key)?.type ?? 'any' }));
-  return { inputs: typed(ports.inputs, node.inputs), outputs: typed(ports.outputs, node.outputs) };
+  return {
+    inputs: ports.inputs.map((key) => ({
+      key,
+      types: types.input({ nodeId: node.id, port: key }),
+    })),
+    outputs: ports.outputs.map((key) => ({
+      key,
+      types: types.output({ nodeId: node.id, port: key }),
+    })),
+  };
 };
 
 export type SchemaNodeData = {
   readonly nodeId: string;
   /** The kind, in words. */
   readonly label: string;
-  /** What the node does, in short (its value, its cell, its operator). */
+  /** What the node does, in short (its value, its cell, its operator); a comment's whole text. */
   readonly summary: string;
+  /** Comments show as notes, with no ports. */
+  readonly comment: boolean;
   readonly inputs: readonly ShownPort[];
   readonly outputs: readonly ShownPort[];
 };
@@ -49,6 +62,7 @@ export const flowNodesOf = (
   schema: CellSchema,
   view: FlowView,
   describe: (node: SchemaNode) => { readonly label: string; readonly summary: string },
+  types: SchemaPortTypes = UNTYPED,
 ): SchemaFlowNode[] =>
   schema.nodes.map((node) => {
     const measured = view.measured.get(node.id);
@@ -57,7 +71,12 @@ export const flowNodesOf = (
       type: 'schema',
       position: view.positions.get(node.id) ?? { x: 0, y: 0 },
       selected: view.selected.has(node.id),
-      data: { nodeId: node.id, ...describe(node), ...shownPorts(node) },
+      data: {
+        nodeId: node.id,
+        ...describe(node),
+        comment: node.kind === 'comment',
+        ...shownPorts(node, types),
+      },
       ...(measured === undefined ? {} : { measured }),
     };
   });

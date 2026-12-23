@@ -56,19 +56,24 @@ export function TextField({
   );
 }
 
-/** Several lines of text, such as JSON. Spell checking is off: the text is code, not prose. */
+/**
+ * Several lines of text, such as JSON. Spell checking is off unless asked for: by default the
+ * text is code, not prose.
+ */
 export function TextAreaField({
   label,
   value,
   onChange,
   error,
   rows = 6,
+  spellCheck = false,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly rows?: number;
+  readonly spellCheck?: boolean;
 }) {
   const id = useId();
   return (
@@ -76,7 +81,7 @@ export function TextAreaField({
       <textarea
         id={id}
         rows={rows}
-        spellCheck={false}
+        spellCheck={spellCheck}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);

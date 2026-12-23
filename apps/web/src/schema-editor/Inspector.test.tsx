@@ -1,25 +1,31 @@
-import { PortRef, type CellSchema } from '@livetables/contracts';
+import { CellId, PortRef, SchemaNode, type CellSchema } from '@livetables/contracts';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider.js';
 import { translate, type MessageKey } from '../i18n/translate.js';
+import { TooltipProvider } from '../ui/Tooltip.js';
+import { WorkbookProvider } from '../workbook/WorkbookProvider.js';
 import { sampleWorkbook } from '../workbook/sample-workbook.js';
+import { createWorkbookStore } from '../workbook/store.js';
+import { counterIdentity } from '../workbook/test-kit.js';
 import { storedSchemaAt } from './apply.js';
-import { KIND_LABELS, cellChoices } from './describe.js';
-import { PALETTE_KINDS, REFERENCE_KINDS } from './graph.js';
-import {
-  Inspector,
-  Palette,
-  sourceOptions,
-  sourceValue,
-  type InspectorProps,
-} from './Inspector.js';
+import { withPorts } from './graph.js';
+import { Inspector, sourceOptions, sourceValue, type InspectorProps } from './Inspector.js';
+import { portTypesIn, portTypesLabel } from './typing.js';
 
 const t = (key: MessageKey, params?: Record<string, string | number>) =>
   translate('en', key, params);
 const render = (node: ReactNode) =>
-  renderToStaticMarkup(<I18nProvider locale="en">{node}</I18nProvider>);
+  renderToStaticMarkup(
+    <I18nProvider locale="en">
+      <TooltipProvider>
+        <WorkbookProvider store={createWorkbookStore(sampleWorkbook, counterIdentity())}>
+          {node}
+        </WorkbookProvider>
+      </TooltipProvider>
+    </I18nProvider>,
+  );
 
 const TOTAL: CellSchema = (() => {
   const schema = storedSchemaAt(sampleWorkbook, {
@@ -31,25 +37,27 @@ const TOTAL: CellSchema = (() => {
   return schema;
 })();
 
+/** The sample total with a text constant added: its output does not fit a math input. */
+const WITH_TEXT: CellSchema = {
+  ...TOTAL,
+  nodes: [
+    ...TOTAL.nodes,
+    withPorts(
+      SchemaNode.parse({
+        id: 'words',
+        kind: 'constant',
+        kindVersion: 1,
+        inputs: [],
+        outputs: [],
+        config: { value: { type: 'text', value: 'many' } },
+      }),
+    ),
+  ],
+};
+
 const port = (nodeId: string, key: string) => PortRef.parse({ nodeId, port: key });
-const label = (nodeId: string, port: string) => `${nodeId}/${port}`;
-
-describe('Palette', () => {
-  it('offers a button per block kind, under a heading', () => {
-    const html = render(<Palette canReference onAdd={() => undefined} />);
-    expect(html).toMatch(/<section class="schema-palette" aria-labelledby="([^"]+)"><h3 id="\1"/);
-    for (const kind of PALETTE_KINDS) expect(html).toContain(`>${t(KIND_LABELS[kind])}</button>`);
-    expect(html).not.toContain('disabled');
-    expect(html).not.toContain(t('schema.palette.needsCell'));
-  });
-
-  it('turns off blocks that need a cell when there is none, and says why', () => {
-    const html = render(<Palette canReference={false} onAdd={() => undefined} />);
-    expect(html.match(/disabled=""/g)).toHaveLength(REFERENCE_KINDS.size);
-    expect(REFERENCE_KINDS.size).toBeGreaterThan(0);
-    expect(html).toContain(t('schema.palette.needsCell'));
-  });
-});
+const label = (nodeId: string, port: string, fits: boolean) =>
+  `${nodeId}/${port}${fits ? '' : ' (no fit)'}`;
 
 describe('sourceOptions', () => {
   it('offers nothing first, then every output that makes no loop', () => {
@@ -73,19 +81,33 @@ describe('sourceOptions', () => {
     expect(values).not.toContain('firstTwo.value');
   });
 
+  it('marks an output whose type does not fit the input, and only that one', () => {
+    const types = portTypesIn(WITH_TEXT, sampleWorkbook);
+    const options = sourceOptions(WITH_TEXT, port('all', 'right'), label, 'none', types);
+    expect(options).toContainEqual({ value: 'words.value', label: 'words/value (no fit)' });
+    expect(options).toContainEqual({ value: 'line1.value', label: 'line1/value' });
+    // Without types, everything fits.
+    expect(sourceOptions(WITH_TEXT, port('all', 'right'), label, 'none')).toContainEqual({
+      value: 'words.value',
+      label: 'words/value',
+    });
+  });
+
   it('names an output by node and port', () => {
     expect(sourceValue(port('line1', 'value'))).toBe('line1.value');
   });
 });
 
 describe('Inspector', () => {
-  const props = (selected: string[]): InspectorProps => ({
-    schema: TOTAL,
+  const props = (selected: string[], schema: CellSchema = TOTAL): InspectorProps => ({
+    schema,
     selected: new Set(selected),
-    choices: cellChoices(sampleWorkbook, t),
+    types: portTypesIn(schema, sampleWorkbook),
+    edited: CellId.parse('order-total-4'),
+    selectedCell: undefined,
     onTarget: () => undefined,
     onSource: () => undefined,
-    onConfig: () => ({ ok: false, problem: 'json' }),
+    onNode: () => undefined,
     onDelete: () => undefined,
   });
 
@@ -96,22 +118,43 @@ describe('Inspector', () => {
     );
   });
 
-  it('shows a math block’s inputs as lists, with what feeds each one', () => {
+  it('shows a math block’s typed inputs as lists, and its settings as a form', () => {
     const html = render(<Inspector {...props(['all'])} />);
+    const types = portTypesIn(TOTAL, sampleWorkbook);
+    const left = portTypesLabel(types.input(port('all', 'left')), t, 'en');
     expect(html).toContain(t('schema.inspector.title', { kind: t('schema.kind.math'), id: 'all' }));
-    expect(html).toContain(t('schema.inspector.input', { port: 'left' }));
-    expect(html).toContain(t('schema.inspector.input', { port: 'right' }));
+    expect(html).toContain(
+      t('schema.inspector.input', { port: 'left', types: left }).replaceAll('"', '&quot;'),
+    );
     expect(html).toMatch(/<option value="firstTwo.value" selected="">/);
     expect(html).not.toContain(t('schema.inspector.cell'));
-    expect(html).toContain(`>${t('schema.inspector.useConfig')}</button>`);
-    expect(html).toContain('&quot;op&quot;: &quot;add&quot;');
+    expect(html).toContain(t('schema.form.operation'));
+    expect(html).toMatch(new RegExp(`<option value="add" selected="">${t('schema.op.math.add')}`));
+    expect(html).not.toContain(t('schema.inspector.config'));
     expect(html).toContain(`>${t('schema.inspector.delete')}</button>`);
   });
 
-  it('lets a reference block pick its cell', () => {
+  it('marks an output that needs a convert block', () => {
+    const html = render(<Inspector {...props(['all'], WITH_TEXT)} />);
+    expect(html).toContain(
+      t('schema.inspector.needsConvert', {
+        source: t('schema.inspector.source', { node: 'words', port: 'value' }),
+      }),
+    );
+  });
+
+  it('lets a reference block pick its cell by table, field and row', () => {
     const html = render(<Inspector {...props(['line2'])} />);
-    expect(html).toContain(t('schema.inspector.cell'));
-    expect(html).toMatch(/<option value="order-total-2" selected="">/);
-    expect(html).not.toContain(t('schema.inspector.input', { port: 'left' }));
+    expect(html).toContain(`>${t('schema.inspector.cell')}</legend>`);
+    expect(html).toContain(
+      t('schema.reference.current', {
+        cell: t('flow.reference', { table: 'Order', field: 'Line total', row: 2 }),
+      }),
+    );
+    expect(html).toMatch(/<option value="order" selected="">Order<\/option>/);
+    expect(html).toMatch(/<option value="order-total" selected="">Line total<\/option>/);
+    expect(html).toMatch(/<option value="order-r2" selected="">/);
+    expect(html).not.toContain(t('schema.inspector.input', { port: 'left', types: '' }));
+    expect(html).not.toContain(t('schema.form.none'));
   });
 });

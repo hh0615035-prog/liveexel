@@ -1327,7 +1327,7 @@ body {
 }
 .schema-editor__graph {
   display: grid;
-  grid-template-columns: calc(var(--space-8) * 5) minmax(0, 1fr) calc(var(--space-8) * 9);
+  grid-template-columns: calc(var(--space-8) * 6) minmax(0, 1fr) calc(var(--space-8) * 9);
   gap: var(--space-3);
   min-height: 0;
 }
@@ -1365,29 +1365,174 @@ body {
   margin: 0 0 var(--space-2);
   color: var(--color-text-muted);
 }
+.schema-palette {
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* Fields in the narrow side panels fill the panel instead of their default width. */
+.schema-palette .field,
+.schema-inspector .field {
+  min-width: 0;
+}
+.schema-palette .field input:not([type='checkbox']):not([type='color']),
+.schema-inspector .field input:not([type='checkbox']):not([type='color']),
+.schema-inspector .field select,
+.schema-inspector .field textarea {
+  width: 100%;
+  min-width: 0;
+}
+.schema-palette__search {
+  margin-bottom: var(--space-2);
+}
+.schema-palette__group-title {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-small-size);
+  font-weight: 600;
+  text-transform: uppercase;
+}
 .schema-palette__list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: var(--space-1);
   margin: 0 0 var(--space-2);
   padding: 0;
   list-style: none;
 }
+.schema-editor__body--split .schema-palette__list {
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-8) * 4), 1fr));
+}
+.schema-palette .schema-palette__block {
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  width: 100%;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+.schema-palette__name {
+  font-weight: 600;
+}
+.schema-palette__description {
+  color: var(--color-text-muted);
+  font-size: var(--font-small-size);
+  font-weight: 400;
+  white-space: normal;
+}
+.schema-palette__block:disabled .schema-palette__description {
+  color: inherit;
+}
 .schema-inspector {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-2);
   min-width: 0;
   overflow-y: auto;
 }
+.schema-inspector > .field,
+.schema-inspector > fieldset,
+.schema-inspector > .schema-form__cases {
+  justify-self: stretch;
+}
 .schema-inspector__heading {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-weight: 600;
 }
-.schema-inspector__config {
+.schema-reference,
+.schema-form__style,
+.schema-form__case {
   display: grid;
   justify-items: start;
-  margin-bottom: var(--space-3);
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
 }
-.schema-inspector__config .field {
+.schema-reference > .field,
+.schema-form__style > .field,
+.schema-form__case > .field {
   justify-self: stretch;
+}
+.schema-reference legend,
+.schema-form__style legend,
+.schema-form__case legend {
+  padding: 0 var(--space-1);
+  font-weight: 600;
+}
+.schema-reference__current {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.schema-form__cases {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+.schema-form__cases > fieldset {
+  justify-self: stretch;
+}
+.schema-editor__refusal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.schema-editor__refusal p,
+.schema-editor__message p {
+  margin: 0;
+}
+.schema-run {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: var(--space-1) solid var(--color-accent);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.schema-run p {
+  margin: 0 0 var(--space-1);
+}
+.schema-run__value {
+  font-family: var(--font-data);
+  font-size: var(--font-data-size);
+}
+.schema-run__failed strong {
+  color: var(--color-status-error);
+}
+.schema-run__errors,
+.schema-run__others {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+/* Keys in a column as wide as the longest, descriptions beside them. */
+.shortcut-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  margin: 0;
+}
+.shortcut-list__item {
+  display: contents;
+}
+.shortcut-list dt {
+  white-space: nowrap;
+}
+.shortcut-list dd {
+  margin: 0;
+}
+kbd {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-small);
+  background: var(--color-surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-small-size);
 }
 
 /* React Flow draws with its own variables: they are pointed at the design tokens. */
@@ -1474,4 +1619,23 @@ body {
 }
 .schema-node__port-type {
   color: var(--color-text-muted);
+}
+/* A comment: a dashed note with its text, set apart by shape as well as color. */
+.schema-node--comment {
+  border-style: dashed;
+  background: var(--color-surface-sunken);
+}
+.schema-node--comment.schema-node--selected {
+  border-style: solid;
+}
+.schema-node__note {
+  display: -webkit-box;
+  margin: var(--space-1) 0 0;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
 }

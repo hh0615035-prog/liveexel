@@ -9,8 +9,8 @@ import {
   type SchemaNode,
   type Workbook,
 } from '@livetables/contracts';
+import { positionLabel } from '../canvas/flow.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
-import { TYPE_LABELS, cellLabelOf } from '../table/describe.js';
 
 export const KIND_LABELS: Readonly<Record<NodeKind, MessageKey>> = {
   constant: 'schema.kind.constant',
@@ -39,10 +39,10 @@ export const MAX_SUMMARY_LENGTH = 60;
 export const shorten = (text: string, max: number = MAX_SUMMARY_LENGTH): string =>
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 
-export const portTypeLabel = (type: PortType, t: Translate): string =>
-  type === 'any' ? t('schema.type.any') : t(TYPE_LABELS[type]);
-
-/** A node's kind and what it does, in short: its value, its cell, its text or its settings. */
+/**
+ * A node's kind and what it does, in short: its value, its cell or its settings. A comment's
+ * summary is its whole text (the node shows it as a note).
+ */
 export const describeNode = (
   node: SchemaNode,
   t: Translate,
@@ -66,7 +66,7 @@ export const describeNode = (
         summary: t('schema.summary.sends', { cell: cellLabel(node.config.target.id) }),
       };
     case 'comment':
-      return { label, summary: shorten(node.config.text) };
+      return { label, summary: node.config.text };
     default:
       return { label, summary: shorten(JSON.stringify(node.config)) };
   }
@@ -78,17 +78,23 @@ export interface CellChoice {
   readonly type: PortType;
 }
 
-/** Every stored cell of the workbook, in table and cell order, as references. */
+/**
+ * Every stored cell of the workbook that still has its row and column, in table and cell order,
+ * as references labelled "Table.Field, row N".
+ */
 export const cellChoices = (workbook: Workbook, t: Translate): CellChoice[] =>
   workbook.tables.flatMap((table) =>
-    table.cells.map((cell) => ({
-      ref: {
-        kind: 'cell' as const,
-        id: cell.id,
-        label: shorten(cellLabelOf(workbook, cell.id, t), maxNameLength),
-      },
-      type: table.columns.find((column) => column.id === cell.columnId)?.type ?? 'any',
-    })),
+    table.cells.flatMap((cell): CellChoice[] => {
+      const label = positionLabel(workbook, { tableId: table.id, ...cell }, t);
+      const column = table.columns.find((candidate) => candidate.id === cell.columnId);
+      if (label === undefined || column === undefined) return [];
+      return [
+        {
+          ref: { kind: 'cell', id: cell.id, label: shorten(label, maxNameLength) },
+          type: column.type,
+        },
+      ];
+    }),
   );
 
 /**

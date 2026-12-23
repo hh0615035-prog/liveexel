@@ -70,7 +70,7 @@ const changedBetween = (
 };
 
 /** The recorded samples of every httpGet block, by cell ID and node ID; and the cells with one. */
-const httpGetSamples = (
+export const httpGetSamples = (
   workbook: Workbook,
 ): { readonly external: ExternalResults; readonly server: ReadonlySet<CellId> } => {
   const external: Record<string, Record<string, CellValue>> = {};
@@ -91,7 +91,10 @@ const httpGetSamples = (
 };
 
 /** The workbook with the local values in place of the stored ones (they are the last values). */
-const withLocalValues = (workbook: Workbook, local: ReadonlyMap<CellId, CellValue>): Workbook =>
+export const withLocalValues = (
+  workbook: Workbook,
+  local: ReadonlyMap<string, CellValue>,
+): Workbook =>
   local.size === 0
     ? workbook
     : {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleWorkbook } from '../workbook/sample-workbook.js';
 import { storedSchemaAt } from './apply.js';
 import { edgeOfConnection, flowEdgesOf, flowNodesOf, shownPorts } from './flow-model.js';
+import { portTypesIn } from './typing.js';
 
 const LINE: CellSchema = (() => {
   const schema = storedSchemaAt(sampleWorkbook, {
@@ -17,16 +18,39 @@ const LINE: CellSchema = (() => {
 const describeNode = (node: SchemaNode) => ({ label: node.kind, summary: `about ${node.id}` });
 
 describe('ports shown on a node', () => {
-  it('shows the engine’s ports, typed by what the node declares', () => {
-    const line = LINE.nodes.find((node) => node.id === 'line');
-    if (line === undefined) throw new Error('line missing');
+  const line = LINE.nodes.find((node) => node.id === 'line');
+  if (line === undefined) throw new Error('line missing');
+
+  it('shows the engine’s ports, all of any type without the workbook', () => {
     expect(shownPorts(line)).toEqual({
       inputs: [
-        { key: 'left', type: 'currency' },
-        { key: 'right', type: 'number' },
+        { key: 'left', types: 'any' },
+        { key: 'right', types: 'any' },
       ],
-      outputs: [{ key: 'value', type: 'currency' }],
+      outputs: [{ key: 'value', types: 'any' }],
     });
+  });
+
+  it('types each port as the engine reads it in the workbook', () => {
+    const shown = shownPorts(line, portTypesIn(LINE, sampleWorkbook));
+    expect(shown.outputs).toEqual([{ key: 'value', types: ['number', 'currency'] }]);
+    expect(shown.inputs.map((port) => port.key)).toEqual(['left', 'right']);
+    for (const port of shown.inputs) expect(port.types).not.toBe('any');
+  });
+
+  it('asks for the types of its own ports', () => {
+    const asked: string[] = [];
+    shownPorts(line, {
+      input: (ref) => {
+        asked.push(`in ${ref.nodeId}.${ref.port}`);
+        return ['number'];
+      },
+      output: (ref) => {
+        asked.push(`out ${ref.nodeId}.${ref.port}`);
+        return ['text'];
+      },
+    });
+    expect(asked).toEqual(['in line.left', 'in line.right', 'out line.value']);
   });
 
   it('types ports a node does not declare as any', () => {
@@ -38,7 +62,26 @@ describe('ports shown on a node', () => {
       outputs: [],
       config: { target: { kind: 'cell', id: 'c', label: 'c' } },
     });
-    expect(shownPorts(sink)).toEqual({ inputs: [{ key: 'value', type: 'any' }], outputs: [] });
+    expect(shownPorts(sink)).toEqual({ inputs: [{ key: 'value', types: 'any' }], outputs: [] });
+  });
+});
+
+describe('comment nodes', () => {
+  it('marks a comment, which has no ports', () => {
+    const note = SchemaNode.parse({
+      id: 'n',
+      kind: 'comment',
+      kindVersion: 1,
+      inputs: [],
+      outputs: [],
+      config: { text: 'Why this total' },
+    });
+    const [shown] = flowNodesOf(
+      { ...LINE, nodes: [...LINE.nodes, note] },
+      { positions: new Map(), selected: new Set(), measured: new Map() },
+      describeNode,
+    ).filter((node) => node.id === 'n');
+    expect(shown?.data).toMatchObject({ comment: true, inputs: [], outputs: [] });
   });
 });
 
@@ -58,7 +101,13 @@ describe('flow nodes and edges', () => {
       type: 'schema',
       position: { x: 1, y: 2 },
       selected: false,
-      data: { nodeId: 'price', label: 'cellRef', summary: 'about price', inputs: [] },
+      data: {
+        nodeId: 'price',
+        label: 'cellRef',
+        summary: 'about price',
+        comment: false,
+        inputs: [],
+      },
     });
     expect(nodes[0]).not.toHaveProperty('measured');
     expect(nodes[1]?.position).toEqual({ x: 0, y: 0 });

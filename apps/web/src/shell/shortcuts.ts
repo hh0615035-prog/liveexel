@@ -26,11 +26,19 @@ export type HistoryShortcut = 'undo' | 'redo';
  */
 export const historyShortcutOf = (event: KeyPressWithCode): HistoryShortcut | undefined => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return undefined;
-  const latin = /^[a-z]$/i.test(event.key);
-  const otherAlphabet = !latin && /^\p{L}$/u.test(event.key);
-  const isZ = latin ? event.key.toLowerCase() === 'z' : otherAlphabet && event.code === 'KeyZ';
-  if (!isZ) return undefined;
+  if (!isLetterKey(event, 'z')) return undefined;
   return event.shiftKey ? 'redo' : 'undo';
+};
+
+/**
+ * Whether a key press is a Latin letter's key: read from the key on Latin layouts (AZERTY and
+ * Dvorak use their own letter), and from the physical key when the key types a letter of another
+ * alphabet (such as Russian).
+ */
+export const isLetterKey = (event: KeyPressWithCode, letter: string): boolean => {
+  const latin = /^[a-z]$/i.test(event.key);
+  if (latin) return event.key.toLowerCase() === letter;
+  return /^\p{L}$/u.test(event.key) && event.code === `Key${letter.toUpperCase()}`;
 };
 
 /**

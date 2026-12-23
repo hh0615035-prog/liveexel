@@ -98,6 +98,33 @@ export const suggestionFor = (
   return undefined;
 };
 
+/** Why an output cannot feed an input: the types it makes, the types accepted, and the fix. */
+export interface PortConflict {
+  readonly produced: readonly ValueKind[];
+  readonly accepted: readonly ValueKind[];
+  /** Absent when no convert block yields an accepted type from every produced type. */
+  readonly suggestion?: ConvertSuggestion;
+}
+
+/**
+ * The conflict between an output's types and an input's, or undefined when they can meet. Only
+ * certain conflicts count: `any` on either side matches, and so does Empty (it passes every port,
+ * making the block's outputs Empty).
+ */
+export const portConflict = (
+  producedTypes: PortTypes,
+  acceptedTypes: PortTypes,
+): PortConflict | undefined => {
+  if (producedTypes === ANY || acceptedTypes === ANY) return undefined;
+  const produced = producedTypes.filter((kind) => kind !== 'empty');
+  if (produced.length === 0 || produced.some((kind) => acceptedTypes.includes(kind))) {
+    return undefined;
+  }
+  const accepted = [...acceptedTypes];
+  const suggestion = suggestionFor(produced, accepted);
+  return suggestion === undefined ? { produced, accepted } : { produced, accepted, suggestion };
+};
+
 const mismatchOf = (
   path: BodyPath,
   from: PortRef,
@@ -105,17 +132,39 @@ const mismatchOf = (
   producedTypes: PortTypes,
   acceptedTypes: PortTypes,
 ): PortMismatch | undefined => {
-  if (producedTypes === ANY || acceptedTypes === ANY) return undefined;
-  // An Empty value passes every port (it makes the block's outputs Empty).
-  const produced = producedTypes.filter((kind) => kind !== 'empty');
-  if (produced.length === 0 || produced.some((kind) => acceptedTypes.includes(kind))) {
-    return undefined;
-  }
-  const accepted = [...acceptedTypes];
-  const suggestion = suggestionFor(produced, accepted);
-  return suggestion === undefined
-    ? { path, from, to, produced, accepted }
-    : { path, from, to, produced, accepted, suggestion };
+  const conflict = portConflict(producedTypes, acceptedTypes);
+  return conflict === undefined ? undefined : { path, from, to, ...conflict };
+};
+
+/** The types each port of a schema's nodes makes (outputs) or accepts (inputs). */
+export interface SchemaPortTypes {
+  readonly output: (ref: PortRef) => PortTypes;
+  readonly input: (ref: PortRef) => PortTypes;
+}
+
+/**
+ * Port types of a cell's schema (its own nodes, not bodies), as checkSchema reads them. A port
+ * the schema does not have, and every port of a node that cannot run, reads as `any`. Edges are
+ * not needed: types come from each node's kind and config, and from the cells cellRef nodes read.
+ */
+export const schemaPortTypes = (schema: CellSchema, cellType: CellTypeOf): SchemaPortTypes => {
+  // Without edges the schema compiles even when its edges make a loop.
+  const compiled = compileSchema({ ...schema, edges: [] }, 0, []);
+  const byId = new Map(compiled.order.map((entry) => [entry.node.id, entry]));
+  return {
+    output: (ref) => {
+      const entry = byId.get(ref.nodeId);
+      return entry === undefined || !entry.outputPorts.includes(ref.port)
+        ? ANY
+        : outputTypes(entry, ref.port, cellType);
+    },
+    input: (ref) => {
+      const entry = byId.get(ref.nodeId);
+      return entry === undefined || !entry.inputPorts.includes(ref.port)
+        ? ANY
+        : inputTypes(entry, ref.port);
+    },
+  };
 };
 
 /** Checks a cell's schema and every body in it. */

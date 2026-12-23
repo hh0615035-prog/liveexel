@@ -1,4 +1,11 @@
-export { analyzeChange } from './analyze.js';
+export { analyzeChange, cellTypesOf } from './analyze.js';
+export {
+  portConflict,
+  schemaPortTypes,
+  type CellTypeOf,
+  type PortConflict,
+  type SchemaPortTypes,
+} from './schema-check.js';
 export { changedCellsOf } from './changed-cells.js';
 export { dryRun } from './dry-run.js';
 export {

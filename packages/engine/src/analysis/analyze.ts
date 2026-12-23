@@ -43,6 +43,15 @@ const typeIn =
     return column === undefined ? 'any' : [column.type];
   };
 
+/**
+ * The type a cellRef reads from each cell of the workbook: its column's type, or `any` when the
+ * cell (or its row or column) does not exist.
+ */
+export const cellTypesOf = (workbook: Workbook): CellTypeOf => {
+  const indexed = indexCells(workbook);
+  return typeIn(indexed.ok ? indexed.cells : new Map());
+};
+
 const sameTypes = (a: PortTypes, b: PortTypes): boolean =>
   a === 'any' || b === 'any' ? a === b : a.join() === b.join();
 

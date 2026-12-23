@@ -25,10 +25,10 @@ import {
   positionsOf,
   referenceOf,
   removeElements,
+  replaceNode,
   sameSchema,
   sourceOf,
   storedFormOf,
-  withConfigText,
   withPorts,
   withTarget,
 } from './graph.js';
@@ -169,6 +169,22 @@ describe('new nodes', () => {
     expect(abs.outputs).toEqual(line.outputs);
   });
 
+  it('retypes a declared port its new config no longer allows, and narrows a declared any', () => {
+    const convert = (to: string, outputType: string) =>
+      node({
+        id: 'v',
+        kind: 'convert',
+        config: to === 'currency' ? { to, currency: 'USD' } : { to },
+        inputs: [{ key: 'value', type: 'any' }],
+        outputs: [{ key: 'value', type: outputType }],
+      });
+    expect(withPorts(convert('currency', 'number')).outputs).toEqual([
+      { key: 'value', type: 'currency' },
+    ]);
+    expect(withPorts(convert('text', 'any')).outputs).toEqual([{ key: 'value', type: 'text' }]);
+    expect(withPorts(convert('text', 'text')).outputs).toEqual([{ key: 'value', type: 'text' }]);
+  });
+
   it('leaves the ports of a registry node whose config fails, and of other kinds', () => {
     const broken = node({
       id: 'x',
@@ -274,37 +290,30 @@ describe('edges', () => {
 });
 
 describe('node settings', () => {
-  it('replaces a config from JSON and drops edges to ports that are gone', () => {
-    const result = withConfigText(LINE, 'line', '{ "op": "abs" }');
-    if (!result.ok) throw new Error(result.problem);
-    const line = result.schema.nodes.find((n) => n.id === 'line');
+  const lineNode = () => {
+    const line = LINE.nodes.find((n) => n.id === 'line');
+    if (line?.kind !== 'math') throw new Error('line missing');
+    return line;
+  };
+
+  it('replaces a node and drops edges to ports that are gone', () => {
+    const replaced = replaceNode(LINE, withPorts({ ...lineNode(), config: { op: 'abs' } }));
+    const line = replaced.nodes.find((n) => n.id === 'line');
     expect(line?.config).toEqual({ op: 'abs' });
     expect(line?.inputs).toEqual([{ key: 'value', type: 'any' }]);
-    expect(result.schema.edges).toEqual([]);
+    expect(replaced.edges).toEqual([]);
+    expect(replaced.nodes.map((n) => n.id)).toEqual(LINE.nodes.map((n) => n.id));
   });
 
   it('keeps edges whose ports stay', () => {
-    const result = withConfigText(LINE, 'line', '{"op":"add"}');
-    expect(result.ok && result.schema.edges).toEqual(LINE.edges);
+    const replaced = replaceNode(LINE, withPorts({ ...lineNode(), config: { op: 'add' } }));
+    expect(replaced.edges).toEqual(LINE.edges);
   });
 
-  it('refuses text that is not JSON, configs of the wrong shape, and block rule breaks', () => {
-    expect(withConfigText(LINE, 'line', '{ op: add }')).toEqual({ ok: false, problem: 'json' });
-    expect(withConfigText(LINE, 'line', '{"op":"teleport"}')).toEqual({
-      ok: false,
-      problem: 'invalid',
-    });
-    expect(withConfigText(LINE, 'line', '{"op":"add","decimals":2}')).toEqual({
-      ok: false,
-      problem: 'invalid',
-    });
-    expect(withConfigText(LINE, 'ghost', '{}')).toEqual({ ok: false, problem: 'unknownNode' });
-  });
-
-  it('accepts configs of kinds outside the registry', () => {
+  it('replaces nodes of kinds outside the registry', () => {
     const schema = schemaOf([node({ id: 'n', kind: 'comment', config: { text: 'a' } })]);
-    const result = withConfigText(schema, 'n', '{"text":"b"}');
-    expect(result.ok && result.schema.nodes[0]?.config).toEqual({ text: 'b' });
+    const comment = node({ id: 'n', kind: 'comment', config: { text: 'b' } });
+    expect(replaceNode(schema, comment).nodes).toEqual([comment]);
   });
 
   it('points a reference node at another cell', () => {

@@ -1,14 +1,19 @@
 // The schema editor of one cell (a tab in the main area): a React Flow graph of the cell's schema,
 // a palette, an inspector and, in split view, the table beside it with selections kept in step.
 // Edits go to the tab's draft, never to the workbook; only Apply dispatches one setCellSchema
-// operation to the store. Nothing is evaluated here.
+// operation to the store. Run (Ctrl+Enter) previews the draft with the engine's dry run.
 import {
   maxNodesPerSchema,
+  type CellReference,
+  type Column,
   type CellSchema,
   type CellValue,
   type Edge,
+  type PortType,
+  type SchemaNode,
+  type Workbook,
 } from '@livetables/contracts';
-import { analyzeChange } from '@livetables/engine';
+import { analyzeChange, type PortConflict } from '@livetables/engine';
 import {
   Background,
   Controls,
@@ -20,25 +25,27 @@ import {
   type OnEdgesChange,
   type OnNodesChange,
 } from '@xyflow/react';
-import { useId, useMemo, useRef, useState } from 'react';
-import { positionLabel, type CellPosition } from '../canvas/flow.js';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { cellPlaces, positionLabel, referenceLabel, type CellPosition } from '../canvas/flow.js';
+import { useEvaluation } from '../evaluation/EvaluationProvider.js';
 import type { SelectRequest } from '../grid/Grid.js';
-import { cellFormatFor } from '../grid/locale-format.js';
+import { cellFormatFor, type FormatColumn } from '../grid/locale-format.js';
 import { BOOLEAN_WORDS, cellWordsOf } from '../grid/words.js';
 import { useI18n } from '../i18n/I18nProvider.js';
+import type { Translate } from '../i18n/translate.js';
 import type { Density } from '../preferences.js';
 import type { OperationMaker } from '../table/commands.js';
-import { cellLabelOf, describeHistoryError } from '../table/describe.js';
+import { TYPE_LABELS, describeHistoryError } from '../table/describe.js';
 import { DiagnosticList } from '../table/TableDialogs.js';
 import { TableView } from '../table/TableView.js';
+import { isTextEntry } from '../shell/shortcuts.js';
 import { Button } from '../ui/Button.js';
 import { SelectField } from '../ui/Field.js';
 import { useWorkbook, useWorkbookStore } from '../workbook/WorkbookProvider.js';
-import { identitySource } from '../workbook/identity.js';
 import { selectWorkbook } from '../workbook/selectors.js';
 import { applyPlan, changedSinceDraft, siteOf, storedSchemaAt } from './apply.js';
 import { useDraftEntry, useDrafts, useSchemaDrafts } from './context.js';
-import { cellChoices, defaultChoice, describeNode, type CellChoice } from './describe.js';
+import { cellChoices, defaultChoice, describeNode } from './describe.js';
 import { draftKey, entryOf, type DraftSaveStatus } from './drafts.js';
 import { flowLabels } from './flow-labels.js';
 import {
@@ -53,37 +60,33 @@ import {
   REFERENCE_KINDS,
   addNode,
   connect,
-  connectProblem,
   disconnect,
   newNode,
   placeForNew,
   positionsOf,
   removeElements,
+  replaceNode,
   storedFormOf,
-  withConfigText,
   withTarget,
   type ConnectProblem,
   type PaletteKind,
   type Point,
 } from './graph.js';
-import { Inspector, Palette } from './Inspector.js';
+import { Inspector } from './Inspector.js';
+import { Palette } from './Palette.js';
+import { PREVIEW_MAKER, runDraft, type RunClock, type RunOutcome } from './run.js';
+import { RunResult } from './RunResult.js';
 import { SchemaNodeView } from './SchemaNodeView.js';
+import { editorShortcutOf } from './shortcuts.js';
+import { ShortcutsDialog } from './ShortcutsDialog.js';
 import { cellForNodes, indexesOf, nodesForCell } from './sync.js';
+import { connectionRefusal, insertConvert, portTypesIn, portTypesLabel } from './typing.js';
 
 const NODE_TYPES: NodeTypes = { schema: SchemaNodeView };
 const DELETE_KEYS = ['Delete', 'Backspace'];
 const NO_IDS: ReadonlySet<string> = new Set();
 /** Fitting the graph never zooms in past 100%. */
 const FIT_VIEW = { maxZoom: 1 };
-
-/** IDs for the operation that is only analyzed (never dispatched) while editing. */
-const PREVIEW_MAKER: OperationMaker = {
-  identity: identitySource(
-    () => 'schema-preview',
-    () => new Date(0),
-  ),
-  newId: () => 'schema-preview-cell',
-};
 
 const CONNECT_PROBLEMS = {
   sameNode: 'schema.connect.sameNode',
@@ -99,6 +102,55 @@ const STATUS_TEXT = {
 const keepProblem = (status: DraftSaveStatus) =>
   status.kind === 'failed' || status.kind === 'tooLarge' ? STATUS_TEXT[status.kind] : undefined;
 
+/** The time of a run: the system clock (tests pass a fixed one). */
+const systemRunClock = (): RunClock => ({
+  now: new Date().toISOString(),
+  millis: () => performance.now(),
+});
+
+/** A refused connection whose types cannot meet, kept to explain it and offer the fix. */
+interface TypeRefusal {
+  readonly edge: Edge;
+  readonly conflict: PortConflict;
+}
+
+/** The refusal of a connection in words: what goes out, what comes in, and the fix if any. */
+export const refusalText = (refusal: TypeRefusal, t: Translate, locale: string): string => {
+  const { edge, conflict } = refusal;
+  const text = t('schema.connect.type', {
+    from: t('schema.inspector.source', { node: edge.from.nodeId, port: edge.from.port }),
+    to: t('schema.connect.input', { node: edge.to.nodeId, port: edge.to.port }),
+    produced: portTypesLabel(conflict.produced, t, locale),
+    accepted: portTypesLabel(conflict.accepted, t, locale),
+  });
+  const fix = conflict.suggestion;
+  return `${text} ${
+    fix === undefined
+      ? t('schema.connect.noFix')
+      : t('schema.connect.suggest', { type: t(TYPE_LABELS[fix.to]) })
+  }`;
+};
+
+const TEXT_COLUMN: FormatColumn = { type: 'text' };
+
+/** How a column shows its values; text when there is no column. */
+const formatColumnOf = (column: Column | undefined): FormatColumn => {
+  if (column === undefined) return TEXT_COLUMN;
+  return column.format === undefined
+    ? { type: column.type }
+    : { type: column.type, format: column.format };
+};
+
+/** The format column of a cell (for showing its values), by ID; text when it is gone. */
+const columnOfCell = (workbook: Workbook, cellId: string): FormatColumn => {
+  for (const table of workbook.tables) {
+    const cell = table.cells.find((candidate) => candidate.id === cellId);
+    if (cell === undefined) continue;
+    return formatColumnOf(table.columns.find((column) => column.id === cell.columnId));
+  }
+  return TEXT_COLUMN;
+};
+
 export interface SchemaEditorProps {
   readonly position: CellPosition;
   /** Whether the table shows beside the schema. */
@@ -107,6 +159,8 @@ export interface SchemaEditorProps {
   readonly density: Density;
   readonly onDensityChange: (density: Density) => void;
   readonly maker: OperationMaker;
+  /** The time of a run (tests pass a fixed one). */
+  readonly runClock?: () => RunClock;
 }
 
 export function SchemaEditor({
@@ -116,11 +170,13 @@ export function SchemaEditor({
   density,
   onDensityChange,
   maker,
+  runClock = systemRunClock,
 }: SchemaEditorProps) {
   const { t, locale } = useI18n();
   const titleId = useId();
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
+  const evaluation = useEvaluation();
   const drafts = useSchemaDrafts();
   const key = draftKey(position);
   const entry = useDraftEntry(drafts, key);
@@ -128,15 +184,22 @@ export function SchemaEditor({
   const stored = storedSchemaAt(workbook, position);
   const schema = entry.draft?.schema ?? stored ?? EMPTY_SCHEMA;
   const site = siteOf(workbook, position);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
   const show = (value: CellValue) => format.display(value, { type: 'text' });
 
   const [message, setMessage] = useState('');
+  const [refusal, setRefusal] = useState<TypeRefusal | undefined>(undefined);
   const [selected, setSelectedState] = useState<ReadonlySet<string>>(NO_IDS);
   const selectedRef = useRef(selected);
   const [selectedEdges, setSelectedEdges] = useState<ReadonlySet<string>>(NO_IDS);
   const [measured, setMeasured] = useState<ReadonlyMap<string, Size>>(new Map());
+  const [helpOpen, setHelpOpen] = useState(false);
+  /** The last run, with the schema it ran: it shows while the draft is still that schema. */
+  const [run, setRun] = useState<
+    { readonly schema: CellSchema; readonly outcome: RunOutcome } | undefined
+  >(undefined);
 
   // The split view's table: the edited cell's table at first, and the cell to select in it.
   const [paneTableId, setPaneTableId] = useState(position.tableId);
@@ -147,17 +210,31 @@ export function SchemaEditor({
   });
   const [paneCell, setPaneCell] = useState<CellPosition | undefined>(undefined);
 
+  const types = useMemo(() => portTypesIn(schema, workbook), [schema, workbook]);
   const positions = useMemo(() => positionsOf(schema, entry.positions), [schema, entry.positions]);
   const nodes = useMemo(() => {
     const showValue = (value: CellValue) => format.display(value, { type: 'text' });
-    const cellLabel = (id: string) => cellLabelOf(workbook, id, t);
-    return flowNodesOf(schema, { positions, selected, measured }, (node) =>
-      describeNode(node, t, cellLabel, showValue),
+    const places = cellPlaces(workbook);
+    const cellLabel = (id: CellReference['id']) => referenceLabel(workbook, places, id, t);
+    return flowNodesOf(
+      schema,
+      { positions, selected, measured },
+      (node) => describeNode(node, t, cellLabel, showValue),
+      types,
     );
-  }, [schema, positions, selected, measured, t, workbook, format]);
+  }, [schema, positions, selected, measured, t, workbook, format, types]);
   const edges = useMemo(() => flowEdgesOf(schema, selectedEdges), [schema, selectedEdges]);
   const choices = useMemo(() => cellChoices(workbook, t), [workbook, t]);
   const labels = useMemo(() => flowLabels(t), [t]);
+  const local = useMemo(
+    () =>
+      new Map(
+        [...evaluation.cells].flatMap(([id, runtime]) =>
+          runtime.local ? [[id, runtime.value] as const] : [],
+        ),
+      ),
+    [evaluation.cells],
+  );
 
   const preview = useMemo(
     () => applyPlan(workbook, position, schema, PREVIEW_MAKER),
@@ -173,6 +250,7 @@ export function SchemaEditor({
   const edit = (next: CellSchema) => {
     drafts.edit(key, stored, next);
     setMessage('');
+    setRefusal(undefined);
   };
 
   /** Fixes the layout as shown, with some nodes moved (or placed) and removed ones dropped. */
@@ -247,10 +325,18 @@ export function SchemaEditor({
     );
   };
 
+  /** Connects an edge, or says why not: types that cannot meet come with the fix. */
   const connectEdge = (edge: Edge) => {
-    const problem = connectProblem(schema, edge);
-    if (problem === undefined) edit(connect(schema, edge));
-    else setMessage(t(CONNECT_PROBLEMS[problem]));
+    const refused = connectionRefusal(schema, edge, types);
+    if (refused === undefined) {
+      edit(connect(schema, edge));
+    } else if (refused.kind === 'structure') {
+      setRefusal(undefined);
+      setMessage(t(CONNECT_PROBLEMS[refused.problem]));
+    } else {
+      setMessage('');
+      setRefusal({ edge: refused.edge, conflict: refused.conflict });
+    }
   };
 
   const onConnect = (connection: Connection) => {
@@ -258,9 +344,37 @@ export function SchemaEditor({
     if (edge !== undefined) connectEdge(edge);
   };
 
+  // Types that cannot meet are let through to onConnect, which explains them and offers the fix.
   const isValidConnection = (connection: Connection | FlowEdge): boolean => {
     const edge = edgeOfConnection(connection);
-    return edge !== undefined && connectProblem(schema, edge) === undefined;
+    return edge !== undefined && connectionRefusal(schema, edge, types)?.kind !== 'structure';
+  };
+
+  const insertFix = () => {
+    const fix = refusal?.conflict.suggestion;
+    if (refusal === undefined || fix === undefined) return;
+    const inserted = insertConvert(schema, refusal.edge, fix.to);
+    if (inserted === undefined) {
+      setRefusal(undefined);
+      setMessage(t('schema.full', { max: maxNodesPerSchema }));
+      return;
+    }
+    edit(inserted.schema);
+    const from = positions.get(refusal.edge.from.nodeId) ?? { x: 0, y: 0 };
+    const to = positions.get(refusal.edge.to.nodeId) ?? from;
+    place(
+      { [inserted.nodeId]: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 + 60 } },
+      () => true,
+    );
+    setSelected(new Set([inserted.nodeId]), false);
+    setMessage(
+      t(
+        fix.needsCurrency === true ? 'schema.connect.insertedCurrency' : 'schema.connect.inserted',
+        {
+          id: inserted.nodeId,
+        },
+      ),
+    );
   };
 
   const editedCellId = site?.cell?.id;
@@ -284,8 +398,8 @@ export function SchemaEditor({
     setSelected(new Set([node.id]), true);
   };
 
-  const onTarget = (nodeId: string, choice: CellChoice) => {
-    edit(withTarget(schema, nodeId, choice.ref, choice.type));
+  const onTarget = (nodeId: string, ref: CellReference, type: PortType) => {
+    edit(withTarget(schema, nodeId, ref, type));
   };
 
   const onSource = (input: Edge['to'], source: string) => {
@@ -303,13 +417,15 @@ export function SchemaEditor({
     if (edge !== undefined) connectEdge(edge);
   };
 
-  const onConfig = (nodeId: string, text: string) => {
-    const result = withConfigText(schema, nodeId, text);
-    if (result.ok) edit(result.schema);
-    return result;
+  const onNode = (node: SchemaNode) => {
+    edit(replaceNode(schema, node));
   };
 
-  // ---- applying ----
+  // ---- running and applying ----
+
+  const runNow = () => {
+    setRun({ schema, outcome: runDraft(workbook, position, schema, local, runClock()) });
+  };
 
   const apply = () => {
     const plan = applyPlan(workbook, position, schema, maker);
@@ -334,7 +450,40 @@ export function SchemaEditor({
     drafts.clear(key);
     setSelected(NO_IDS, false);
     setMessage('');
+    setRefusal(undefined);
   };
+
+  // ---- shortcuts: Ctrl+K searches the blocks, Ctrl+Enter runs, "?" lists the shortcuts ----
+
+  const shortcutHandler = useRef<(event: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    shortcutHandler.current = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const target = event.target;
+      // A dialog (this list, or another) keeps its keys.
+      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
+      const shortcut = editorShortcutOf(event, isTextEntry(target));
+      if (shortcut === undefined) return;
+      event.preventDefault();
+      if (shortcut === 'search') {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (shortcut === 'run') {
+        runNow();
+      } else {
+        setHelpOpen(true);
+      }
+    };
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      shortcutHandler.current(event);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   // ---- the table beside the schema ----
 
@@ -354,6 +503,12 @@ export function SchemaEditor({
   const problem = keepProblem(saveStatus);
   const canApply = analysis?.canApply === true;
   const cell = positionLabel(workbook, position, t) ?? t('flow.deletedCell');
+  const editedColumn = site?.table.columns.find((column) => column.id === position.columnId);
+  const showRun = (value: CellValue, cellId: string | undefined) =>
+    format.display(
+      value,
+      cellId === undefined ? formatColumnOf(editedColumn) : columnOfCell(workbook, cellId),
+    );
 
   return (
     <section className="schema-editor" aria-labelledby={titleId}>
@@ -370,11 +525,22 @@ export function SchemaEditor({
           >
             {t('schema.split')}
           </Button>
+          <Button aria-keyshortcuts="Control+Enter Meta+Enter" onClick={runNow}>
+            {t('schema.run')}
+          </Button>
           <Button variant="primary" disabled={!canApply} onClick={apply}>
             {t('schema.apply')}
           </Button>
           <Button disabled={!dirty} onClick={discard}>
             {t('schema.discard')}
+          </Button>
+          <Button
+            aria-keyshortcuts="?"
+            onClick={() => {
+              setHelpOpen(true);
+            }}
+          >
+            {t('schema.shortcuts')}
           </Button>
         </div>
         <p className="schema-editor__status" role="status">
@@ -392,9 +558,17 @@ export function SchemaEditor({
           <strong>{t('diagnostic.severity.error')}</strong> {t('schema.gone')}
         </p>
       ) : null}
-      <p className="schema-editor__message" role="alert">
-        {message}
-      </p>
+      <div className="schema-editor__message" role="alert">
+        {message === '' ? null : <p>{message}</p>}
+        {refusal === undefined ? null : (
+          <div className="schema-editor__refusal">
+            <p>{refusalText(refusal, t, locale)}</p>
+            {refusal.conflict.suggestion === undefined ? null : (
+              <Button onClick={insertFix}>{t('schema.connect.insert')}</Button>
+            )}
+          </div>
+        )}
+      </div>
       <div
         className={split ? 'schema-editor__body schema-editor__body--split' : 'schema-editor__body'}
       >
@@ -420,7 +594,7 @@ export function SchemaEditor({
           </section>
         ) : null}
         <div className="schema-editor__graph">
-          <Palette canReference={fallback !== undefined} onAdd={add} />
+          <Palette canReference={fallback !== undefined} onAdd={add} searchRef={searchRef} />
           <div className="schema-editor__flow" role="group" aria-label={t('schema.graph')}>
             <ReactFlow<SchemaFlowNode, FlowEdge>
               nodes={nodes}
@@ -447,16 +621,21 @@ export function SchemaEditor({
           <Inspector
             schema={schema}
             selected={selected}
-            choices={choices}
+            types={types}
+            edited={editedCellId}
+            selectedCell={split ? paneCell : undefined}
             onTarget={onTarget}
             onSource={onSource}
-            onConfig={onConfig}
+            onNode={onNode}
             onDelete={(nodeId) => {
               remove([nodeId], []);
             }}
           />
         </div>
       </div>
+      {run === undefined || run.schema !== schema ? null : (
+        <RunResult outcome={run.outcome} workbook={workbook} cell={cell} show={showRun} />
+      )}
       <div className="schema-editor__analysis" aria-live="polite">
         {storedFormOf(schema) === null && stored !== null ? (
           <p className="diagnostics__note">{t('schema.removes')}</p>
@@ -465,6 +644,7 @@ export function SchemaEditor({
           <DiagnosticList analysis={analysis} workbook={workbook} show={show} />
         )}
       </div>
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
     </section>
   );
 }

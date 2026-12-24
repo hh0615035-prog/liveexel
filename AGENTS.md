@@ -31,7 +31,12 @@ Keep this section accurate. Update it whenever a script changes. Never invent co
   - `pnpm typecheck`, `pnpm lint` (ESLint + Prettier check; in `apps/web` components it also rejects hardcoded user-visible strings, see `tooling/eslint-i18n.test.ts`), `pnpm test`, `pnpm build`
   - `pnpm format`: rewrite files with Prettier
   - `pnpm scan:secrets`: secret scan of all tracked and new files (common key formats plus high-entropy strings); also fails if any `.env` file is in the repository. The pre-commit hook runs the same scan on staged files (`node tooling/scan-secrets.ts --staged`) and blocks the commit. Findings never print the value; mark a proven non-secret with `secret-scan:allow` on its line.
-  - `pnpm run ci` (not `pnpm ci`, which is pnpm's built-in clean install): the same steps as the GitHub Actions workflow (`.github/workflows/ci.yml`): `pnpm install --frozen-lockfile`, `pnpm scan:secrets`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm audit --audit-level high` (fails only on high or critical findings)
+  - `pnpm run ci` (not `pnpm ci`, which is pnpm's built-in clean install): the same steps as the GitHub Actions workflow (`.github/workflows/ci.yml`): `pnpm install --frozen-lockfile`, `pnpm scan:secrets`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm audit --audit-level high` (fails only on high or critical findings). The workflow also starts a Postgres service and sets `TEST_DATABASE_URL`, so the database tests run there.
+  - `pnpm db:migrate`: builds `packages/server-core` (and the packages it uses), then applies every pending SQL migration from `packages/server-core/migrations` (node-pg-migrate, one transaction, history in the `pgmigrations` table). Reads `DATABASE_URL` from the shell or the root `.env`.
+  - `pnpm db:seed`: builds the same way, then inserts the development data: users Alice and Bob, each the admin of their own workspace, and the sample workbook (two linked tables) in Alice's workspace. Safe to run again. Run `pnpm db:migrate` first.
+- Local database (Docker): `docker compose up -d` starts PostgreSQL from `docker-compose.yml` (pinned image, named volume `postgres-data`, healthcheck, port 5432 on 127.0.0.1 only; credentials match `DATABASE_URL` in `.env.example`, local use only). `docker compose ps` shows its health, `docker compose down` stops it, and `docker compose down -v` also deletes the data. `docker compose exec postgres createdb -U livetables livetables_test` creates the throwaway test database.
+- server-core package scripts (after a build): `pnpm --filter @livetables/server-core migrate` and `pnpm --filter @livetables/server-core seed` run the built scripts without rebuilding.
+- Database tests: `packages/server-core/src/db.integration.test.ts` runs only when `TEST_DATABASE_URL` is set in the shell (`pnpm test` does not read `.env`), for example in PowerShell `$env:TEST_DATABASE_URL='postgres://livetables:livetables@localhost:5432/livetables_test'; pnpm --filter @livetables/server-core test`. It wipes that database and refuses any database whose name does not end in `_test`.
 
 Only the commands above exist at the start. Each later step that adds a script (dev, CI, secret scan, database, migrations, seed) must add it here. Do not call a command that is not listed.
 
@@ -40,12 +45,12 @@ Only the commands above exist at the start. Each later step that adds a script (
 - `packages/contracts`: zod schemas, types, error envelope. Imports nothing from this repo.
 - `packages/engine`: pure graph and evaluation logic. Imports only `contracts`.
 - `packages/logger` (created in P8): pino logger with secret redaction. Imported by `api`, `worker` and `server-core` only.
-- `packages/server-core` (created in P28): database access, repositories, secrets vault, HTTP proxy. May import `contracts`, `engine`, `logger`. Imported by `api` and `worker` only.
+- `packages/server-core` (created in P28): database access, repositories, secrets vault, HTTP proxy. May import `contracts`, `engine`, `logger` (and `@livetables/contracts/server-env`, for its database scripts). Imported by `api` and `worker` only. SQL migrations live in `packages/server-core/migrations`; every later step that needs a table adds its own migration file there.
 - `apps/web`: React + TypeScript + Vite UI. May import `engine` and `contracts`.
 - `apps/api`: Hono + TypeScript API, auth, routes, AI gateway. May import `engine`, `contracts`, `logger`, `server-core`.
 - `apps/worker`: scheduled runs, queue (pg-boss on Postgres). May import `engine`, `contracts`, `logger`, `server-core`.
 
-Never import against this direction. The engine must never import web, api, worker, logger, server-core, or any DB, HTTP, or filesystem library. `web` must never import `logger` or `server-core`. Enforced by an ESLint boundaries rule. Packages marked with a step number do not exist before that step.
+Never import against this direction. The engine must never import web, api, worker, logger, server-core, or any DB, HTTP, or filesystem library. `web` must never import `logger`, `server-core` or a database library. Enforced by an ESLint boundaries rule. Packages marked with a step number do not exist before that step.
 
 ## Hard invariants (never break these)
 

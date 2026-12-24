@@ -1,0 +1,30 @@
+# Local development database. Start: `docker compose up -d`. Stop: `docker compose down`
+# (add `-v` to also delete the data volume).
+#
+# The credentials below are for local development only and match DATABASE_URL in .env.example.
+# The port is published on 127.0.0.1 only, so the database is not reachable from the network.
+name: livetables
+
+services:
+  postgres:
+    # Pinned version; upgrade deliberately (a new major version needs a dump and restore).
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: livetables
+      POSTGRES_PASSWORD: livetables
+      POSTGRES_DB: livetables
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      # PostgreSQL 18+ images keep their data under /var/lib/postgresql/<major>/docker.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U livetables -d livetables']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  postgres-data:

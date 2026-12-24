@@ -1,0 +1,372 @@
+import { applyMigrations, Workbook, WorkbookId } from '@livetables/contracts';
+import { z } from 'zod';
+import { ADMIN_ROLES, ANY_ROLE, actorIsMember, hasRole, type Actor } from '../actor.js';
+import type { Database, Queryable } from '../db/database.js';
+import { jsonb, sql } from '../db/sql.js';
+import {
+  assembleWorkbook,
+  diffParts,
+  splitWorkbook,
+  type PartChanges,
+  type StoredChunk,
+  type StoredSchema,
+  type StoredTable,
+} from '../workbook-parts.js';
+
+/** A workbook in a list: no tables. */
+export interface WorkbookSummary {
+  readonly id: WorkbookId;
+  readonly name: string;
+  readonly revision: number;
+  readonly updatedAt: Date;
+}
+
+/** How many parts a save wrote (rows upserted or deleted), by kind. */
+export interface WrittenParts {
+  readonly header: boolean;
+  readonly tables: number;
+  readonly chunks: number;
+  readonly schemas: number;
+}
+
+export type CreateWorkbookResult =
+  | { readonly status: 'created'; readonly written: WrittenParts }
+  /** Not an admin of the workspace (members create through drafts; viewers never write). */
+  | { readonly status: 'forbidden' }
+  /** A workbook with this id exists already. */
+  | { readonly status: 'id_taken' };
+
+export type SaveWorkbookResult =
+  | { readonly status: 'saved'; readonly revision: number; readonly written: WrittenParts }
+  | { readonly status: 'forbidden' }
+  /** No such workbook in the actor's workspace (or the actor is no longer a member). */
+  | { readonly status: 'not_found' }
+  /** Someone saved first: the stored revision is not `previous.revision`. Reload and retry. */
+  | { readonly status: 'conflict'; readonly revision: number };
+
+const HeaderRow = z.object({
+  id: z.string(),
+  workspace_id: z.string(),
+  name: z.string(),
+  schema_version: z.int(),
+  revision: z.int(),
+  custom_blocks: z.array(z.unknown()).nullable(),
+});
+const TableRow = z.object({
+  id: z.string(),
+  name: z.string(),
+  position: z.unknown(),
+  size: z.unknown(),
+  columns: z.array(z.unknown()),
+  rows: z.array(z.unknown()),
+  merges: z.array(z.unknown()).nullable(),
+});
+const ChunkRow = z.object({
+  table_id: z.string(),
+  column_id: z.string(),
+  chunk_index: z.int(),
+  cells: z.array(z.unknown()),
+});
+const SchemaRow = z.object({
+  table_id: z.string(),
+  cell_id: z.string(),
+  schema: z.unknown(),
+  settings: z.unknown(),
+});
+const SummaryRow = z.object({
+  id: WorkbookId,
+  name: z.string(),
+  revision: z.int(),
+  updated_at: z.date(),
+});
+const RevisionRow = z.object({ revision: z.int() });
+const OkRow = z.object({ ok: z.boolean() });
+
+/**
+ * Writes the changed parts of a workbook whose header row exists already (and was checked or
+ * written in this transaction). Every statement is limited to the actor's workspace.
+ */
+const writeParts = async (
+  tx: Queryable,
+  actor: Actor,
+  workbookId: WorkbookId,
+  changes: PartChanges,
+): Promise<Omit<WrittenParts, 'header'>> => {
+  const ws = actor.workspaceId;
+
+  if (changes.deleteTables.length > 0) {
+    await tx.query(sql`
+      DELETE FROM tables
+      WHERE workspace_id = ${ws} AND workbook_id = ${workbookId}
+        AND id = ANY(${changes.deleteTables}::text[])`);
+  }
+
+  const tables = changes.upsertTables;
+  if (tables.length > 0) {
+    await tx.query(sql`
+      INSERT INTO tables (
+        workspace_id, workbook_id, id, sort_order, name, position, size, columns, rows, merges
+      )
+      SELECT ${ws}, ${workbookId}, t.id, t.sort_order, t.name, t.position, t.size, t.columns,
+        t.rows, t.merges
+      FROM unnest(
+        ${tables.map((t) => t.id)}::text[],
+        ${tables.map((t) => t.sortOrder)}::integer[],
+        ${tables.map((t) => t.name)}::text[],
+        ${tables.map((t) => jsonb(t.position))}::jsonb[],
+        ${tables.map((t) => jsonb(t.size))}::jsonb[],
+        ${tables.map((t) => jsonb(t.columns))}::jsonb[],
+        ${tables.map((t) => jsonb(t.rows))}::jsonb[],
+        ${tables.map((t) => (t.merges === null ? null : jsonb(t.merges)))}::jsonb[]
+      ) AS t(id, sort_order, name, position, size, columns, rows, merges)
+      ON CONFLICT (workspace_id, workbook_id, id) DO UPDATE SET
+        sort_order = EXCLUDED.sort_order,
+        name = EXCLUDED.name,
+        position = EXCLUDED.position,
+        size = EXCLUDED.size,
+        columns = EXCLUDED.columns,
+        rows = EXCLUDED.rows,
+        merges = EXCLUDED.merges`);
+  }
+
+  const deadChunks = changes.deleteChunks;
+  if (deadChunks.length > 0) {
+    await tx.query(sql`
+      DELETE FROM value_chunks v
+      USING unnest(
+        ${deadChunks.map((c) => c.tableId)}::text[],
+        ${deadChunks.map((c) => c.columnId)}::text[],
+        ${deadChunks.map((c) => c.chunkIndex)}::integer[]
+      ) AS d(table_id, column_id, chunk_index)
+      WHERE v.workspace_id = ${ws} AND v.workbook_id = ${workbookId}
+        AND v.table_id = d.table_id AND v.column_id = d.column_id
+        AND v.chunk_index = d.chunk_index`);
+  }
+
+  const chunks = changes.upsertChunks;
+  if (chunks.length > 0) {
+    await tx.query(sql`
+      INSERT INTO value_chunks (workspace_id, workbook_id, table_id, column_id, chunk_index, cells)
+      SELECT ${ws}, ${workbookId}, c.table_id, c.column_id, c.chunk_index, c.cells
+      FROM unnest(
+        ${chunks.map((c) => c.tableId)}::text[],
+        ${chunks.map((c) => c.columnId)}::text[],
+        ${chunks.map((c) => c.chunkIndex)}::integer[],
+        ${chunks.map((c) => jsonb(c.cells))}::jsonb[]
+      ) AS c(table_id, column_id, chunk_index, cells)
+      ON CONFLICT (workspace_id, workbook_id, table_id, column_id, chunk_index)
+        DO UPDATE SET cells = EXCLUDED.cells`);
+  }
+
+  const deadSchemas = changes.deleteSchemas;
+  if (deadSchemas.length > 0) {
+    await tx.query(sql`
+      DELETE FROM cell_schemas s
+      USING unnest(
+        ${deadSchemas.map((s) => s.tableId)}::text[],
+        ${deadSchemas.map((s) => s.cellId)}::text[]
+      ) AS d(table_id, cell_id)
+      WHERE s.workspace_id = ${ws} AND s.workbook_id = ${workbookId}
+        AND s.table_id = d.table_id AND s.cell_id = d.cell_id`);
+  }
+
+  const schemas = changes.upsertSchemas;
+  if (schemas.length > 0) {
+    await tx.query(sql`
+      INSERT INTO cell_schemas (
+        workspace_id, workbook_id, table_id, cell_id, row_id, column_id, schema, settings
+      )
+      SELECT ${ws}, ${workbookId}, s.table_id, s.cell_id, s.row_id, s.column_id, s.schema,
+        s.settings
+      FROM unnest(
+        ${schemas.map((s) => s.tableId)}::text[],
+        ${schemas.map((s) => s.cellId)}::text[],
+        ${schemas.map((s) => s.rowId)}::text[],
+        ${schemas.map((s) => s.columnId)}::text[],
+        ${schemas.map((s) => jsonb(s.schema))}::jsonb[],
+        ${schemas.map((s) => (s.settings === null ? null : jsonb(s.settings)))}::jsonb[]
+      ) AS s(table_id, cell_id, row_id, column_id, schema, settings)
+      ON CONFLICT (workspace_id, workbook_id, table_id, cell_id) DO UPDATE SET
+        row_id = EXCLUDED.row_id,
+        column_id = EXCLUDED.column_id,
+        schema = EXCLUDED.schema,
+        settings = EXCLUDED.settings`);
+  }
+
+  return {
+    tables: changes.deleteTables.length + tables.length,
+    chunks: deadChunks.length + chunks.length,
+    schemas: deadSchemas.length + schemas.length,
+  };
+};
+
+/**
+ * Workbook storage. Every method takes the acting user first and limits its queries to the
+ * actor's workspace, checking membership (and the role, for writes) inside the query itself.
+ * IDs sent by a client are never trusted: a workbook of another workspace is simply not found.
+ */
+export const createWorkbookRepository = (db: Database) => ({
+  /** The workbooks of the actor's workspace, by name. */
+  listWorkbooks: async (actor: Actor): Promise<WorkbookSummary[]> => {
+    const rows = await db.query(sql`
+      SELECT w.id, w.name, w.revision, w.updated_at
+      FROM workbooks w
+      WHERE w.workspace_id = ${actor.workspaceId} AND ${actorIsMember(actor, ANY_ROLE)}
+      ORDER BY w.name, w.id`);
+    return rows.map((raw) => {
+      const row = SummaryRow.parse(raw);
+      return { id: row.id, name: row.name, revision: row.revision, updatedAt: row.updated_at };
+    });
+  },
+
+  /**
+   * Stores a new workbook in the actor's workspace (whatever `workbook.workspaceId` says).
+   * Admins only: members create through drafts, viewers never write.
+   */
+  createWorkbook: async (actor: Actor, workbook: Workbook): Promise<CreateWorkbookResult> => {
+    if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
+    const parts = splitWorkbook(workbook);
+    const blocks = parts.header.customBlocks;
+    return db.transaction(async (tx): Promise<CreateWorkbookResult> => {
+      const inserted = await tx.query(sql`
+        INSERT INTO workbooks (id, workspace_id, name, schema_version, revision, custom_blocks)
+        SELECT ${workbook.id}, ${actor.workspaceId}, ${workbook.name}, ${workbook.schemaVersion},
+          ${workbook.revision}, ${blocks === null ? null : jsonb(blocks)}::jsonb
+        WHERE ${actorIsMember(actor, ADMIN_ROLES)}
+        ON CONFLICT DO NOTHING
+        RETURNING id`);
+      if (inserted.length === 0) {
+        const [raw] = await tx.query(sql`SELECT ${actorIsMember(actor, ADMIN_ROLES)} AS ok`);
+        return OkRow.parse(raw).ok ? { status: 'id_taken' } : { status: 'forbidden' };
+      }
+      const written = await writeParts(tx, actor, workbook.id, diffParts(null, parts));
+      return { status: 'created', written: { header: true, ...written } };
+    });
+  },
+
+  /**
+   * Assembles a workbook from its stored parts, migrated to the current data format and
+   * validated. Null when there is no such workbook in the actor's workspace.
+   */
+  loadWorkbook: async (actor: Actor, id: WorkbookId): Promise<Workbook | null> => {
+    const ws = actor.workspaceId;
+    const member = actorIsMember(actor, ANY_ROLE);
+    const stored = await db.transaction(
+      async (tx) => {
+        const [headerRaw] = await tx.query(sql`
+          SELECT w.id, w.workspace_id, w.name, w.schema_version, w.revision, w.custom_blocks
+          FROM workbooks w
+          WHERE w.id = ${id} AND w.workspace_id = ${ws} AND ${member}`);
+        if (headerRaw === undefined) return null;
+        const header = HeaderRow.parse(headerRaw);
+
+        const tableRows = await tx.query(sql`
+          SELECT t.id, t.name, t.position, t.size, t.columns, t.rows, t.merges
+          FROM tables t
+          WHERE t.workspace_id = ${ws} AND t.workbook_id = ${id} AND ${member}
+          ORDER BY t.sort_order, t.id`);
+        const chunkRows = await tx.query(sql`
+          SELECT c.table_id, c.column_id, c.chunk_index, c.cells
+          FROM value_chunks c
+          WHERE c.workspace_id = ${ws} AND c.workbook_id = ${id} AND ${member}
+          ORDER BY c.table_id, c.column_id, c.chunk_index`);
+        const schemaRows = await tx.query(sql`
+          SELECT s.table_id, s.cell_id, s.schema, s.settings
+          FROM cell_schemas s
+          WHERE s.workspace_id = ${ws} AND s.workbook_id = ${id} AND ${member}`);
+
+        return {
+          header: {
+            id: header.id,
+            workspaceId: header.workspace_id,
+            name: header.name,
+            schemaVersion: header.schema_version,
+            revision: header.revision,
+            customBlocks: header.custom_blocks,
+          },
+          tables: tableRows.map((raw): StoredTable => TableRow.parse(raw)),
+          chunks: chunkRows.map((raw): StoredChunk => {
+            const row = ChunkRow.parse(raw);
+            return {
+              tableId: row.table_id,
+              columnId: row.column_id,
+              chunkIndex: row.chunk_index,
+              cells: row.cells,
+            };
+          }),
+          schemas: schemaRows.map((raw): StoredSchema => {
+            const row = SchemaRow.parse(raw);
+            return {
+              tableId: row.table_id,
+              cellId: row.cell_id,
+              schema: row.schema,
+              settings: row.settings,
+            };
+          }),
+        };
+      },
+      { readOnly: true },
+    );
+    if (stored === null) return null;
+    const assembled = assembleWorkbook(stored);
+    return Workbook.parse(
+      applyMigrations({ ...assembled, schemaVersion: stored.header.schemaVersion }),
+    );
+  },
+
+  /**
+   * Saves `next` over `previous` (the version the change was made on), writing only the parts
+   * that differ, in one transaction. Optimistic concurrency: refused with `conflict` unless the
+   * stored revision is still `previous.revision`. The stored revision becomes `next.revision`:
+   * user and structural changes increase it by one, worker value updates keep it.
+   * Admins only (members edit through drafts; viewers never write).
+   */
+  saveWorkbookParts: async (
+    actor: Actor,
+    previous: Workbook,
+    next: Workbook,
+  ): Promise<SaveWorkbookResult> => {
+    if (previous.id !== next.id) throw new RangeError('previous and next are different workbooks');
+    if (next.revision !== previous.revision && next.revision !== previous.revision + 1) {
+      throw new RangeError('next.revision must equal previous.revision or previous.revision + 1');
+    }
+    if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
+    const changes = diffParts(splitWorkbook(previous), splitWorkbook(next));
+    const id = next.id;
+    const blocks = next.customBlocks ?? null;
+
+    return db.transaction(async (tx): Promise<SaveWorkbookResult> => {
+      // Checks the revision, ownership and role, and locks the workbook row until commit.
+      const headerFields = changes.header
+        ? sql`, name = ${next.name},
+            custom_blocks = ${blocks === null ? null : jsonb(blocks)}::jsonb`
+        : sql``;
+      const updated = await tx.query(sql`
+        UPDATE workbooks w
+        SET revision = ${next.revision}, updated_at = now()${headerFields}
+        WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId}
+          AND w.revision = ${previous.revision} AND ${actorIsMember(actor, ADMIN_ROLES)}
+        RETURNING w.id`);
+      if (updated.length === 0) {
+        const [raw] = await tx.query(sql`
+          SELECT w.revision FROM workbooks w
+          WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId}
+            AND ${actorIsMember(actor, ANY_ROLE)}`);
+        if (raw === undefined) return { status: 'not_found' };
+        const { revision } = RevisionRow.parse(raw);
+        // Same revision but refused: the member's role in the database is no longer admin.
+        return revision === previous.revision
+          ? { status: 'forbidden' }
+          : { status: 'conflict', revision };
+      }
+      const written = await writeParts(tx, actor, id, changes);
+      return {
+        status: 'saved',
+        revision: next.revision,
+        written: { header: changes.header, ...written },
+      };
+    });
+  },
+});
+
+export type WorkbookRepository = ReturnType<typeof createWorkbookRepository>;

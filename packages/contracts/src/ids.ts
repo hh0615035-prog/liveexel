@@ -13,6 +13,10 @@ const opaqueId = () =>
     .max(maxIdLength)
     .regex(/^[A-Za-z0-9_-]+$/);
 
+/** A user account. Server-side: who an `Actor` is. */
+export const UserId = opaqueId().brand<'UserId'>();
+export type UserId = z.infer<typeof UserId>;
+
 export const WorkspaceId = opaqueId().brand<'WorkspaceId'>();
 export type WorkspaceId = z.infer<typeof WorkspaceId>;
 

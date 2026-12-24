@@ -2,12 +2,13 @@ import { z } from 'zod';
 import { EnvValidationError, presentStrings, validateEnv, type EnvSource } from './env-core.js';
 
 /**
- * Server-only environment variables of apps/api and apps/worker, validated once at startup.
+ * Server-only environment variables of apps/api and apps/worker (and the database scripts of
+ * packages/server-core), validated once at startup.
  * The process stops with one message listing every problem; values are never printed (they
  * may be secrets).
  *
  * Imported as `@livetables/contracts/server-env`. Not exported from the package's main entry,
- * so the names never reach the browser bundle; apps/web and the engine may not import it
+ * so the names never reach the browser bundle; only api, worker and server-core may import it
  * (ESLint boundaries rule).
  */
 
@@ -31,10 +32,18 @@ const originList = z
   .transform((value) => value.split(',').map((origin) => origin.trim()))
   .pipe(z.array(ExactOrigin).min(1));
 
+/**
+ * PostgreSQL connection URL, e.g. postgres://user:password@localhost:5432/livetables. It holds
+ * the database password: never log it or send it anywhere.
+ */
+const DatabaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
+
 /** Variables every server process needs. */
 export const ServerEnv = z.object({
   /** Public base URL of the web app, e.g. https://app.example.com (used for links). */
   PUBLIC_APP_URL: z.url({ protocol: /^https?$/ }),
+  /** PostgreSQL connection URL of the app database. */
+  DATABASE_URL: DatabaseUrl,
   /** Enables the AI assistant. */
   FEATURE_AI: featureFlag,
   /** Enables webhook triggers. */
@@ -49,12 +58,17 @@ export const ApiEnv = ServerEnv.extend({
 });
 export type ApiEnv = z.infer<typeof ApiEnv>;
 
+/** Variables of the database scripts (migrate, seed) in packages/server-core. */
+export const DatabaseEnv = ServerEnv.pick({ DATABASE_URL: true });
+export type DatabaseEnv = z.infer<typeof DatabaseEnv>;
+
 /** Names of all server-only variables. */
 export const serverEnvNames = Object.keys(ApiEnv.shape) as readonly (keyof ApiEnv)[];
 
 /** What each server variable must look like, for error messages. Never includes values. */
 const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   PUBLIC_APP_URL: 'an http(s) URL',
+  DATABASE_URL: 'a postgres:// or postgresql:// URL',
   FEATURE_AI: '"true" or "false"',
   FEATURE_WEBHOOKS: '"true" or "false"',
   CORS_ALLOWED_ORIGINS: 'comma-separated http(s) origins without paths or wildcards',
@@ -79,6 +93,12 @@ export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(Server
  * @throws EnvValidationError listing every missing or invalid variable.
  */
 export const parseApiEnv: (source: EnvSource) => ApiEnv = parseWith(ApiEnv);
+
+/**
+ * Validates the variables of the database scripts (DATABASE_URL only).
+ * @throws EnvValidationError when DATABASE_URL is missing or invalid.
+ */
+export const parseDatabaseEnv: (source: EnvSource) => DatabaseEnv = parseWith(DatabaseEnv);
 
 /** How a process reports a fatal startup error. Injected so it can be tested. */
 export interface StartupIo {

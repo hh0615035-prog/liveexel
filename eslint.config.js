@@ -95,6 +95,7 @@ export default defineConfig(
       'apps/api/**',
       'apps/worker/**',
       'packages/logger/**',
+      'packages/server-core/**',
       'tooling/**',
       '*.js',
       '*.ts',

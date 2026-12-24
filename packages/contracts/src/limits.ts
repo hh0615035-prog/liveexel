@@ -42,6 +42,18 @@ export const maxWorkbookBytes = 10 * 1024 * 1024;
 /** Most rows in one table. */
 export const maxRowsPerTable = 100_000;
 
+/**
+ * Rows per stored value chunk: the database keeps each column's cell values as jsonb in chunks
+ * of this many rows (never one database row per cell). Changing it needs a data migration.
+ */
+export const valueChunkRows = 1000;
+
+/** Longest URL path the request log keeps, in characters; longer paths are cut. */
+export const maxRequestLogPathLength = 2_048;
+
+/** Most entries one read of a log or a cell's history returns (request, security, history). */
+export const maxLogEntriesPerPage = 500;
+
 /** Shortest allowed interval between scheduled (polling) runs of a live cell, in seconds. */
 export const pollIntervalSeconds = 60;
 

@@ -9,6 +9,8 @@
  *   server-core). web never imports logger or server-core.
  * - logger imports only contracts. engine and web never import logger, nor the logging library
  *   (pino) behind it: logging is server-side only and always goes through the redaction layer.
+ * - server-core (database access, repositories) imports only contracts, engine and logger; only
+ *   api and worker import it. web never imports a database library either.
  * - Workspace members are imported by package name only, never by a relative path into
  *   another member's folder.
  */
@@ -21,6 +23,7 @@ export const ALLOWED_WORKSPACE_IMPORTS = {
   'packages/contracts': [],
   'packages/engine': ['contracts'],
   'packages/logger': ['contracts'],
+  'packages/server-core': ['contracts', 'engine', 'logger'],
   'apps/web': ['contracts', 'engine'],
   'apps/api': ['contracts', 'engine', 'logger', 'server-core'],
   'apps/worker': ['contracts', 'engine', 'logger', 'server-core'],
@@ -31,7 +34,7 @@ export const ALLOWED_WORKSPACE_IMPORTS = {
  * Only server apps may import them, so they never reach the browser bundle or the engine.
  */
 export const SERVER_ONLY_ENTRY_POINTS = [`${WORKSPACE_SCOPE}/contracts/server-env`];
-const SERVER_ONLY_IMPORTERS = new Set(['apps/api', 'apps/worker']);
+const SERVER_ONLY_IMPORTERS = new Set(['apps/api', 'apps/worker', 'packages/server-core']);
 
 /** Logging libraries behind @livetables/logger. */
 export const LOGGING_LIBRARIES = ['pino'];
@@ -39,6 +42,30 @@ export const LOGGING_LIBRARIES = ['pino'];
 const NO_LOGGING_MEMBERS = new Set(['packages/engine', 'apps/web']);
 
 const MEMBER_NAMES = ['contracts', 'engine', 'logger', 'server-core', 'web', 'api', 'worker'];
+
+/** Database clients, query builders and migration tools: server-side only (server-core). */
+export const DATABASE_LIBRARIES = [
+  'pg',
+  'pg-boss',
+  'node-pg-migrate',
+  'postgres',
+  'mysql',
+  'mysql2',
+  'mariadb',
+  'sqlite3',
+  'better-sqlite3',
+  'mongodb',
+  'mongoose',
+  'redis',
+  'ioredis',
+  '@prisma/client',
+  'drizzle-orm',
+  'drizzle-kit',
+  'kysely',
+  'knex',
+  'typeorm',
+  'sequelize',
+];
 
 /** Network, database and filesystem libraries the engine must never import. */
 export const ENGINE_FORBIDDEN_LIBRARIES = [
@@ -54,25 +81,7 @@ export const ENGINE_FORBIDDEN_LIBRARIES = [
   'ws',
   'socket.io-client',
   'hono',
-  // database
-  'pg',
-  'pg-boss',
-  'postgres',
-  'mysql',
-  'mysql2',
-  'mariadb',
-  'sqlite3',
-  'better-sqlite3',
-  'mongodb',
-  'mongoose',
-  'redis',
-  'ioredis',
-  '@prisma/client',
-  'drizzle-orm',
-  'kysely',
-  'knex',
-  'typeorm',
-  'sequelize',
+  ...DATABASE_LIBRARIES,
   // filesystem
   'fs-extra',
   'graceful-fs',
@@ -129,6 +138,13 @@ const restrictedImportsFor = (member) => {
     patterns.push({
       regex: `^(${LOGGING_LIBRARIES.map(escapeRegex).join('|')})(/|$)`,
       message: 'No logging library here: only api and worker log, through @livetables/logger.',
+    });
+  }
+
+  if (member === 'apps/web') {
+    patterns.push({
+      regex: `^(${DATABASE_LIBRARIES.map(escapeRegex).join('|')})(/|$)`,
+      message: 'No database library in the browser: the database is reached through the API.',
     });
   }
 

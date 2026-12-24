@@ -10,6 +10,7 @@ import {
   RowId,
   SecretRef,
   TableId,
+  UserId,
   WorkbookId,
   WorkspaceId,
   newId,
@@ -18,6 +19,7 @@ import {
 import { maxIdLength } from './limits.js';
 
 const idSchemas = {
+  UserId,
   WorkspaceId,
   WorkbookId,
   TableId,

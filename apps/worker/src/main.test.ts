@@ -9,11 +9,13 @@ afterEach(() => {
 describe('worker startup', () => {
   it('validates the environment once at startup', async () => {
     vi.stubEnv('PUBLIC_APP_URL', 'https://app.example.com');
+    vi.stubEnv('DATABASE_URL', 'postgres://livetables:local-only@localhost:5432/livetables');
     vi.stubEnv('FEATURE_AI', 'true');
     vi.stubEnv('FEATURE_WEBHOOKS', '');
     const { env, logger } = await import('./main.js');
     expect(env).toEqual({
       PUBLIC_APP_URL: 'https://app.example.com',
+      DATABASE_URL: 'postgres://livetables:local-only@localhost:5432/livetables',
       FEATURE_AI: true,
       FEATURE_WEBHOOKS: false,
     });
@@ -22,6 +24,7 @@ describe('worker startup', () => {
 
   it('fails fast: one message listing every problem, no values, exit code 1', async () => {
     vi.stubEnv('PUBLIC_APP_URL', '');
+    vi.stubEnv('DATABASE_URL', 'mysql://root:secret-db-password@localhost/app');
     vi.stubEnv('FEATURE_AI', 'secret-xyz');
     vi.stubEnv('FEATURE_WEBHOOKS', '');
     const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
@@ -36,6 +39,8 @@ describe('worker startup', () => {
     const message = String(stderr.mock.calls[0]?.[0]);
     expect(message).toContain('FEATURE_AI: invalid');
     expect(message).toContain('PUBLIC_APP_URL: missing');
+    expect(message).toContain('DATABASE_URL: invalid');
+    expect(message).not.toContain('secret-db-password');
     expect(message).not.toContain('secret-xyz');
   });
 });

@@ -13,6 +13,8 @@
     "test": "pnpm -r test && vitest run",
     "format": "prettier --write .",
     "scan:secrets": "node tooling/scan-secrets.ts",
+    "db:migrate": "pnpm --filter @livetables/server-core... build && pnpm --filter @livetables/server-core migrate",
+    "db:seed": "pnpm --filter @livetables/server-core... build && pnpm --filter @livetables/server-core seed",
     "prepare": "git config core.hooksPath .githooks",
     "ci": "pnpm install --frozen-lockfile && pnpm scan:secrets && pnpm typecheck && pnpm lint && pnpm test && pnpm audit --audit-level high"
   },

@@ -1,0 +1,18 @@
+// Server-side core: database access and repositories. Imported by apps/api and apps/worker
+// only (see tooling/eslint-boundaries.js).
+export const packageName = '@livetables/server-core';
+
+export * from './actor.js';
+export * from './db/database.js';
+export { isUniqueViolation } from './db/errors.js';
+export { jsonb, sql, SqlQuery, type SqlParam } from './db/sql.js';
+export * from './migrate.js';
+export * from './repositories/cell-history.js';
+export * from './repositories/idempotency.js';
+export * from './repositories/request-log.js';
+export * from './repositories/secrets.js';
+export * from './repositories/security-log.js';
+export * from './repositories/workbooks.js';
+export * from './repositories/workspaces.js';
+export * from './seed.js';
+export * from './workbook-parts.js';

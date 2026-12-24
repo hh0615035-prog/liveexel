@@ -53,6 +53,9 @@ describe('limits', () => {
         'maxWorkbookBytes',
         'minSettleMillis',
         'pollIntervalSeconds',
+        'valueChunkRows',
+        'maxRequestLogPathLength',
+        'maxLogEntriesPerPage',
       ].sort(),
     );
   });
@@ -71,6 +74,7 @@ describe('limits', () => {
     expect(limits.maxRowsPerTable).toBe(100_000);
     expect(limits.maxNotifyMessageLength).toBe(200);
     expect(limits.maxUndoOperations).toBe(100);
+    expect(limits.valueChunkRows).toBe(1000);
   });
 
   it('keeps each resize range in order', () => {

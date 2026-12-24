@@ -1,8 +1,10 @@
 import {
+  CustomBlock,
   Operation,
   OperationId,
   UtcDateTime,
   Workbook,
+  maxCustomBlocksPerWorkbook,
   maxRowsPerTable,
   type CellValue,
 } from '@livetables/contracts';
@@ -87,6 +89,57 @@ const workbook = deepFreeze(
     tables: [pricesTable, totalsTable],
   }),
 );
+
+/** A custom block `id`: version n multiplies its input by factors[n - 1]. */
+const scaleBlock = (id: string, ...factors: string[]): CustomBlock =>
+  CustomBlock.parse({
+    id,
+    name: 'Scale',
+    versions: factors.map((factor, index) => ({
+      version: index + 1,
+      inputs: [{ key: 'x', type: 'number', targets: [{ nodeId: 'times', port: 'left' }] }],
+      outputs: [{ key: 'value', type: 'number', source: { nodeId: 'times', port: 'value' } }],
+      body: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            id: 'factor',
+            kind: 'constant',
+            kindVersion: 1,
+            inputs: [],
+            outputs: [],
+            config: { value: num(factor) },
+          },
+          {
+            id: 'times',
+            kind: 'math',
+            kindVersion: 1,
+            inputs: [],
+            outputs: [],
+            config: { op: 'multiply' },
+          },
+        ],
+        edges: [
+          { from: { nodeId: 'factor', port: 'value' }, to: { nodeId: 'times', port: 'right' } },
+        ],
+      },
+    })),
+  });
+/** A schema with one node using block `blockId` at `version`. */
+const usingSchema = (blockId: string, version: number) => ({
+  schemaVersion: 1,
+  nodes: [
+    {
+      id: 'uses',
+      kind: 'customBlock',
+      kindVersion: 1,
+      inputs: [{ key: 'x', type: 'any' }],
+      outputs: [{ key: 'value', type: 'any' }],
+      config: { blockId, version },
+    },
+  ],
+  edges: [],
+});
 
 const op = (kind: string, fields: Record<string, unknown>): Operation =>
   Operation.parse({ id: 'op1', at: AT, kind, ...fields });
@@ -272,6 +325,10 @@ const operations: readonly [string, Operation][] = [
     }),
   ],
   ['unmerge cells', op('unmergeCells', { tableId: 't1', range: pricesTable.merges[0] })],
+  [
+    'create a custom block',
+    op('setCustomBlock', { blockId: 'scale', from: null, to: scaleBlock('scale', '2') }),
+  ],
 ];
 
 // ---- tests --------------------------------------------------------------------------------
@@ -856,6 +913,126 @@ describe('more rules and orders', () => {
     expect(applyOperation(workbook, op('addTable', { index: 0, table }))).toEqual({
       ok: false,
       error,
+    });
+  });
+});
+
+describe('custom blocks', () => {
+  const v1 = scaleBlock('scale', '2');
+  const v2 = scaleBlock('scale', '2', '3');
+  const save = (from: CustomBlock | null, to: CustomBlock | null, blockId = 'scale') =>
+    op('setCustomBlock', { blockId, from, to });
+  const withScale = applied(applyOperation(workbook, save(null, v1)));
+  const useIn = (version: number) =>
+    op('setCellSchema', {
+      cell: at('b1', 'r1', 'colB'),
+      presence: 'existing',
+      from: null,
+      to: usingSchema('scale', version),
+    });
+  const failure = (book: Workbook, operation: Operation) => {
+    const result = applyOperation(book, operation);
+    return result.ok ? undefined : result.error;
+  };
+
+  it('adds a version, and undoes it while no cell uses it', () => {
+    const operation = save(v1, v2);
+    const changed = applied(applyOperation(withScale, operation));
+    expect(changed.customBlocks).toEqual([v2]);
+    const inverse = invertOperation(withScale, operation, identity);
+    if (!inverse.ok) throw new Error('no inverse');
+    expect(applied(applyOperation(changed, inverse.operation))).toStrictEqual(withScale);
+    // Once a cell uses version 2, the version stays.
+    const used = applied(applyOperation(changed, useIn(2)));
+    expect(failure(used, inverse.operation)).toEqual({
+      code: 'BlockInUse',
+      blockId: 'scale',
+      usedBy: { kind: 'cell', cellId: 'b1' },
+    });
+    // A cell on version 1 keeps it, and does not hold version 2 back.
+    const onFirst = applied(applyOperation(changed, useIn(1)));
+    expect(failure(onFirst, inverse.operation)).toBeUndefined();
+  });
+
+  it('keeps a block while a cell or another block uses it', () => {
+    const used = applied(applyOperation(withScale, useIn(1)));
+    expect(failure(used, save(v1, null))).toEqual({
+      code: 'BlockInUse',
+      blockId: 'scale',
+      usedBy: { kind: 'cell', cellId: 'b1' },
+    });
+    const outer = CustomBlock.parse({
+      ...scaleBlock('outer', '1'),
+      versions: [
+        {
+          version: 1,
+          inputs: [{ key: 'x', type: 'any', targets: [{ nodeId: 'uses', port: 'x' }] }],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'uses', port: 'value' } }],
+          body: usingSchema('scale', 1),
+        },
+      ],
+    });
+    const nested = applied(applyOperation(withScale, save(null, outer, 'outer')));
+    expect(failure(nested, save(v1, null))).toEqual({
+      code: 'BlockInUse',
+      blockId: 'scale',
+      usedBy: { kind: 'block', blockId: 'outer' },
+    });
+    // Removing a block that is not there changes nothing.
+    expect(applied(applyOperation(workbook, save(null, null)))).toBe(workbook);
+  });
+
+  it('refuses a schema that uses a block or version the workbook does not have', () => {
+    expect(failure(withScale, useIn(2))).toEqual({
+      code: 'UnknownBlock',
+      blockId: 'scale',
+      version: 2,
+    });
+    expect(failure(workbook, useIn(1))).toEqual({
+      code: 'UnknownBlock',
+      blockId: 'scale',
+      version: 1,
+    });
+  });
+
+  it('refuses changed versions, a use of itself, a wrong ID, a stale block and too many', () => {
+    expect(failure(withScale, save(v1, scaleBlock('scale', '5')))).toEqual({
+      code: 'InvalidBlock',
+      blockId: 'scale',
+      problem: { code: 'VersionsChanged' },
+    });
+    const selfUse = CustomBlock.parse({
+      ...v2,
+      versions: [
+        ...v1.versions,
+        {
+          version: 2,
+          inputs: [{ key: 'x', type: 'any', targets: [{ nodeId: 'uses', port: 'x' }] }],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'uses', port: 'value' } }],
+          body: usingSchema('scale', 1),
+        },
+      ],
+    });
+    expect(failure(withScale, save(v1, selfUse))).toEqual({
+      code: 'InvalidBlock',
+      blockId: 'scale',
+      problem: { code: 'BlockCycle', cycle: ['scale', 'scale'] },
+    });
+    expect(failure(withScale, save(v1, scaleBlock('other', '2', '3')))).toEqual({
+      code: 'Conflict',
+      field: 'to',
+    });
+    expect(failure(withScale, save(null, v2))).toEqual({ code: 'Conflict', field: 'from' });
+    const crowded = Workbook.parse({
+      ...workbook,
+      customBlocks: Array.from({ length: maxCustomBlocksPerWorkbook }, (_, index) =>
+        scaleBlock(`b${String(index)}`, '1'),
+      ),
+    });
+    expect(failure(crowded, save(null, v1))).toEqual({
+      code: 'LimitExceeded',
+      limit: 'maxCustomBlocksPerWorkbook',
+      max: maxCustomBlocksPerWorkbook,
     });
   });
 });

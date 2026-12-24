@@ -440,6 +440,27 @@ describe('changedCellsOf', () => {
       }),
       [],
     ],
+    // Saving a block changes no cell: cells move to a new version only by setCellSchema.
+    [
+      'setCustomBlock',
+      op('setCustomBlock', {
+        blockId: 'id',
+        from: null,
+        to: {
+          id: 'id',
+          name: 'Same',
+          versions: [
+            {
+              version: 1,
+              inputs: [],
+              outputs: [{ key: 'value', type: 'any', source: { nodeId: 'r', port: 'value' } }],
+              body: copyOf('qty1'),
+            },
+          ],
+        },
+      }),
+      [],
+    ],
   ];
 
   it('covers every operation kind', () => {

@@ -1,4 +1,4 @@
-import { CellId, PortRef, SchemaNode, type CellSchema } from '@livetables/contracts';
+import { CellId, CustomBlock, PortRef, SchemaNode, type CellSchema } from '@livetables/contracts';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -56,6 +56,8 @@ const WITH_TEXT: CellSchema = {
 };
 
 const port = (nodeId: string, key: string) => PortRef.parse({ nodeId, port: key });
+/** Text as the server render writes it inside an element. */
+const escapeQuotes = (text: string) => text.replaceAll('"', '&quot;');
 const label = (nodeId: string, port: string, fits: boolean) =>
   `${nodeId}/${port}${fits ? '' : ' (no fit)'}`;
 
@@ -109,6 +111,69 @@ describe('Inspector', () => {
     onSource: () => undefined,
     onNode: () => undefined,
     onDelete: () => undefined,
+  });
+
+  it('shows a custom block node’s version, with an upgrade to the latest and an unpack', () => {
+    const block = CustomBlock.parse({
+      id: 'tax',
+      name: 'Sales tax',
+      versions: [1, 2].map((version) => ({
+        version,
+        inputs: [],
+        outputs: [{ key: 'value', type: 'any', source: { nodeId: 'k', port: 'value' } }],
+        body: {
+          schemaVersion: 1,
+          nodes: [
+            {
+              id: 'k',
+              kind: 'constant',
+              kindVersion: 1,
+              inputs: [],
+              outputs: [],
+              config: { value: { type: 'number', value: '1' } },
+            },
+          ],
+          edges: [],
+        },
+      })),
+    });
+    const usingVersion = (version: number): CellSchema => ({
+      schemaVersion: 1,
+      nodes: [
+        SchemaNode.parse({
+          id: 'uses',
+          kind: 'customBlock',
+          kindVersion: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any' }],
+          config: { blockId: 'tax', version },
+        }),
+      ],
+      edges: [],
+    });
+    const shown = (version: number, blocks: readonly CustomBlock[]) =>
+      render(
+        <Inspector
+          {...props(['uses'], usingVersion(version))}
+          blocks={blocks}
+          onUpgrade={() => undefined}
+          onUnpack={() => undefined}
+        />,
+      );
+    const old = shown(1, [block]);
+    expect(old).toContain(
+      escapeQuotes(t('schema.block.info', { name: 'Sales tax', version: 1, latest: 2 })),
+    );
+    expect(old).toContain(`>${t('schema.block.upgrade', { version: 2 })}</button>`);
+    expect(old).toContain(`>${t('schema.block.unpack')}</button>`);
+    // No settings form: the version changes only by upgrading.
+    expect(old).not.toContain(t('schema.inspector.config'));
+    const latest = shown(2, [block]);
+    expect(latest).not.toContain(t('schema.block.upgrade', { version: 2 }));
+    expect(latest).toContain(`>${t('schema.block.unpack')}</button>`);
+    const missing = shown(1, []);
+    expect(missing).toContain(t('schema.block.missing', { block: 'tax', version: 1 }));
+    expect(missing).not.toContain(t('schema.block.unpack'));
   });
 
   it('asks for a selection when nothing is selected, and counts several', () => {

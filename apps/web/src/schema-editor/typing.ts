@@ -21,9 +21,12 @@ import {
   type ConnectProblem,
 } from './graph.js';
 
-/** The port types of a schema in a workbook (cellRef nodes read their cell's column type). */
+/**
+ * The port types of a schema in a workbook: cellRef nodes read their cell's column type, custom
+ * block nodes the types their version declares.
+ */
 export const portTypesIn = (schema: CellSchema, workbook: Workbook): SchemaPortTypes =>
-  schemaPortTypes(schema, cellTypesOf(workbook));
+  schemaPortTypes(schema, cellTypesOf(workbook), workbook.customBlocks ?? []);
 
 /** Port types in words: "Number or Currency", or "Any". */
 export const portTypesLabel = (types: PortTypes, t: Translate, locale: string): string => {

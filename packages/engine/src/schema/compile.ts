@@ -1,6 +1,15 @@
 // Turns a (sub)schema into an evaluation plan: checks its structure, fixes each node's ports,
 // resolves which output feeds each input, and orders the nodes (ties broken by node ID).
-import type { CellSchema, NodeId, PortRef, SchemaNode } from '@livetables/contracts';
+import {
+  findBlockVersion,
+  versionOfNode,
+  type CellSchema,
+  type CustomBlock,
+  type CustomBlockVersion,
+  type NodeId,
+  type PortRef,
+  type SchemaNode,
+} from '@livetables/contracts';
 import type { PreparedBlock } from '../blocks/define.js';
 import { isBlockKind, prepareBlock } from '../blocks/registry.js';
 import { createDependencyGraph, topologicalSort } from '../graph/dependency-graph.js';
@@ -13,6 +22,8 @@ export interface CompiledNode {
   readonly outputPorts: readonly string[];
   /** The registry block, for registry kinds with a valid config. */
   readonly prepared: PreparedBlock | undefined;
+  /** The custom block version a customBlock node expands into, when the workbook has it. */
+  readonly block: CustomBlockVersion | undefined;
   /** Set when the node cannot run (bad config, unsupported kind): its outputs are Empty. */
   readonly broken: boolean;
   /** Which output feeds each connected input port. */
@@ -116,10 +127,45 @@ const templateError = (node: SchemaNode, scope: Scope): EvaluationError | undefi
   return undefined;
 };
 
-const portKey = (ref: PortRef): string => `${ref.nodeId}\u0000${ref.port}`;
+export const portKey = (ref: PortRef): string => `${ref.nodeId}\u0000${ref.port}`;
 
-/** Compiles a schema found at body nesting `depth` (0 is the cell's own schema). */
-export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): CompiledSchema => {
+/** What holds a schema: a cell, a repeat / map node (its body), or a custom block (its body). */
+export type SchemaPlace = 'cell' | 'loop' | 'block';
+
+export interface CompileContext {
+  /** The custom blocks customBlock nodes may use. */
+  readonly blocks: readonly CustomBlock[];
+  readonly place: SchemaPlace;
+  /** Inside a custom block's body, at any depth (its repeat and map bodies too). */
+  readonly inBlock: boolean;
+}
+
+/** A cell's own schema, with no custom blocks. */
+export const CELL_CONTEXT: CompileContext = { blocks: [], place: 'cell', inBlock: false };
+
+/** The context of a body held by a node in `context`: a loop body, or a custom block's body. */
+export const bodyContext = (context: CompileContext, place: 'loop' | 'block'): CompileContext => ({
+  blocks: context.blocks,
+  place,
+  inBlock: context.inBlock || place === 'block',
+});
+
+/** The ports of a custom block version, as its customBlock node shows them. */
+export const blockPorts = (version: CustomBlockVersion): NodePorts => ({
+  inputs: version.inputs.map((port) => port.key),
+  outputs: version.outputs.map((port) => port.key),
+});
+
+/**
+ * Compiles a schema found at body nesting `depth` (0 is the cell's own schema), held by what
+ * `context` says.
+ */
+export const compileSchema = (
+  schema: CellSchema,
+  depth: number,
+  scope: Scope,
+  context: CompileContext = CELL_CONTEXT,
+): CompiledSchema => {
   const errors: EvaluationError[] = [];
   let ok = true;
   const structural = (error: EvaluationError) => {
@@ -136,8 +182,13 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
       structural({ code: 'InvalidSchema', reason: 'duplicateNode', nodeId: node.id, scope });
       continue;
     }
-    if (depth === 0 && node.kind === 'bodyInput') {
+    if ((depth === 0 || context.place === 'block') && node.kind === 'bodyInput') {
+      // A custom block's body is no loop body: it has no iteration to read.
       structural({ code: 'InvalidSchema', reason: 'bodyInputOutsideBody', nodeId: node.id, scope });
+    }
+    if (context.inBlock && node.kind === 'cellRef') {
+      // Blocks are reusable: they read their inputs, never a cell of one workbook.
+      structural({ code: 'InvalidSchema', reason: 'cellRefInBlock', nodeId: node.id, scope });
     }
     if (depth > 0 && (node.kind === 'httpGet' || node.kind === 'notify')) {
       // External results are keyed by node ID, which cannot tell iterations apart.
@@ -149,6 +200,7 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
     }
 
     let prepared: PreparedBlock | undefined;
+    let block: CustomBlockVersion | undefined;
     let broken = false;
     let ports = fixedPorts(node);
     if (isBlockKind(node.kind)) {
@@ -164,8 +216,15 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
         broken = true;
       }
     } else if (node.kind === 'customBlock') {
-      errors.push({ code: 'UnsupportedNode', nodeId: node.id, kind: node.kind, scope });
-      broken = true;
+      const { blockId } = node.config;
+      const version = versionOfNode(node.config);
+      block = findBlockVersion(context.blocks, blockId, version);
+      if (block === undefined) {
+        errors.push({ code: 'UnknownBlock', nodeId: node.id, blockId, version, scope });
+        broken = true;
+      } else {
+        ports = blockPorts(block);
+      }
     } else {
       const problem = templateError(node, scope);
       if (problem !== undefined) {
@@ -178,6 +237,7 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
       inputPorts: ports.inputs,
       outputPorts: ports.outputs,
       prepared,
+      block,
       broken,
       sources: new Map(),
     });
@@ -251,4 +311,24 @@ export const compileSchema = (schema: CellSchema, depth: number, scope: Scope): 
     (entry) => entry.outputPorts.includes(VALUE) && !hasOutgoing.has(entry.node.id),
   );
   return { ok, errors, order, valueNode: sinks.at(-1)?.node.id };
+};
+
+/** The shape of a cell's schema that a rewrite (such as saving part of it as a block) keeps. */
+export interface SchemaOutline {
+  /** The node whose `value` output is the cell's value, if any. */
+  readonly valueNode: NodeId | undefined;
+  /** Whether its nodes depend on each other in a loop (then it has no value node). */
+  readonly loop: boolean;
+}
+
+/** The outline of a cell's own schema, with the custom blocks `blocks` it may use. */
+export const schemaOutline = (
+  schema: CellSchema,
+  blocks: readonly CustomBlock[] = [],
+): SchemaOutline => {
+  const compiled = compileSchema(schema, 0, [], { ...CELL_CONTEXT, blocks });
+  return {
+    valueNode: compiled.valueNode,
+    loop: compiled.errors.some((error) => error.code === 'CycleDetected'),
+  };
 };

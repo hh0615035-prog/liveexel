@@ -1,6 +1,6 @@
 // Operation errors and change diagnostics in words, for the table view's messages and dialogs.
 import type { CellId, CellValue, ValueKind, Workbook } from '@livetables/contracts';
-import type { ChangeDiagnostic, OperationError } from '@livetables/engine';
+import type { ChangeDiagnostic, CustomBlockProblem, OperationError } from '@livetables/engine';
 import type { MessageKey, Translate } from '../i18n/translate.js';
 import type { HistoryError } from '../workbook/history.js';
 
@@ -45,6 +45,30 @@ const MERGE_BLOCKED: Readonly<
   invertedRange: 'opError.mergeSingle',
 };
 
+/** A custom block's name, or its bare ID when the workbook does not have it. */
+export const blockName = (workbook: Workbook, blockId: string): string =>
+  workbook.customBlocks?.find((block) => block.id === blockId)?.name ?? blockId;
+
+/** Why a block cannot be saved, in words. */
+export const describeBlockProblem = (
+  problem: CustomBlockProblem,
+  workbook: Workbook,
+  t: Translate,
+): string => {
+  switch (problem.code) {
+    case 'BlockCycle':
+      return t('opError.blockCycle', {
+        blocks: problem.cycle.map((id) => blockName(workbook, id)).join(' → '),
+      });
+    case 'VersionsChanged':
+      return t('opError.blockVersionsChanged');
+    case 'InvalidBody':
+      return t('opError.blockBody', { version: problem.version });
+    case 'InvalidPort':
+      return t('opError.blockPort', { version: problem.version, port: problem.port });
+  }
+};
+
 /** Why an operation was not applied, in words. */
 export const describeOperationError = (
   error: OperationError,
@@ -61,11 +85,29 @@ export const describeOperationError = (
     case 'MergeEdge':
       return t(error.entity === 'row' ? 'opError.mergeEdgeRow' : 'opError.mergeEdgeColumn');
     case 'LimitExceeded':
-      return t('opError.limit', { max: error.max });
+      return t(
+        error.limit === 'maxCustomBlocksPerWorkbook' ? 'opError.blockLimit' : 'opError.limit',
+        { max: error.max },
+      );
     case 'Conflict':
       return t('opError.conflict');
     case 'NotFound':
       return t('opError.notFound');
+    case 'UnknownBlock':
+      return t('opError.unknownBlock', { block: blockName(workbook, error.blockId) });
+    case 'BlockInUse':
+      return t(
+        error.usedBy.kind === 'cell' ? 'opError.blockInUseCell' : 'opError.blockInUseBlock',
+        {
+          block: blockName(workbook, error.blockId),
+          user:
+            error.usedBy.kind === 'cell'
+              ? cellLabelOf(workbook, error.usedBy.cellId, t)
+              : blockName(workbook, error.usedBy.blockId),
+        },
+      );
+    case 'InvalidBlock':
+      return describeBlockProblem(error.problem, workbook, t);
     case 'InvalidOperation':
     case 'AlreadyExists':
     case 'InvalidIndex':

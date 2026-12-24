@@ -251,10 +251,10 @@ describe('evaluateSchema: errors', () => {
     expect(result.value).toEqual(num('5'));
   });
 
-  it('reports custom blocks as unsupported', () => {
+  it('reports a custom block the workbook does not have', () => {
     const result = evaluate(schemaOf([node('cb', 'customBlock', { blockId: 'blk_1' })]));
     expect(result.errors).toEqual([
-      { code: 'UnsupportedNode', nodeId: 'cb', kind: 'customBlock', scope: [] },
+      { code: 'UnknownBlock', nodeId: 'cb', blockId: 'blk_1', version: 1, scope: [] },
     ]);
   });
 

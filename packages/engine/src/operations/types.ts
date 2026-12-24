@@ -1,7 +1,9 @@
 // Results and typed errors of applying and inverting workbook Operations.
+import type { BlockUser, CustomBlockProblem } from '../schema/custom-blocks.js';
 import type {
   CellId,
   ColumnId,
+  CustomBlockId,
   MergedRange,
   Operation,
   OperationId,
@@ -68,7 +70,29 @@ export type OperationError =
       readonly entity: 'row' | 'column';
       readonly id: string;
     }
-  | { readonly code: 'LimitExceeded'; readonly limit: 'maxRowsPerTable'; readonly max: number };
+  | {
+      readonly code: 'LimitExceeded';
+      readonly limit: 'maxRowsPerTable' | 'maxCustomBlocksPerWorkbook';
+      readonly max: number;
+    }
+  | {
+      /** A schema uses a custom block, or a version of one, that the workbook does not have. */
+      readonly code: 'UnknownBlock';
+      readonly blockId: CustomBlockId;
+      readonly version: number;
+    }
+  | {
+      /** A custom block still used by a cell or another block cannot be removed. */
+      readonly code: 'BlockInUse';
+      readonly blockId: CustomBlockId;
+      readonly usedBy: BlockUser;
+    }
+  | {
+      /** A custom block that breaks a block rule (see customBlockProblem). */
+      readonly code: 'InvalidBlock';
+      readonly blockId: CustomBlockId;
+      readonly problem: CustomBlockProblem;
+    };
 
 export type ApplyResult =
   | { readonly ok: true; readonly workbook: Workbook }

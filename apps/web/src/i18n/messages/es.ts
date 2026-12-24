@@ -155,6 +155,8 @@ export const es: Messages = {
   'cellError.CycleDetected': 'Sus bloques dependen unos de otros en un bucle.',
   'cellError.InvalidSchema': 'Su esquema no es válido.',
   'cellError.UnsupportedNode': 'Usa un bloque que esta versión no puede ejecutar.',
+  'cellError.UnknownBlock': 'Usa un bloque propio que este libro no tiene.',
+  'cellError.RecursiveBlock': 'Un bloque propio se usa a sí mismo.',
   'cellError.InternalError': 'Algo falló en el motor.',
   'cellError.unknown': 'La ejecución falló.',
 
@@ -280,6 +282,12 @@ export const es: Messages = {
   'table.cells.unmerge': 'Separar celdas',
   'table.cells.style': 'Estilo de celdas…',
   'table.cells.editSchema': 'Editar esquema…',
+  'table.cells.copySchema': 'Copiar con esquema',
+  'table.copySchema.nothing': 'No hay celdas en la selección para copiar.',
+  'table.copySchema.done':
+    'Celdas copiadas con sus esquemas al portapapeles de la aplicación: {count}.',
+  'table.copySchema.doneSecrets':
+    'Celdas copiadas con sus esquemas al portapapeles de la aplicación: {count}. Los secretos no se copiaron; bloques que vuelven a necesitar un secreto: {secrets}.',
   'table.view.freezeAtSelection':
     'Inmovilizar las filas de arriba y las columnas a la izquierda de la celda seleccionada',
   'table.view.freezeTopRow': 'Inmovilizar la fila superior',
@@ -367,6 +375,16 @@ export const es: Messages = {
   'opError.conflict': 'El libro ha cambiado mientras tanto. Inténtalo de nuevo.',
   'opError.notFound': 'Esa parte de la tabla ya no existe.',
   'opError.generic': 'No se ha podido aplicar este cambio.',
+  'opError.blockLimit': 'Un libro puede tener como máximo {max} bloques propios.',
+  'opError.unknownBlock': 'Este libro no tiene el bloque propio «{block}» en esa versión.',
+  'opError.blockInUseCell': 'El bloque propio «{block}» todavía lo usa {user}.',
+  'opError.blockInUseBlock': 'El bloque propio «{block}» todavía lo usa el bloque «{user}».',
+  'opError.blockCycle': 'Un bloque no puede usarse a sí mismo: {blocks}.',
+  'opError.blockVersionsChanged':
+    'Las versiones guardadas de un bloque no cambian nunca. Guarda una versión nueva.',
+  'opError.blockBody': 'La versión {version} contiene un bloque que un bloque propio no admite.',
+  'opError.blockPort':
+    'El puerto «{port}» de la versión {version} no encaja con los bloques de dentro.',
   'opError.nothingToDo': 'No hay nada que cambiar.',
   'diagnostic.listLabel': 'A qué afecta este cambio',
   'diagnostic.none': 'No afecta a nada más.',
@@ -451,6 +469,44 @@ export const es: Messages = {
   'schema.group.decide': 'Condiciones',
   'schema.group.effects': 'Efectos en otras celdas',
   'schema.group.notes': 'Notas',
+  'schema.group.custom': 'Bloques propios',
+  'schema.blockInfo.custom': 'Tu bloque, versión {version}.',
+  'schema.summary.blockVersion': 'Versión {version} de {latest}',
+  'schema.summary.missingBlock': 'Falta el bloque {block}, versión {version}',
+  'schema.summary.needsSecret': 'Necesita un secreto: {url}',
+  'schema.block.info': 'Bloque propio «{name}», versión {version} de {latest}.',
+  'schema.block.missing':
+    'Este libro no tiene el bloque {block} en la versión {version}, así que este nodo no puede ejecutarse.',
+  'schema.block.upgrade': 'Usar la versión {version}',
+  'schema.block.upgraded': 'Este nodo usa ahora la versión {version}.',
+  'schema.block.upgradedDropped':
+    'Este nodo usa ahora la versión {version}. Se quitaron las conexiones a puertos que ya no tiene: {count}.',
+  'schema.block.unpack': 'Desempaquetar para editar',
+  'schema.block.unpacked':
+    'Desempaquetado en bloques: {count}. Edítalos y guárdalos como una versión nueva del bloque.',
+  'schema.block.cannotUnpack': 'Este bloque no se puede desempaquetar: el libro no lo tiene.',
+  'schema.saveBlock': 'Guardar como bloque…',
+  'schema.saveBlock.title': 'Guardar como bloque propio',
+  'schema.saveBlock.description':
+    'Bloques seleccionados: {count}. Se convierten en un solo bloque con entradas y salidas tipadas que cualquier celda puede usar.',
+  'schema.saveBlock.submit': 'Guardar bloque',
+  'schema.saveBlock.target': 'Guardar como',
+  'schema.saveBlock.new': 'Un bloque nuevo',
+  'schema.saveBlock.versionOf': 'Versión {version} de «{name}»',
+  'schema.saveBlock.name': 'Nombre del bloque',
+  'schema.saveBlock.saved':
+    'Guardado «{name}», versión {version}. Aplica el esquema para seguir usándolo aquí.',
+  'schema.saveBlock.empty': 'Primero selecciona los bloques que quieres guardar.',
+  'schema.saveBlock.notAllowed':
+    'El bloque {node} ({kind}) no puede formar parte de un bloque propio: los bloques propios no leen celdas, no cambian otras celdas ni llaman a API.',
+  'schema.saveBlock.noOutput':
+    'Nada sale de los bloques seleccionados y no dan el valor de la celda, así que el bloque no tendría salida.',
+  'schema.saveBlock.tooManyPorts':
+    'Un bloque propio tiene como máximo {max} entradas y {max} salidas.',
+  'schema.saveBlock.loop':
+    'Una conexión sale de la selección y vuelve a entrar. Selecciona también los bloques intermedios.',
+  'schema.saveBlock.changesValue':
+    'Guardar estos bloques como uno cambiaría qué bloque da el valor de la celda.',
   'schema.blockInfo.constant': 'Un valor fijo que escribes tú.',
   'schema.blockInfo.cellRef': 'Lee el valor de otra celda.',
   'schema.blockInfo.clock': 'La fecha y la hora actuales.',

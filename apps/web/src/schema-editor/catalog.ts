@@ -1,5 +1,7 @@
 // The block palette's catalog: every kind the palette adds (the editor's own kinds and every block
-// of the engine's registry), sorted into groups, with a name and a description to search by.
+// of the engine's registry), sorted into groups, with a name and a description to search by; and
+// the workbook's custom blocks, searched by name.
+import type { CustomBlock } from '@livetables/contracts';
 import type { BlockKind } from '@livetables/engine';
 import type { MessageKey, Translate } from '../i18n/translate.js';
 import { KIND_LABELS } from './describe.js';
@@ -96,6 +98,24 @@ export const searchPalette = (
     const text = searchForm(
       `${entry.label} ${entry.description} ${t(GROUP_LABELS[entry.group])} ${entry.kind}`,
     );
+    return words.every((word) => text.includes(word));
+  });
+};
+
+/**
+ * The workbook's custom blocks every word of the query appears in (in its name or the custom
+ * group's name), in library order. An empty query keeps them all.
+ */
+export const searchBlocks = (
+  blocks: readonly CustomBlock[],
+  query: string,
+  t: Translate,
+): CustomBlock[] => {
+  const words = searchForm(query)
+    .split(/\s+/u)
+    .filter((word) => word !== '');
+  return blocks.filter((block) => {
+    const text = searchForm(`${block.name} ${t('schema.group.custom')}`);
     return words.every((word) => text.includes(word));
   });
 };

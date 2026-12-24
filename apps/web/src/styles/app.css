@@ -650,6 +650,11 @@ body {
   font-family: var(--font-data);
   font-size: var(--font-data-size);
 }
+/* Words, not only colour, say what went wrong. */
+.dialog__error {
+  margin: var(--space-2) 0 0;
+  color: var(--color-status-error);
+}
 /* Two classes, so the later `.field` grid does not override it: the box sits beside its label. */
 .field.field--checkbox {
   display: flex;
@@ -1439,6 +1444,15 @@ body {
 .schema-inspector__heading {
   margin: 0;
   font-weight: 600;
+}
+.schema-inspector__block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.schema-inspector__block > p {
+  flex-basis: 100%;
 }
 .schema-reference,
 .schema-form__style,

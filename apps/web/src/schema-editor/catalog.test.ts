@@ -1,3 +1,4 @@
+import { CustomBlock } from '@livetables/contracts';
 import { blockKinds } from '@livetables/engine';
 import { describe, expect, it } from 'vitest';
 import { translate, type Translate } from '../i18n/translate.js';
@@ -8,6 +9,7 @@ import {
   groupEntries,
   groupOf,
   paletteEntries,
+  searchBlocks,
   searchForm,
   searchPalette,
 } from './catalog.js';
@@ -108,5 +110,33 @@ describe('grouping entries', () => {
       { group: 'notes', entries: [expect.objectContaining({ kind: 'comment' })] },
     ]);
     expect(groupEntries([])).toEqual([]);
+  });
+});
+
+describe('searching custom blocks', () => {
+  const block = (id: string, name: string) =>
+    CustomBlock.parse({
+      id,
+      name,
+      versions: [
+        {
+          version: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'k', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [], edges: [] },
+        },
+      ],
+    });
+  const library = [block('a', 'Sales tax'), block('b', 'Rounded total')];
+  const ids = (found: readonly CustomBlock[]) => found.map((entry) => entry.id);
+
+  it('finds blocks by every word of their name or the group, ignoring case and accents', () => {
+    expect(ids(searchBlocks(library, '', t))).toEqual(['a', 'b']);
+    expect(ids(searchBlocks(library, 'TAX', t))).toEqual(['a']);
+    expect(ids(searchBlocks(library, 'rounded tot', t))).toEqual(['b']);
+    expect(ids(searchBlocks(library, 'custom', t))).toEqual(['a', 'b']);
+    expect(ids(searchBlocks(library, 'свои', ru))).toEqual(['a', 'b']);
+    expect(ids(searchBlocks(library, 'propios', es))).toEqual(['a', 'b']);
+    expect(searchBlocks(library, 'nothing', t)).toEqual([]);
   });
 });

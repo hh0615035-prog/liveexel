@@ -2,7 +2,7 @@
 // compares the workbook before and after the operation and reports what the change breaks or
 // loses (only what is new: problems the workbook already had are not repeated), and the cells
 // that would recompute.
-import type { CellId, Operation, Workbook } from '@livetables/contracts';
+import type { CellId, CustomBlock, Operation, Workbook } from '@livetables/contracts';
 import { compareIds } from '../graph/dependency-graph.js';
 import { applyOperation } from '../operations/apply.js';
 import {
@@ -70,7 +70,12 @@ class Analysis {
   readonly after: Cells;
   readonly diagnostics: ChangeDiagnostic[] = [];
 
-  constructor(before: Cells, after: Cells) {
+  constructor(
+    before: Cells,
+    after: Cells,
+    readonly blocksBefore: readonly CustomBlock[],
+    readonly blocksAfter: readonly CustomBlock[],
+  ) {
     this.before = before;
     this.after = after;
   }
@@ -91,8 +96,9 @@ class Analysis {
         linksOf(schema).reads.every(({ ref }) => sameTypes(typeBefore(ref.id), typeAfter(ref.id)));
       if (unchanged) continue;
 
-      const old = earlier === undefined ? NO_FINDINGS : checkSchema(earlier, typeBefore);
-      const now = checkSchema(schema, typeAfter);
+      const old =
+        earlier === undefined ? NO_FINDINGS : checkSchema(earlier, typeBefore, this.blocksBefore);
+      const now = checkSchema(schema, typeAfter, this.blocksAfter);
       const oldCycles = new Set(old.cycles.map((c) => keyOf([c.path, c.cycle])));
       for (const { path, cycle } of now.cycles) {
         if (oldCycles.has(keyOf([path, cycle]))) continue;
@@ -238,7 +244,12 @@ export const analyzeChange = (workbook: Workbook, operation: Operation): ChangeA
     return finish([{ severity: 'error', code: 'INVALID_WORKBOOK', error: after.error }]);
   }
   const before = indexCells(workbook);
-  const analysis = new Analysis(before.ok ? before.cells : new Map(), after.cells);
+  const analysis = new Analysis(
+    before.ok ? before.cells : new Map(),
+    after.cells,
+    workbook.customBlocks ?? [],
+    applied.workbook.customBlocks ?? [],
+  );
   const changed = changedCellsOf(operation);
 
   const graph = buildWorkbookGraph(applied.workbook);

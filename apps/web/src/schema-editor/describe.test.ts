@@ -1,4 +1,4 @@
-import { CellId, SchemaNode } from '@livetables/contracts';
+import { CellId, CustomBlock, SchemaNode } from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
 import { translate, type Translate } from '../i18n/translate.js';
 import { sampleWorkbook } from '../workbook/sample-workbook.js';
@@ -79,6 +79,40 @@ describe('describeNode', () => {
       described({ id: 'c', kind: 'constant', config: { value: { type: 'text', value: text } } })
         .summary,
     ).toHaveLength(MAX_SUMMARY_LENGTH);
+  });
+
+  it('names a custom block and the version a node uses, or says it is missing', () => {
+    const library = [
+      CustomBlock.parse({
+        id: 'tax',
+        name: 'Sales tax',
+        versions: [1, 2].map((version) => ({
+          version,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'k', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [], edges: [] },
+        })),
+      }),
+    ];
+    const uses = node({ id: 'u', kind: 'customBlock', config: { blockId: 'tax' } });
+    expect(describeNode(uses, t, cellLabel, show, library)).toEqual({
+      label: 'Sales tax',
+      summary: t('schema.summary.blockVersion', { version: 1, latest: 2 }),
+    });
+    expect(describeNode(uses, t, cellLabel, show)).toEqual({
+      label: t('schema.kind.customBlock'),
+      summary: t('schema.summary.missingBlock', { block: 'tax', version: 1 }),
+    });
+  });
+
+  it('says when an API call needs its secret chosen again', () => {
+    const config = { urlTemplate: 'https://example.com/rate', cacheTtlSeconds: 5 };
+    expect(
+      described({ id: 'h', kind: 'httpGet', config: { ...config, needsSecret: true } }).summary,
+    ).toBe(t('schema.summary.needsSecret', { url: 'https://example.com/rate' }));
+    expect(described({ id: 'h', kind: 'httpGet', config }).summary).toBe(
+      shorten(JSON.stringify(config)),
+    );
   });
 
   it('shows other settings as JSON', () => {

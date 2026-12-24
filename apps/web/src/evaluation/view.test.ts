@@ -128,6 +128,8 @@ describe('evaluation view', () => {
       'CycleDetected',
       'InvalidSchema',
       'UnsupportedNode',
+      'UnknownBlock',
+      'RecursiveBlock',
       'InternalError',
     ];
     for (const code of codes) {

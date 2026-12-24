@@ -1,4 +1,4 @@
-import { CellId, type CellValue } from '@livetables/contracts';
+import { CellId, CustomBlock, CustomBlockId, type CellValue } from '@livetables/contracts';
 import { analyzeChange, type ChangeDiagnostic, type OperationError } from '@livetables/engine';
 import { describe, expect, it } from 'vitest';
 import { translatorFor } from '../i18n/translate.js';
@@ -60,6 +60,65 @@ describe('describeOperationError', () => {
 
   it.each(cases)('describes %j', (error, text) => {
     expect(describeOperationError(error, sampleWorkbook, t)).toBe(text);
+  });
+
+  it('describes custom block errors by the blocks’ names (or IDs when they are gone)', () => {
+    const block = CustomBlock.parse({
+      id: 'tax',
+      name: 'Tax',
+      versions: [
+        {
+          version: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'k', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [], edges: [] },
+        },
+      ],
+    });
+    const book = { ...sampleWorkbook, customBlocks: [block] };
+    const tax = CustomBlockId.parse('tax');
+    const other = CustomBlockId.parse('other');
+    const text = (error: OperationError) => describeOperationError(error, book, t);
+    expect(text({ code: 'UnknownBlock', blockId: other, version: 2 })).toBe(
+      t('opError.unknownBlock', { block: 'other' }),
+    );
+    expect(
+      text({ code: 'BlockInUse', blockId: tax, usedBy: { kind: 'cell', cellId: 'order-total-1' } }),
+    ).toBe('Custom block “Tax” is still used by Order › Line total, row 1.');
+    expect(
+      text({ code: 'BlockInUse', blockId: other, usedBy: { kind: 'block', blockId: tax } }),
+    ).toBe('Custom block “other” is still used by block “Tax”.');
+    expect(
+      text({
+        code: 'InvalidBlock',
+        blockId: tax,
+        problem: { code: 'BlockCycle', cycle: [tax, other, tax] },
+      }),
+    ).toBe('A block cannot use itself: Tax → other → Tax.');
+    expect(text({ code: 'InvalidBlock', blockId: tax, problem: { code: 'VersionsChanged' } })).toBe(
+      t('opError.blockVersionsChanged'),
+    );
+    expect(
+      text({
+        code: 'InvalidBlock',
+        blockId: tax,
+        problem: {
+          code: 'InvalidBody',
+          version: 2,
+          error: { code: 'InternalError', scope: [] },
+        },
+      }),
+    ).toBe(t('opError.blockBody', { version: 2 }));
+    expect(
+      text({
+        code: 'InvalidBlock',
+        blockId: tax,
+        problem: { code: 'InvalidPort', version: 3, port: 'in1', reason: 'unknownTarget' },
+      }),
+    ).toBe(t('opError.blockPort', { version: 3, port: 'in1' }));
+    expect(text({ code: 'LimitExceeded', limit: 'maxCustomBlocksPerWorkbook', max: 200 })).toBe(
+      'A workbook can have at most 200 custom blocks.',
+    );
   });
 
   it('says there is nothing to do for an empty history step', () => {

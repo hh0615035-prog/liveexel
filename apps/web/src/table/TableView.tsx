@@ -4,6 +4,7 @@
 import type { CellValue, ColumnType, Operation, Table } from '@livetables/contracts';
 import { analyzeChange } from '@livetables/engine';
 import { useMemo, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useInternalClipboard } from '../clipboard/internal-clipboard.js';
 import { Grid, type SelectRequest } from '../grid/Grid.js';
 import { cellFormatFor } from '../grid/locale-format.js';
 import { crossesFreeze, mergeAt } from '../grid/merges.js';
@@ -36,6 +37,7 @@ import {
   type OperationMaker,
   type StyleChange,
 } from './commands.js';
+import { copyWithSchema } from './copy-schema.js';
 import { describeHistoryError } from './describe.js';
 import {
   ChangeTypeDialog,
@@ -134,6 +136,7 @@ export function TableView({
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
   const schemaEditor = useSchemaEditorOpener();
+  const clipboard = useInternalClipboard();
   const model = tableModelOf(table);
   const evaluation = useEvaluation();
   const cells = useMemo(() => evaluatedCells(model, evaluation), [model, evaluation]);
@@ -302,6 +305,22 @@ export function TableView({
           },
         ];
 
+  /** Copies the selected cells with their schemas to the internal clipboard (never the system's). */
+  const copySchema = () => {
+    const copy = copyWithSchema(workbook, model, range);
+    const count = copy.clip.cells.length;
+    if (count === 0) {
+      setMessage(t('table.copySchema.nothing'));
+      return;
+    }
+    clipboard.write(copy.text);
+    setMessage(
+      copy.needsSecret === 0
+        ? t('table.copySchema.done', { count })
+        : t('table.copySchema.doneSecrets', { count, secrets: copy.needsSecret }),
+    );
+  };
+
   const cellItems: MenuItem[] = empty
     ? []
     : [
@@ -315,6 +334,7 @@ export function TableView({
           },
         },
         ...schemaItems,
+        { id: 'copy-schema', label: t('table.cells.copySchema'), onSelect: copySchema },
       ];
 
   const viewItems: MenuItem[] = [

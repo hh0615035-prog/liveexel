@@ -24,6 +24,15 @@ export const maxResponseBytes = 5 * 1024 * 1024;
 /** Most nodes in one cell's schema. */
 export const maxNodesPerSchema = 500;
 
+/** Most custom blocks one workbook holds. */
+export const maxCustomBlocksPerWorkbook = 200;
+
+/** Most versions one custom block keeps (versions are never deleted). */
+export const maxCustomBlockVersions = 100;
+
+/** Most inputs, and most outputs, one custom block has. */
+export const maxCustomBlockPorts = 20;
+
 /** Most cells with a schema in one workbook. */
 export const maxCellsWithSchemaPerWorkbook = 2000;
 

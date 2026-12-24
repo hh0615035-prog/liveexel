@@ -1,5 +1,6 @@
 import {
   CellSchema,
+  CustomBlock,
   Edge,
   PortRef,
   SchemaNode,
@@ -82,6 +83,45 @@ describe('port types in a workbook', () => {
   it('reads unknown nodes and ports as any', () => {
     expect(types.output(port('nobody', 'value'))).toBe('any');
     expect(types.input(port('all', 'nothing'))).toBe('any');
+  });
+
+  it('types a custom block node by the version the workbook’s library has', () => {
+    const block = CustomBlock.parse({
+      id: 'tax',
+      name: 'Tax',
+      versions: [
+        {
+          version: 1,
+          inputs: [{ key: 'x', type: 'currency', targets: [{ nodeId: 'k', port: 'value' }] }],
+          outputs: [{ key: 'value', type: 'currency', source: { nodeId: 'k', port: 'value' } }],
+          body: {
+            schemaVersion: 1,
+            nodes: [
+              { id: 'k', kind: 'ifEmpty', kindVersion: 1, inputs: [], outputs: [], config: {} },
+            ],
+            edges: [],
+          },
+        },
+      ],
+    });
+    const using = CellSchema.parse({
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'u',
+          kind: 'customBlock',
+          kindVersion: 1,
+          inputs: [],
+          outputs: [],
+          config: { blockId: 'tax' },
+        },
+      ],
+      edges: [],
+    });
+    const typed = portTypesIn(using, { ...sampleWorkbook, customBlocks: [block] });
+    expect(typed.input(port('u', 'x'))).toEqual(['currency']);
+    expect(typed.output(port('u', 'value'))).toEqual(['currency']);
+    expect(portTypesIn(using, sampleWorkbook).output(port('u', 'value'))).toBe('any');
   });
 });
 

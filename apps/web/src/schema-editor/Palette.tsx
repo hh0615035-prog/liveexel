@@ -1,5 +1,6 @@
 // The block palette: every kind the editor adds, in groups, with a search box (Ctrl+K). Enter in
 // the search box adds the first block that matches.
+import type { CustomBlock } from '@livetables/contracts';
 import { useId, useMemo, useState, type RefObject } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { Button } from '../ui/Button.js';
@@ -7,6 +8,7 @@ import {
   GROUP_LABELS,
   groupEntries,
   paletteEntries,
+  searchBlocks,
   searchPalette,
   type PaletteEntry,
 } from './catalog.js';
@@ -16,11 +18,22 @@ export interface PaletteProps {
   /** Whether there is a cell for blocks that point at one. */
   readonly canReference: boolean;
   readonly onAdd: (kind: PaletteKind) => void;
+  /** The workbook's custom blocks, added at their latest version. */
+  readonly blocks?: readonly CustomBlock[];
+  readonly onAddBlock?: (block: CustomBlock) => void;
   /** The search box, for the Ctrl+K shortcut. */
   readonly searchRef?: RefObject<HTMLInputElement | null>;
 }
 
-export function Palette({ canReference, onAdd, searchRef }: PaletteProps) {
+const NO_BLOCKS: readonly CustomBlock[] = [];
+
+export function Palette({
+  canReference,
+  onAdd,
+  blocks = NO_BLOCKS,
+  onAddBlock,
+  searchRef,
+}: PaletteProps) {
   const { t } = useI18n();
   const titleId = useId();
   const hintId = useId();
@@ -29,6 +42,7 @@ export function Palette({ canReference, onAdd, searchRef }: PaletteProps) {
   const usable = (entry: PaletteEntry) => canReference || !REFERENCE_KINDS.has(entry.kind);
   const found = searchPalette(entries, query, t);
   const sections = groupEntries(found);
+  const customFound = onAddBlock === undefined ? [] : searchBlocks(blocks, query, t);
   return (
     <section className="schema-palette" aria-labelledby={titleId}>
       <h3 id={titleId} className="schema-panel__title">
@@ -50,7 +64,9 @@ export function Palette({ canReference, onAdd, searchRef }: PaletteProps) {
             if (event.key === 'Enter') {
               event.preventDefault();
               const first = found.find(usable);
+              const block = customFound[0];
               if (first !== undefined) onAdd(first.kind);
+              else if (block !== undefined) onAddBlock?.(block);
             } else if (event.key === 'Escape' && query !== '') {
               event.preventDefault();
               setQuery('');
@@ -61,7 +77,7 @@ export function Palette({ canReference, onAdd, searchRef }: PaletteProps) {
           {t('schema.palette.searchHint')}
         </p>
       </div>
-      {sections.length === 0 ? (
+      {sections.length === 0 && customFound.length === 0 ? (
         <p className="schema-panel__note" role="status">
           {t('schema.palette.noMatch', { query: query.trim() })}
         </p>
@@ -89,6 +105,30 @@ export function Palette({ canReference, onAdd, searchRef }: PaletteProps) {
             </ul>
           </div>
         ))
+      )}
+      {customFound.length === 0 ? null : (
+        <div className="schema-palette__group">
+          <h4 className="schema-palette__group-title" id={`${titleId}-custom`}>
+            {t('schema.group.custom')}
+          </h4>
+          <ul className="schema-palette__list" aria-labelledby={`${titleId}-custom`}>
+            {customFound.map((block) => (
+              <li key={block.id}>
+                <Button
+                  className="schema-palette__block"
+                  onClick={() => {
+                    onAddBlock?.(block);
+                  }}
+                >
+                  <span className="schema-palette__name">{block.name}</span>
+                  <span className="schema-palette__description">
+                    {t('schema.blockInfo.custom', { version: block.versions.length })}
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {canReference ? null : <p className="schema-panel__note">{t('schema.palette.needsCell')}</p>}
     </section>

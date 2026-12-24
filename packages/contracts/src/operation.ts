@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CellSchema } from './cell-schema.js';
-import { CellId, ColumnId, OperationId, RowId, TableId } from './ids.js';
+import { CustomBlock } from './custom-block.js';
+import { CellId, ColumnId, CustomBlockId, OperationId, RowId, TableId } from './ids.js';
 import { maxRowsPerTable } from './limits.js';
 import { CellSettings } from './settings.js';
 import { CellStyle } from './style.js';
@@ -173,6 +174,23 @@ export const MergeCellsOperation = mergeOperation('mergeCells');
 /** Removes a merged range; the cells keep their content. */
 export const UnmergeCellsOperation = mergeOperation('unmergeCells');
 
+/**
+ * Saves a custom block: creates it (`from` null), adds versions to it (`to` keeps every version
+ * of `from` unchanged, followed by new ones), or removes it (`to` null). Removing a block, or
+ * dropping its last versions (`to` keeps only the first versions of `from`), is allowed only
+ * while no cell or other block uses what goes away, as when undoing its creation or a new
+ * version.
+ */
+export const SetCustomBlockOperation = z
+  .object({
+    ...operationBase,
+    kind: z.literal('setCustomBlock'),
+    blockId: CustomBlockId,
+    from: CustomBlock.nullable(),
+    to: CustomBlock.nullable(),
+  })
+  .strict();
+
 export const Operation = z.discriminatedUnion('kind', [
   SetCellValueOperation,
   SetCellSchemaOperation,
@@ -195,6 +213,7 @@ export const Operation = z.discriminatedUnion('kind', [
   SetColumnFormatOperation,
   MergeCellsOperation,
   UnmergeCellsOperation,
+  SetCustomBlockOperation,
 ]);
 export type Operation = z.infer<typeof Operation>;
 export type OperationKind = Operation['kind'];

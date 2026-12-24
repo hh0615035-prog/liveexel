@@ -1,5 +1,6 @@
 export const packageName = '@livetables/contracts';
 export * from './cell-schema.js';
+export * from './custom-block.js';
 export * from './effect.js';
 export * from './env.js';
 export * from './envelope.js';
@@ -13,6 +14,7 @@ export * from './reference.js';
 export * from './role.js';
 export * from './schema-drafts.js';
 export * from './settings.js';
+export * from './strip-secret-refs.js';
 export * from './style.js';
 export * from './values.js';
 export * from './workbook.js';

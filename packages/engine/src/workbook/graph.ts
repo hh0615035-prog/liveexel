@@ -8,6 +8,7 @@ import type {
   CellReference,
   CellSchema,
   Column,
+  CustomBlock,
   NodeId,
   Table,
   Workbook,
@@ -57,6 +58,8 @@ export interface WorkbookGraph {
   readonly cells: ReadonlyMap<CellId, CellEntry>;
   /** References of every existing cell that has a schema. */
   readonly links: ReadonlyMap<CellId, SchemaLinks>;
+  /** The workbook's custom blocks, which customBlock nodes expand into. */
+  readonly blocks: readonly CustomBlock[];
 }
 
 export type WorkbookGraphResult =
@@ -71,7 +74,10 @@ export const missingPart = (entry: CellEntry | undefined): MissingPart | undefin
   return undefined;
 };
 
-/** Every cellRef and effect node of a schema, bodies included. Iterative: no stack overflow. */
+/**
+ * Every cellRef and effect node of a schema, bodies included. Custom blocks read no cells and
+ * have no effects, so their bodies add nothing. Iterative: no stack overflow.
+ */
 export const linksOf = (schema: CellSchema): SchemaLinks => {
   const reads: SchemaLinks['reads'][number][] = [];
   const effects: SchemaLinks['effects'][number][] = [];
@@ -193,6 +199,13 @@ export const buildWorkbookGraph = (workbook: Workbook): WorkbookGraphResult => {
   }
   return {
     ok: true,
-    graph: { graph: built.graph, valueGraph: valueGraph.graph, order: sorted.order, cells, links },
+    graph: {
+      graph: built.graph,
+      valueGraph: valueGraph.graph,
+      order: sorted.order,
+      cells,
+      links,
+      blocks: workbook.customBlocks ?? [],
+    },
   };
 };

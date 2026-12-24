@@ -1,5 +1,6 @@
 import {
   CellSchema,
+  CustomBlock,
   MemberId,
   NodeId,
   SchemaNode,
@@ -68,6 +69,58 @@ describe('debugging a draft', () => {
       ['order-quantity-1', { type: 'number', value: '10' }],
     ]);
     expect(amountOf(debugSchema(sampleWorkbook, LINE, local, CLOCK).value)).toBe(35);
+  });
+
+  it('runs custom blocks from the workbook’s library, stepping inside them', () => {
+    const times = node({ id: 'times', kind: 'math', config: { op: 'multiply' } });
+    const block = CustomBlock.parse({
+      id: 'line',
+      name: 'Line total',
+      versions: [
+        {
+          version: 1,
+          inputs: [
+            { key: 'price', type: 'any', targets: [{ nodeId: 'times', port: 'left' }] },
+            { key: 'count', type: 'any', targets: [{ nodeId: 'times', port: 'right' }] },
+          ],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'times', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [times], edges: [] },
+        },
+      ],
+    });
+    const using = CellSchema.parse({
+      ...LINE,
+      nodes: [
+        ...LINE.nodes.filter((entry) => entry.id !== 'line'),
+        SchemaNode.parse({
+          id: 'uses',
+          kind: 'customBlock',
+          kindVersion: 1,
+          inputs: [
+            { key: 'price', type: 'any' },
+            { key: 'count', type: 'any' },
+          ],
+          outputs: [{ key: 'value', type: 'any' }],
+          config: { blockId: 'line' },
+        }),
+      ],
+      edges: [
+        { from: { nodeId: 'price', port: 'value' }, to: { nodeId: 'uses', port: 'price' } },
+        { from: { nodeId: 'quantity', port: 'value' }, to: { nodeId: 'uses', port: 'count' } },
+      ],
+    });
+    const book = { ...sampleWorkbook, customBlocks: [block] };
+    const blockRun = debugSchema(book, using, NO_LOCAL, CLOCK);
+    expect(amountOf(blockRun.value)).toBe(7);
+    expect(blockRun.trace.map((entry) => entry.nodeId)).toEqual([
+      'price',
+      'quantity',
+      'times',
+      'uses',
+    ]);
+    expect(debugSchema(sampleWorkbook, using, NO_LOCAL, CLOCK).errors).toEqual([
+      expect.objectContaining({ code: 'UnknownBlock', blockId: 'line' }),
+    ]);
   });
 
   it('reads a cell that is not stored as empty', () => {

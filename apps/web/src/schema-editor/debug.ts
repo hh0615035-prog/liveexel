@@ -67,7 +67,7 @@ export const debugSchema = (
     const value = values.get(ref.id);
     if (value !== undefined) cells[ref.id] = value;
   }
-  const inputs = { cells, now: clock.now };
+  const inputs = { cells, now: clock.now, blocks: workbook.customBlocks ?? [] };
   const limits = defaultEvaluationLimits(clock.millis);
   const samples = samplesOf(schema);
 

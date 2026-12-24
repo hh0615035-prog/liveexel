@@ -1,12 +1,14 @@
 // The inspector of the selected block: the cell it points at (picked by table, field and row),
 // what feeds each input (a list, so every edit works from the keyboard), and its settings form.
-import type {
-  CellId,
-  CellReference,
-  CellSchema,
-  Edge,
-  PortType,
-  SchemaNode,
+import {
+  versionOfNode,
+  type CellId,
+  type CellReference,
+  type CellSchema,
+  type CustomBlock,
+  type Edge,
+  type PortType,
+  type SchemaNode,
 } from '@livetables/contracts';
 import type { SchemaPortTypes } from '@livetables/engine';
 import { useId } from 'react';
@@ -15,6 +17,7 @@ import { useI18n } from '../i18n/I18nProvider.js';
 import { Button } from '../ui/Button.js';
 import { SelectField, type SelectOption } from '../ui/Field.js';
 import { ConfigEditor } from './ConfigEditor.js';
+import { blockOfNode, latestVersion } from './custom-blocks.js';
 import { KIND_LABELS } from './describe.js';
 import { shownPorts, UNTYPED } from './flow-model.js';
 import { connectProblem, referenceOf, sourceOf } from './graph.js';
@@ -65,6 +68,65 @@ export interface InspectorProps {
   /** A node with new valid settings from its form. */
   readonly onNode: (node: SchemaNode) => void;
   readonly onDelete: (nodeId: string) => void;
+  /** The workbook's custom blocks. */
+  readonly blocks?: readonly CustomBlock[];
+  /** Moves a custom block node to its block's latest version. */
+  readonly onUpgrade?: (nodeId: string) => void;
+  /** Replaces a custom block node by its block's nodes, to edit them and save a new version. */
+  readonly onUnpack?: (nodeId: string) => void;
+}
+
+const NO_BLOCKS: readonly CustomBlock[] = [];
+
+/** What the inspector says and offers for a custom block node. */
+function BlockSection({
+  node,
+  blocks,
+  onUpgrade,
+  onUnpack,
+}: {
+  readonly node: SchemaNode;
+  readonly blocks: readonly CustomBlock[];
+  readonly onUpgrade: ((nodeId: string) => void) | undefined;
+  readonly onUnpack: ((nodeId: string) => void) | undefined;
+}) {
+  const { t } = useI18n();
+  if (node.kind !== 'customBlock') return null;
+  const found = blockOfNode(node, blocks);
+  const version = versionOfNode(node.config);
+  if (found?.version === undefined) {
+    return (
+      <p className="schema-panel__note">
+        {t('schema.block.missing', { block: node.config.blockId, version })}
+      </p>
+    );
+  }
+  const latest = latestVersion(found.block);
+  return (
+    <div className="schema-inspector__block">
+      <p className="schema-panel__note">
+        {t('schema.block.info', { name: found.block.name, version, latest })}
+      </p>
+      {version < latest && onUpgrade !== undefined ? (
+        <Button
+          onClick={() => {
+            onUpgrade(node.id);
+          }}
+        >
+          {t('schema.block.upgrade', { version: latest })}
+        </Button>
+      ) : null}
+      {onUnpack === undefined ? null : (
+        <Button
+          onClick={() => {
+            onUnpack(node.id);
+          }}
+        >
+          {t('schema.block.unpack')}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function Inspector({
@@ -77,6 +139,9 @@ export function Inspector({
   onSource,
   onNode,
   onDelete,
+  blocks = NO_BLOCKS,
+  onUpgrade,
+  onUnpack,
 }: InspectorProps) {
   const { t, locale } = useI18n();
   const titleId = useId();
@@ -102,6 +167,7 @@ export function Inspector({
         <p className="schema-inspector__heading">
           {t('schema.inspector.title', { kind: t(KIND_LABELS[node.kind]), id: node.id })}
         </p>
+        <BlockSection node={node} blocks={blocks} onUpgrade={onUpgrade} onUnpack={onUnpack} />
         {reference === undefined ? null : (
           <ReferencePicker
             value={reference}

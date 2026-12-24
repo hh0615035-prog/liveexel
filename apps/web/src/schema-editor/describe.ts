@@ -1,7 +1,9 @@
 // Schema nodes in words, and the cells a reference node can point at.
 import {
   maxNameLength,
+  versionOfNode,
   type CellId,
+  type CustomBlock,
   type CellReference,
   type CellValue,
   type NodeKind,
@@ -41,13 +43,15 @@ export const shorten = (text: string, max: number = MAX_SUMMARY_LENGTH): string 
 
 /**
  * A node's kind and what it does, in short: its value, its cell or its settings. A comment's
- * summary is its whole text (the node shows it as a note).
+ * summary is its whole text (the node shows it as a note); a custom block shows its name and
+ * version (`blocks` is the workbook's library); an API call that lost its secret says so.
  */
 export const describeNode = (
   node: SchemaNode,
   t: Translate,
   cellLabel: (cellId: CellId) => string,
   show: (value: CellValue) => string,
+  blocks: readonly CustomBlock[] = [],
 ): { readonly label: string; readonly summary: string } => {
   const label = t(KIND_LABELS[node.kind]);
   switch (node.kind) {
@@ -67,6 +71,30 @@ export const describeNode = (
       };
     case 'comment':
       return { label, summary: node.config.text };
+    case 'customBlock': {
+      const version = versionOfNode(node.config);
+      const block = blocks.find((candidate) => candidate.id === node.config.blockId);
+      return block === undefined
+        ? {
+            label,
+            summary: t('schema.summary.missingBlock', { block: node.config.blockId, version }),
+          }
+        : {
+            label: shorten(block.name),
+            summary: t('schema.summary.blockVersion', {
+              version,
+              latest: block.versions.length,
+            }),
+          };
+    }
+    case 'httpGet':
+      return {
+        label,
+        summary:
+          node.config.needsSecret === true
+            ? t('schema.summary.needsSecret', { url: shorten(node.config.urlTemplate) })
+            : shorten(JSON.stringify(node.config)),
+      };
     default:
       return { label, summary: shorten(JSON.stringify(node.config)) };
   }

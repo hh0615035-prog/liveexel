@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CellSchema, Edge, Port, SchemaNode } from './cell-schema.js';
+import { CustomBlock } from './custom-block.js';
 import { Effect } from './effect.js';
 import { ErrorCode, ErrorEnvelope } from './envelope.js';
 import { IdempotencyKey } from './idempotency.js';
@@ -54,6 +55,7 @@ export const jsonSchemas = {
   CellSettings: z.toJSONSchema(CellSettings),
   CellSchema: z.toJSONSchema(CellSchema),
   SchemaNode: z.toJSONSchema(SchemaNode),
+  CustomBlock: z.toJSONSchema(CustomBlock),
   Port: z.toJSONSchema(Port),
   Edge: z.toJSONSchema(Edge),
   Reference: z.toJSONSchema(Reference),

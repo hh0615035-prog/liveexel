@@ -96,6 +96,8 @@ const ERROR_MESSAGES: Readonly<Record<string, MessageKey>> = {
   CycleDetected: 'cellError.CycleDetected',
   InvalidSchema: 'cellError.InvalidSchema',
   UnsupportedNode: 'cellError.UnsupportedNode',
+  UnknownBlock: 'cellError.UnknownBlock',
+  RecursiveBlock: 'cellError.RecursiveBlock',
   InternalError: 'cellError.InternalError',
 };
 

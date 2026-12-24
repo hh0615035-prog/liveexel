@@ -1,4 +1,4 @@
-import { CellId, CellSchema, PortRef, Workbook } from '@livetables/contracts';
+import { CellId, CellSchema, CustomBlock, PortRef, Workbook } from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
 import { cellTypesOf } from './analyze.js';
 import { portConflict, schemaPortTypes, type CellTypeOf } from './schema-check.js';
@@ -67,6 +67,40 @@ describe('schemaPortTypes', () => {
     expect(ports.input(ref('sum', 'nope'))).toBe('any');
     expect(ports.output(ref('nobody', 'value'))).toBe('any');
     expect(ports.output(ref('note', 'value'))).toBe('any');
+  });
+
+  it('types a custom block’s ports as its version declares them', () => {
+    const version = (outputType: string) => ({
+      inputs: [{ key: 'x', type: 'number', targets: [{ nodeId: 'k', port: 'value' }] }],
+      outputs: [
+        { key: 'value', type: outputType, source: { nodeId: 'k', port: 'value' } },
+        { key: 'raw', type: 'any', source: { nodeId: 'k', port: 'value' } },
+      ],
+      body: { schemaVersion: 1, nodes: [node('k', 'ifEmpty', {})], edges: [] },
+    });
+    const block = CustomBlock.parse({
+      id: 'b',
+      name: 'B',
+      versions: [
+        { version: 1, ...version('number') },
+        { version: 2, ...version('text') },
+      ],
+    });
+    const using = CellSchema.parse({
+      schemaVersion: 1,
+      nodes: [
+        node('one', 'customBlock', { blockId: 'b' }),
+        node('two', 'customBlock', { blockId: 'b', version: 2 }),
+      ],
+      edges: [],
+    });
+    const blockPorts = schemaPortTypes(using, types, [block]);
+    expect(blockPorts.input(ref('one', 'x'))).toEqual(['number']);
+    expect(blockPorts.output(ref('one', 'value'))).toEqual(['number']);
+    expect(blockPorts.output(ref('two', 'value'))).toEqual(['text']);
+    expect(blockPorts.output(ref('two', 'raw'))).toBe('any');
+    // Without the block in the library, nothing is known.
+    expect(schemaPortTypes(using, types).output(ref('one', 'value'))).toBe('any');
   });
 });
 

@@ -117,7 +117,10 @@ const jsonForm = (node: SchemaNode): ConfigForm => ({
   text: JSON.stringify(node.config, null, 2),
 });
 
-/** A node's settings as form fields. */
+/**
+ * A node's settings as form fields. A custom block node has none: its version changes only by
+ * upgrading it, since its ports come with the version.
+ */
 export const formOf = (node: SchemaNode, format: CellFormat): ConfigForm => {
   switch (node.kind) {
     case 'constant': {
@@ -158,6 +161,7 @@ export const formOf = (node: SchemaNode, format: CellFormat): ConfigForm => {
     case 'cellRef':
     case 'ifEmpty':
     case 'clock':
+    case 'customBlock':
       return { kind: 'none' };
     default:
       return jsonForm(node);

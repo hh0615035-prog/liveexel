@@ -59,6 +59,22 @@ const valid: Record<OperationKind, Record<string, unknown>> = {
   setColumnFormat: { tableId: 't1', columnId: 'col1', from: null, to: '0.00' },
   mergeCells: { tableId: 't1', range },
   unmergeCells: { tableId: 't1', range },
+  setCustomBlock: {
+    blockId: 'blk1',
+    from: null,
+    to: {
+      id: 'blk1',
+      name: 'Double',
+      versions: [
+        {
+          version: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'number', source: { nodeId: 'n1', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [], edges: [] },
+        },
+      ],
+    },
+  },
 };
 
 const op = (kind: string, fields: Record<string, unknown>) => ({ ...base, kind, ...fields });

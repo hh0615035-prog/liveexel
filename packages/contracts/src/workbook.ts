@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { CellSchema } from './cell-schema.js';
+import { CustomBlock } from './custom-block.js';
 import { CellId, ColumnId, RowId, TableId, WorkbookId, WorkspaceId } from './ids.js';
-import { maxNameLength, maxRowsPerTable } from './limits.js';
+import { maxCustomBlocksPerWorkbook, maxNameLength, maxRowsPerTable } from './limits.js';
 import { CellSettings } from './settings.js';
 import { CellStyle } from './style.js';
 import { CellValue, ValueKind } from './values.js';
@@ -109,6 +110,8 @@ export const Workbook = z
     /** Concurrency counter, increased on every saved change. Not the data format version. */
     revision: z.int().min(0),
     tables: z.array(Table),
+    /** Saved custom blocks. Absent: none (workbooks saved before custom blocks existed). */
+    customBlocks: z.array(CustomBlock).max(maxCustomBlocksPerWorkbook).optional(),
   })
   .strict();
 export type Workbook = z.infer<typeof Workbook>;

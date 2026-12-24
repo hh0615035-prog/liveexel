@@ -840,3 +840,43 @@ describe('effects of a changed schema', () => {
     expect(result.state.effects).toEqual({});
   });
 });
+
+describe('custom blocks', () => {
+  // Block `halve` (x / 2); total1 runs it on amount1.
+  const halve = {
+    id: 'halve',
+    name: 'Halve',
+    versions: [
+      {
+        version: 1,
+        inputs: [{ key: 'x', type: 'number', targets: [{ nodeId: 'op', port: 'left' }] }],
+        outputs: [{ key: 'value', type: 'number', source: { nodeId: 'op', port: 'value' } }],
+        body: schema(
+          [node('two', 'constant', { value: num('2') }), node('op', 'math', { op: 'divide' })],
+          [edge('two', 'value', 'op', 'right')],
+        ),
+      },
+    ],
+  };
+  const build = (amount: string) =>
+    Workbook.parse({
+      ...workbookOf([
+        value('amount1', num(amount)),
+        computed(
+          'total1',
+          schema(
+            [ref('a', 'amount1'), node('half', 'customBlock', { blockId: 'halve' }, ['x'])],
+            [edge('a', 'value', 'half', 'x')],
+          ),
+        ),
+      ]),
+      customBlocks: [halve],
+    });
+
+  it('runs the workbook’s blocks, and reruns a cell when what its block reads changes', () => {
+    const first = evaluateAll(build('8'));
+    expect(first.cells['total1']?.value).toEqual(num('4'));
+    const next = done(recompute(build('10'), ['amount1'], first.state));
+    expect(next.cells['total1']?.value).toEqual(num('5'));
+  });
+});

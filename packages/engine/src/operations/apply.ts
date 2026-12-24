@@ -4,15 +4,20 @@
 // returns a typed error instead of applying.
 import {
   Operation,
+  findBlockVersion,
+  maxCustomBlocksPerWorkbook,
   maxRowsPerTable,
   type Cell,
+  type CellSchema,
   type ColumnId,
+  type CustomBlock,
   type MergedRange,
   type RowId,
   type Table,
   type Workbook,
 } from '@livetables/contracts';
 import { EMPTY } from '../blocks/values.js';
+import { blockUserOf, blockUsesOf, customBlockProblem } from '../schema/custom-blocks.js';
 import { sameData } from './same-data.js';
 import type { ApplyResult, OperationError } from './types.js';
 
@@ -287,6 +292,58 @@ const requireSameCells = (actual: readonly Cell[], recorded: readonly Cell[]): v
   if (!same) fail({ code: 'Conflict', field: 'cells' });
 };
 
+// ---- custom blocks --------------------------------------------------------------------------
+
+/** Every customBlock node of a schema must use a block version the workbook has. */
+const requireKnownBlocks = (workbook: Workbook, schema: CellSchema): void => {
+  const blocks = workbook.customBlocks ?? [];
+  for (const use of blockUsesOf(schema)) {
+    if (findBlockVersion(blocks, use.blockId, use.version) === undefined) {
+      fail({ code: 'UnknownBlock', blockId: use.blockId, version: use.version });
+    }
+  }
+};
+
+/** A workbook without custom blocks keeps no empty `customBlocks` list. */
+const withBlocks = (workbook: Workbook, blocks: readonly CustomBlock[]): Workbook => {
+  const next: Workbook = { ...workbook, customBlocks: [...blocks] };
+  if (blocks.length === 0) delete next.customBlocks;
+  return next;
+};
+
+const setCustomBlock = (workbook: Workbook, operation: OperationOf<'setCustomBlock'>): Workbook => {
+  const { blockId, from, to } = operation;
+  const blocks = workbook.customBlocks ?? [];
+  const index = blocks.findIndex((block) => block.id === blockId);
+  const current = blocks[index] ?? null;
+  requireFrom('from', current, from);
+  if (to === null) {
+    if (current === null) return workbook;
+    const usedBy = blockUserOf(workbook, blockId);
+    if (usedBy !== undefined) fail({ code: 'BlockInUse', blockId, usedBy });
+    return withBlocks(workbook, removeAt(blocks, index));
+  }
+  if (to.id !== blockId) fail({ code: 'Conflict', field: 'to' });
+  if (current === null && blocks.length >= maxCustomBlocksPerWorkbook) {
+    fail({
+      code: 'LimitExceeded',
+      limit: 'maxCustomBlocksPerWorkbook',
+      max: maxCustomBlocksPerWorkbook,
+    });
+  }
+  const problem = customBlockProblem(blocks, current, to);
+  if (problem !== undefined) fail({ code: 'InvalidBlock', blockId, problem });
+  // Dropping saved versions (undoing added ones) needs them unused.
+  if (current !== null && to.versions.length < current.versions.length) {
+    const usedBy = blockUserOf(workbook, blockId, to.versions.length + 1);
+    if (usedBy !== undefined) fail({ code: 'BlockInUse', blockId, usedBy });
+  }
+  return withBlocks(
+    workbook,
+    current === null ? [...blocks, to] : blocks.map((block, at) => (at === index ? to : block)),
+  );
+};
+
 // ---- cells ----------------------------------------------------------------------------------
 
 const currentField = (operation: CellOperation, cell: Cell | undefined): unknown => {
@@ -351,6 +408,9 @@ const applyCellOperation = (workbook: Workbook, operation: CellOperation): Workb
       base = existing;
     }
     requireFrom('from', currentField(operation, existing), operation.from);
+    if (operation.kind === 'setCellSchema' && operation.to !== null) {
+      requireKnownBlocks(workbook, operation.to);
+    }
 
     const updated = writeField(operation, base);
     checkMergeRules(table, grid, updated);
@@ -642,6 +702,8 @@ const apply = (workbook: Workbook, operation: Operation): Workbook => {
       return mergeCells(workbook, operation);
     case 'unmergeCells':
       return unmergeCells(workbook, operation);
+    case 'setCustomBlock':
+      return setCustomBlock(workbook, operation);
   }
 };
 

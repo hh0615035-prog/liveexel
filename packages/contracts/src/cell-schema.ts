@@ -253,6 +253,11 @@ export const HttpGetNode = z
         cacheTtlSeconds: z.int().min(0),
         /** A recorded response value, used for previews and tests without calling the API. */
         sample: CellValue.optional(),
+        /**
+         * Set when a copy left the secretRef out (see stripSecretRefs): the block needs a secret
+         * chosen again before it can call its API. Absent: nothing is missing.
+         */
+        needsSecret: z.literal(true).optional(),
       })
       .strict(),
   })
@@ -301,12 +306,20 @@ export const SendToCellNode = z
   })
   .strict();
 
-/** Uses a saved custom block (reusable subgraph) by ID. */
+/** A version of a custom block: 1, 2, 3… in the order they were saved. */
+export const CustomBlockVersionNumber = z.int().min(1);
+
+/**
+ * Uses a saved custom block (reusable subgraph) by ID, at one version: a cell keeps the version
+ * it uses until it is upgraded. Absent `version`: version 1 (nodes saved before versions).
+ */
 export const CustomBlockNode = z
   .object({
     ...nodeBase,
     kind: z.literal('customBlock'),
-    config: z.object({ blockId: CustomBlockId }).strict(),
+    config: z
+      .object({ blockId: CustomBlockId, version: CustomBlockVersionNumber.optional() })
+      .strict(),
   })
   .strict();
 

@@ -1,4 +1,4 @@
-import { CellId, NodeId, SchemaNode } from '@livetables/contracts';
+import { CellId, CustomBlock, NodeId, SchemaNode } from '@livetables/contracts';
 import { ReactFlowProvider } from '@xyflow/react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -58,6 +58,34 @@ describe('Palette', () => {
     const none = render(<Palette canReference={false} onAdd={() => undefined} />);
     expect(none.match(/disabled=""/g)).toHaveLength(REFERENCE_KINDS.size);
     expect(none).toContain(t('schema.palette.needsCell'));
+  });
+
+  it('lists the workbook’s custom blocks in their own group, by name and latest version', () => {
+    const block = CustomBlock.parse({
+      id: 'tax',
+      name: 'Sales tax',
+      versions: [
+        {
+          version: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any', source: { nodeId: 'k', port: 'value' } }],
+          body: { schemaVersion: 1, nodes: [], edges: [] },
+        },
+      ],
+    });
+    const withBlocks = render(
+      <Palette
+        canReference
+        onAdd={() => undefined}
+        blocks={[block]}
+        onAddBlock={() => undefined}
+      />,
+    );
+    expect(withBlocks).toContain(`>${t('schema.group.custom')}</h4>`);
+    expect(withBlocks).toContain(
+      `<span class="schema-palette__name">Sales tax</span><span class="schema-palette__description">${t('schema.blockInfo.custom', { version: 1 })}</span>`,
+    );
+    expect(html).not.toContain(t('schema.group.custom'));
   });
 
   it('speaks the language shown', () => {

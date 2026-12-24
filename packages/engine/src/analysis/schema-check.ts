@@ -3,10 +3,23 @@
 // the block registry's ports, constants, and the column types of the cells cellRef nodes read.
 // A port typed `any` (or a node that cannot run) matches everything, so only certain mismatches
 // are reported. Iterative: no stack overflow on deeply nested bodies.
-import type { CellId, CellSchema, NodeId, PortRef, ValueKind } from '@livetables/contracts';
+import type {
+  CellId,
+  CellSchema,
+  CustomBlock,
+  NodeId,
+  Port,
+  PortRef,
+  ValueKind,
+} from '@livetables/contracts';
 import { CONVERSION_SOURCES } from '../blocks/convert.js';
 import type { PortTypes } from '../blocks/define.js';
-import { compileSchema, type CompiledNode } from '../schema/compile.js';
+import {
+  CELL_CONTEXT,
+  compileSchema,
+  type CompileContext,
+  type CompiledNode,
+} from '../schema/compile.js';
 import { placeholdersOf } from '../schema/templates.js';
 import type { BodyPath, ConvertSuggestion } from './types.js';
 
@@ -41,10 +54,17 @@ const isConvertTarget = (kind: ValueKind): kind is ConvertTarget =>
 
 // Nodes that cannot run (registry blocks with a bad config, external blocks with a bad
 // template) have no prepared block and fall to `any` below.
+/** A custom block port's declared type, as port types. */
+const blockPortTypes = (ports: readonly Port[], key: string): PortTypes => {
+  const type = ports.find((port) => port.key === key)?.type;
+  return type === undefined || type === ANY ? ANY : [type];
+};
+
 const outputTypes = (entry: CompiledNode, port: string, cellType: CellTypeOf): PortTypes => {
   if (entry.prepared !== undefined) {
     return entry.prepared.outputs.find((spec) => spec.key === port)?.types ?? ANY;
   }
+  if (entry.block !== undefined) return blockPortTypes(entry.block.outputs, port);
   const { node } = entry;
   switch (node.kind) {
     case 'constant':
@@ -67,6 +87,7 @@ const inputTypes = (entry: CompiledNode, port: string): PortTypes => {
   if (entry.prepared !== undefined) {
     return entry.prepared.inputs.find((spec) => spec.key === port)?.types ?? ANY;
   }
+  if (entry.block !== undefined) return blockPortTypes(entry.block.inputs, port);
   const { node } = entry;
   switch (node.kind) {
     case 'map':
@@ -147,9 +168,13 @@ export interface SchemaPortTypes {
  * the schema does not have, and every port of a node that cannot run, reads as `any`. Edges are
  * not needed: types come from each node's kind and config, and from the cells cellRef nodes read.
  */
-export const schemaPortTypes = (schema: CellSchema, cellType: CellTypeOf): SchemaPortTypes => {
+export const schemaPortTypes = (
+  schema: CellSchema,
+  cellType: CellTypeOf,
+  blocks: readonly CustomBlock[] = [],
+): SchemaPortTypes => {
   // Without edges the schema compiles even when its edges make a loop.
-  const compiled = compileSchema({ ...schema, edges: [] }, 0, []);
+  const compiled = compileSchema({ ...schema, edges: [] }, 0, [], { ...CELL_CONTEXT, blocks });
   const byId = new Map(compiled.order.map((entry) => [entry.node.id, entry]));
   return {
     output: (ref) => {
@@ -167,14 +192,23 @@ export const schemaPortTypes = (schema: CellSchema, cellType: CellTypeOf): Schem
   };
 };
 
-/** Checks a cell's schema and every body in it. */
-export const checkSchema = (schema: CellSchema, cellType: CellTypeOf): SchemaFindings => {
+/** Checks a cell's schema and every repeat / map body in it (not the custom blocks it uses). */
+export const checkSchema = (
+  schema: CellSchema,
+  cellType: CellTypeOf,
+  blocks: readonly CustomBlock[] = [],
+): SchemaFindings => {
   const cycles: NodeCycle[] = [];
   const mismatches: PortMismatch[] = [];
   const pending: { schema: CellSchema; path: BodyPath }[] = [{ schema, path: [] }];
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const { path } = item;
-    const compiled = compileSchema(item.schema, path.length, []);
+    const context: CompileContext = {
+      blocks,
+      place: path.length === 0 ? 'cell' : 'loop',
+      inBlock: false,
+    };
+    const compiled = compileSchema(item.schema, path.length, [], context);
     for (const error of compiled.errors) {
       if (error.code === 'CycleDetected') cycles.push({ path, cycle: error.cycle });
     }

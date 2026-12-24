@@ -249,7 +249,12 @@ class Recompute {
     const cells = Object.fromEntries(links.reads.map(({ ref }) => [ref.id, this.valueOf(ref.id)]));
     const { external, now, limits } = this.environment;
     const results = Object.hasOwn(external, id) ? (external[id] ?? {}) : {};
-    const result = evaluateSchema(schema, { cells, now }, results, limits);
+    const result = evaluateSchema(
+      schema,
+      { cells, now, blocks: this.workbook.blocks },
+      results,
+      limits,
+    );
     const tagged = result.externalRequests.map((request) => ({ ...request, cellId: id }));
 
     if (result.errors.length > 0) {

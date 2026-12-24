@@ -1,4 +1,20 @@
-export { nodePorts, type NodePorts } from './compile.js';
+export {
+  blockPorts,
+  nodePorts,
+  schemaOutline,
+  type NodePorts,
+  type SchemaOutline,
+} from './compile.js';
+export {
+  blockCycle,
+  blockUserOf,
+  blockUsesOf,
+  blocksUsedBy,
+  customBlockProblem,
+  type BlockUse,
+  type BlockUser,
+  type CustomBlockProblem,
+} from './custom-blocks.js';
 export { collectExternalRequests, defaultEvaluationLimits, evaluateSchema } from './evaluate.js';
 export type {
   BudgetLimit,

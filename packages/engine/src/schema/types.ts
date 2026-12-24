@@ -1,6 +1,8 @@
 // Public types of schema evaluation: what the host passes in and what it gets back.
 import type {
   CellValue,
+  CustomBlock,
+  CustomBlockId,
   Effect,
   MemberId,
   NodeId,
@@ -15,6 +17,8 @@ export interface SchemaInputs {
   readonly cells: Readonly<Record<string, CellValue>>;
   /** The current time (the clock block's value), decided by the host. */
   readonly now: UtcDateTime;
+  /** The workbook's custom blocks, which customBlock nodes expand into. Absent: none. */
+  readonly blocks?: readonly CustomBlock[];
 }
 
 /** Results of external blocks (httpGet), keyed by node ID, from the host's previous round. */
@@ -55,7 +59,10 @@ export type ExternalRequest =
       readonly recipients: readonly MemberId[];
     };
 
-/** Where a node ran: the repeat / map nodes and iterations around it (empty at the top level). */
+/**
+ * Where a node ran: the repeat / map nodes and iterations around it, and the customBlock nodes
+ * it was expanded from (iteration 0). Empty at the top level.
+ */
 export interface ScopeFrame {
   readonly nodeId: NodeId;
   readonly iteration: number;
@@ -88,7 +95,9 @@ export type InvalidSchemaReason =
   | 'duplicateInput'
   | 'externalInBody'
   | 'effectInBody'
-  | 'bodyInputOutsideBody';
+  | 'bodyInputOutsideBody'
+  /** A custom block's body reads no cells: values come in through its inputs. */
+  | 'cellRefInBlock';
 
 export type EvaluationError =
   | (BlockError & { readonly scope: Scope })
@@ -120,6 +129,21 @@ export type EvaluationError =
       readonly code: 'UnsupportedNode';
       readonly nodeId: NodeId;
       readonly kind: string;
+      readonly scope: Scope;
+    }
+  | {
+      /** A customBlock node uses a block, or a version of it, that the workbook does not have. */
+      readonly code: 'UnknownBlock';
+      readonly nodeId: NodeId;
+      readonly blockId: CustomBlockId;
+      readonly version: number;
+      readonly scope: Scope;
+    }
+  | {
+      /** A custom block that uses itself, directly or through others: `[a, b, a]`. */
+      readonly code: 'RecursiveBlock';
+      readonly nodeId: NodeId;
+      readonly cycle: readonly CustomBlockId[];
       readonly scope: Scope;
     }
   | { readonly code: 'InternalError'; readonly scope: Scope };

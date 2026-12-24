@@ -1,6 +1,7 @@
 // The cells whose value an operation changes, creates or deletes: what a recompute after the
 // operation must start from. Styles, settings, names, positions, sizes, widths, row heights,
-// formats, merges and column types never change a stored value, so they start no recompute.
+// formats, merges, column types and custom blocks never change a stored value, so they start no
+// recompute.
 import type { CellId, Operation } from '@livetables/contracts';
 import { compareIds } from '../graph/dependency-graph.js';
 
@@ -24,6 +25,7 @@ export const changedCellsOf = (operation: Operation): readonly CellId[] => {
     case 'removeRow':
       changed = ids(operation.cells);
       break;
+    // setCustomBlock: saved versions never change and only unused ones go, so no value changes.
     case 'setCellSettings':
     case 'setCellStyle':
     case 'renameTable':
@@ -37,6 +39,7 @@ export const changedCellsOf = (operation: Operation): readonly CellId[] => {
     case 'setRowHeight':
     case 'mergeCells':
     case 'unmergeCells':
+    case 'setCustomBlock':
       changed = [];
       break;
   }

@@ -3,11 +3,14 @@
 // Edits go to the tab's draft, never to the workbook; only Apply dispatches one setCellSchema
 // operation to the store. Run (Ctrl+Enter) previews the draft with the engine's dry run.
 import {
+  CustomBlockId,
   maxNodesPerSchema,
+  versionOfNode,
   type CellReference,
   type Column,
   type CellSchema,
   type CellValue,
+  type CustomBlock,
   type Edge,
   type PortType,
   type SchemaNode,
@@ -45,6 +48,15 @@ import { useWorkbook, useWorkbookStore } from '../workbook/WorkbookProvider.js';
 import { selectWorkbook } from '../workbook/selectors.js';
 import { applyPlan, changedSinceDraft, siteOf, storedSchemaAt } from './apply.js';
 import { useDraftEntry, useDrafts, useSchemaDrafts } from './context.js';
+import {
+  blockNode,
+  describeExtractProblem,
+  extractBlock,
+  saveBlockOperation,
+  unpackNode,
+  upgradeNode,
+  type SaveTarget,
+} from './custom-blocks.js';
 import { cellChoices, defaultChoice, describeNode } from './describe.js';
 import { draftKey, entryOf, type DraftSaveStatus } from './drafts.js';
 import { flowLabels } from './flow-labels.js';
@@ -57,6 +69,7 @@ import {
 } from './flow-model.js';
 import {
   EMPTY_SCHEMA,
+  LAYOUT_SPACING,
   REFERENCE_KINDS,
   addNode,
   connect,
@@ -86,6 +99,7 @@ import {
 import { shorten } from './describe.js';
 import { PREVIEW_MAKER, runDraft, type RunClock, type RunOutcome } from './run.js';
 import { RunResult } from './RunResult.js';
+import { SaveBlockDialog, type SaveBlockChoice } from './SaveBlockDialog.js';
 import { SchemaNodeView } from './SchemaNodeView.js';
 import { editorShortcutOf } from './shortcuts.js';
 import { ShortcutsDialog } from './ShortcutsDialog.js';
@@ -95,6 +109,7 @@ import { connectionRefusal, insertConvert, portTypesIn, portTypesLabel } from '.
 const NODE_TYPES: NodeTypes = { schema: SchemaNodeView };
 const DELETE_KEYS = ['Delete', 'Backspace'];
 const NO_IDS: ReadonlySet<string> = new Set();
+const NO_BLOCKS: readonly CustomBlock[] = [];
 /** Fitting the graph never zooms in past 100%. */
 const FIT_VIEW = { maxZoom: 1 };
 
@@ -234,6 +249,9 @@ export function SchemaEditor({
   });
   const [paneCell, setPaneCell] = useState<CellPosition | undefined>(undefined);
 
+  const blocks = workbook.customBlocks ?? NO_BLOCKS;
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const types = useMemo(() => portTypesIn(schema, workbook), [schema, workbook]);
   const positions = useMemo(() => positionsOf(schema, entry.positions), [schema, entry.positions]);
   const nodes = useMemo(() => {
@@ -250,7 +268,7 @@ export function SchemaEditor({
     return flowNodesOf(
       schema,
       { positions, selected, measured, ...(current === undefined ? {} : { current }) },
-      (node) => describeNode(node, t, cellLabel, showValue),
+      (node) => describeNode(node, t, cellLabel, showValue, workbook.customBlocks ?? NO_BLOCKS),
       types,
     );
   }, [schema, positions, selected, measured, t, workbook, format, types, debugEntry, debugStep]);
@@ -446,6 +464,104 @@ export function SchemaEditor({
     setSelected(new Set([node.id]), true);
   };
 
+  // ---- custom blocks ----
+
+  /** Adds a node using a library block's latest version. */
+  const addBlock = (block: CustomBlock) => {
+    const node = blockNode(schema, block);
+    const next = node === undefined ? undefined : addNode(schema, node);
+    if (node === undefined || next === undefined) {
+      setMessage(t('schema.full', { max: maxNodesPerSchema }));
+      return;
+    }
+    edit(next);
+    place({ [node.id]: placeForNew(positions) }, () => true);
+    setSelected(new Set([node.id]), true);
+  };
+
+  /**
+   * Saves the selected nodes as a block (or a new version of one) in the workbook, and puts one
+   * node using it in the draft in their place.
+   */
+  const saveBlock = (choice: SaveBlockChoice) => {
+    const chosen = selectedRef.current;
+    const target: SaveTarget =
+      choice.kind === 'new'
+        ? { kind: 'new', blockId: CustomBlockId.parse(maker.newId()), name: choice.name }
+        : { kind: 'version', blockId: choice.block.id };
+    const extraction = extractBlock(schema, chosen, blocks, types, target);
+    if (!extraction.ok) {
+      setSaveError(describeExtractProblem(extraction.problem, workbook, t));
+      return;
+    }
+    const result = store.dispatch(saveBlockOperation(maker, extraction.from, extraction.to));
+    if (!result.ok) {
+      setSaveError(describeHistoryError(result.error, workbook, t));
+      return;
+    }
+    const points = [...chosen].flatMap((id) => {
+      const point = positions.get(id);
+      return point === undefined ? [] : [point];
+    });
+    const middle =
+      points.length === 0
+        ? placeForNew(positions)
+        : {
+            x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+            y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
+          };
+    edit(extraction.schema);
+    place({ [extraction.nodeId]: middle }, (id) => !chosen.has(id));
+    setSelected(new Set([extraction.nodeId]), false);
+    setSaveOpen(false);
+    setSaveError(undefined);
+    setMessage(
+      t('schema.saveBlock.saved', {
+        name: extraction.to.name,
+        version: extraction.to.versions.length,
+      }),
+    );
+  };
+
+  const upgrade = (nodeId: string) => {
+    const upgraded = upgradeNode(schema, nodeId, blocks);
+    if (upgraded === undefined) return;
+    edit(upgraded.schema);
+    const node = upgraded.schema.nodes.find((candidate) => candidate.id === nodeId);
+    const version = node?.kind === 'customBlock' ? versionOfNode(node.config) : 0;
+    setMessage(
+      upgraded.dropped === 0
+        ? t('schema.block.upgraded', { version })
+        : t('schema.block.upgradedDropped', { version, count: upgraded.dropped }),
+    );
+  };
+
+  const unpack = (nodeId: string) => {
+    const unpacked = unpackNode(schema, nodeId, blocks);
+    if (!unpacked.ok) {
+      setMessage(
+        unpacked.reason === 'full'
+          ? t('schema.full', { max: maxNodesPerSchema })
+          : t('schema.block.cannotUnpack'),
+      );
+      return;
+    }
+    const at = positions.get(nodeId) ?? placeForNew(positions);
+    const moved = Object.fromEntries(
+      unpacked.nodeIds.map((id, index) => [
+        id,
+        {
+          x: at.x + (index % 3) * LAYOUT_SPACING.x,
+          y: at.y + Math.floor(index / 3) * LAYOUT_SPACING.y,
+        },
+      ]),
+    );
+    edit(unpacked.schema);
+    place(moved, (id) => id !== nodeId);
+    setSelected(new Set(unpacked.nodeIds), false);
+    setMessage(t('schema.block.unpacked', { count: unpacked.nodeIds.length }));
+  };
+
   const onTarget = (nodeId: string, ref: CellReference, type: PortType) => {
     edit(withTarget(schema, nodeId, ref, type));
   };
@@ -595,6 +711,15 @@ export function SchemaEditor({
             {t('schema.discard')}
           </Button>
           <Button
+            disabled={selected.size === 0}
+            onClick={() => {
+              setSaveError(undefined);
+              setSaveOpen(true);
+            }}
+          >
+            {t('schema.saveBlock')}
+          </Button>
+          <Button
             aria-keyshortcuts="?"
             onClick={() => {
               setHelpOpen(true);
@@ -654,7 +779,13 @@ export function SchemaEditor({
           </section>
         ) : null}
         <div className="schema-editor__graph">
-          <Palette canReference={fallback !== undefined} onAdd={add} searchRef={searchRef} />
+          <Palette
+            canReference={fallback !== undefined}
+            onAdd={add}
+            blocks={blocks}
+            onAddBlock={addBlock}
+            searchRef={searchRef}
+          />
           <div className="schema-editor__flow" role="group" aria-label={t('schema.graph')}>
             <ReactFlow<SchemaFlowNode, FlowEdge>
               nodes={nodes}
@@ -690,6 +821,9 @@ export function SchemaEditor({
             onDelete={(nodeId) => {
               remove([nodeId], []);
             }}
+            blocks={blocks}
+            onUpgrade={upgrade}
+            onUnpack={unpack}
           />
         </div>
       </div>
@@ -713,6 +847,16 @@ export function SchemaEditor({
         )}
       </div>
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      {saveOpen ? (
+        <SaveBlockDialog
+          open
+          onOpenChange={setSaveOpen}
+          count={selected.size}
+          blocks={blocks}
+          error={saveError}
+          onSubmit={saveBlock}
+        />
+      ) : null}
     </section>
   );
 }

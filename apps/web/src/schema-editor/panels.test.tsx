@@ -1,4 +1,4 @@
-import { CellId, SchemaNode } from '@livetables/contracts';
+import { CellId, NodeId, SchemaNode } from '@livetables/contracts';
 import { ReactFlowProvider } from '@xyflow/react';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -180,7 +180,23 @@ describe('RunResult', () => {
     const html = result({
       kind: 'result',
       value: { type: 'empty' },
-      errors: ['NoSuchCode', 'TypeMismatch'],
+      errors: [
+        {
+          code: 'TypeMismatch',
+          nodeId: NodeId.parse('line'),
+          port: 'left',
+          expected: ['number'],
+          actual: 'text',
+          scope: [],
+        },
+        {
+          code: 'BUDGET_EXCEEDED',
+          limit: 'steps',
+          max: 10,
+          used: 11,
+          scope: [],
+        },
+      ],
       pending: true,
       others: [{ cellId: CellId.parse('order-total-4'), value: { type: 'number', value: '9' } }],
     });
@@ -188,8 +204,10 @@ describe('RunResult', () => {
       t('schema.run.value', { cell: 'Order.Line total, row 1', value: t('schema.run.emptyValue') }),
     );
     expect(html).toContain(`<strong>${t('diagnostic.severity.error')}</strong>`);
-    expect(html).toContain(`<li>${t('cellError.TypeMismatch')}</li>`);
-    expect(html).toContain(`<li>${t('cellError.unknown')}</li>`);
+    expect(html).toContain(
+      `<li>${t('cellError.TypeMismatch')} ${t('schema.debug.atBlock', { node: 'line' })}</li>`,
+    );
+    expect(html).toContain(`<li>${t('schema.debug.limit.steps', { max: 10, used: 11 })}</li>`);
     expect(html).toContain(t('schema.run.pending'));
     expect(html).toContain(t('schema.run.others'));
     expect(html).toContain(
@@ -247,9 +265,17 @@ describe('SchemaNodeView', () => {
     label: 'Comment',
     summary: 'Line one\nline two',
     comment: true,
+    current: undefined,
     inputs: [],
     outputs: [],
   };
+
+  it('marks the node of the current debug step in words, not by color alone', () => {
+    const html = view({ ...base, current: 'Step 3' });
+    expect(html).toContain('class="schema-node schema-node--comment schema-node--current"');
+    expect(html).toContain('<p class="schema-node__step">Step 3</p>');
+    expect(view(base)).not.toContain('schema-node__step');
+  });
 
   it('shows a comment as a note with its whole text and no ports', () => {
     const html = view(base);

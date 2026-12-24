@@ -550,6 +550,38 @@ export const en = {
   'schema.shortcuts.delete': 'Delete the selected blocks or connections (Backspace too)',
   'schema.shortcuts.undo': 'Undo an applied change',
   'schema.shortcuts.redo': 'Redo it',
+  'schema.debug.title': 'Debug',
+  'schema.debug.noTrace': 'No block ran.',
+  'schema.debug.steps': 'Steps of the run',
+  'schema.debug.previous': 'Previous step',
+  'schema.debug.next': 'Next step',
+  'schema.debug.position': 'Step {step} of {total}',
+  'schema.debug.jump': 'Jump to block',
+  'schema.debug.inBody': 'A block inside a repeat or map',
+  'schema.debug.block': '{kind}, block {id}',
+  'schema.debug.inIteration': '(round {iteration} of block {node})',
+  'schema.debug.atBlock': '(block {node})',
+  'schema.debug.inputs': 'Inputs',
+  'schema.debug.outputs': 'Outputs',
+  'schema.debug.none': 'None',
+  'schema.debug.here': 'Step {step}',
+  'schema.debug.requests': 'Web requests and notifications:',
+  'schema.debug.sampled': 'httpGet block {node} used its recorded sample for {url}.',
+  'schema.debug.noSample':
+    'httpGet block {node} has no recorded sample, so its value waits. It would request {url}.',
+  'schema.debug.notify':
+    'notify block {node} would send by {channel} to {recipients}: “{message}”. Nothing is sent.',
+  'schema.debug.channel.inApp': 'in-app notification',
+  'schema.debug.channel.email': 'email',
+  'schema.debug.limit.steps':
+    'The step limit was hit: the run needed {used} steps, and at most {max} are allowed.',
+  'schema.debug.limit.depth':
+    'The depth limit was hit: blocks were nested {used} levels deep, and at most {max} are allowed.',
+  'schema.debug.limit.millis':
+    'The time limit was hit: the run took {used} ms, and at most {max} ms are allowed.',
+  'schema.debug.limit.repeatIterations':
+    'The repeat limit was hit: a block needed {used} rounds, and at most {max} are allowed.',
+  'schema.debug.cycle': 'Its blocks depend on each other in a loop: {path}.',
   'schema.tablePane': 'Table side',
   'schema.tablePicker': 'Table',
   'schema.inputs': 'Inputs',

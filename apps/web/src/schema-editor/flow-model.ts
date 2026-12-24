@@ -40,6 +40,8 @@ export type SchemaNodeData = {
   readonly summary: string;
   /** Comments show as notes, with no ports. */
   readonly comment: boolean;
+  /** While stepping through a run: the words marking the node of the current step. */
+  readonly current: string | undefined;
   readonly inputs: readonly ShownPort[];
   readonly outputs: readonly ShownPort[];
 };
@@ -56,6 +58,8 @@ export interface FlowView {
   readonly positions: ReadonlyMap<string, Point>;
   readonly selected: ReadonlySet<string>;
   readonly measured: ReadonlyMap<string, Size>;
+  /** While stepping through a run: the node of the current step, and the words marking it. */
+  readonly current?: { readonly nodeId: string; readonly label: string };
 }
 
 export const flowNodesOf = (
@@ -75,16 +79,23 @@ export const flowNodesOf = (
         nodeId: node.id,
         ...describe(node),
         comment: node.kind === 'comment',
+        current: view.current?.nodeId === node.id ? view.current.label : undefined,
         ...shownPorts(node, types),
       },
       ...(measured === undefined ? {} : { measured }),
     };
   });
 
-export const flowEdgesOf = (schema: CellSchema, selected: ReadonlySet<string>): FlowEdge[] => {
+/** Edges between port handles; `labels` (by edge ID) are the values shown while debugging. */
+export const flowEdgesOf = (
+  schema: CellSchema,
+  selected: ReadonlySet<string>,
+  labels: ReadonlyMap<string, string> = new Map(),
+): FlowEdge[] => {
   const ids = edgeIdsOf(schema);
   return schema.edges.map((edge, index) => {
     const id = ids[index] ?? String(index);
+    const label = labels.get(id);
     return {
       id,
       source: edge.from.nodeId,
@@ -92,6 +103,7 @@ export const flowEdgesOf = (schema: CellSchema, selected: ReadonlySet<string>): 
       target: edge.to.nodeId,
       targetHandle: edge.to.port,
       selected: selected.has(id),
+      ...(label === undefined ? {} : { label, className: 'schema-edge--valued' }),
     };
   });
 };

@@ -136,6 +136,33 @@ describe('flow nodes and edges', () => {
     ]);
   });
 
+  it('marks the node of the current debug step, and no other', () => {
+    const nodes = flowNodesOf(
+      LINE,
+      {
+        positions: new Map(),
+        selected: new Set(),
+        measured: new Map(),
+        current: { nodeId: 'quantity', label: 'Step 2' },
+      },
+      describeNode,
+    );
+    expect(nodes.map((node) => node.data.current)).toEqual([undefined, 'Step 2', undefined]);
+    const plain = flowNodesOf(
+      LINE,
+      { positions: new Map(), selected: new Set(), measured: new Map() },
+      describeNode,
+    );
+    expect(plain.every((node) => node.data.current === undefined)).toBe(true);
+  });
+
+  it('shows a value on the edges that have one while debugging', () => {
+    const edges = flowEdgesOf(LINE, new Set(), new Map([['quantity.value>line.right', '2']]));
+    expect(edges[0]).not.toHaveProperty('label');
+    expect(edges[0]).not.toHaveProperty('className');
+    expect(edges[1]).toMatchObject({ label: '2', className: 'schema-edge--valued' });
+  });
+
   it('turns a connection into a schema edge', () => {
     expect(
       edgeOfConnection({ source: 'a', sourceHandle: 'value', target: 'b', targetHandle: 'left' }),

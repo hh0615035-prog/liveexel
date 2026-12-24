@@ -1,4 +1,10 @@
-export { buildWorkbookGraph, type WorkbookGraph, type WorkbookGraphResult } from './graph.js';
+export {
+  buildWorkbookGraph,
+  linksOf,
+  type SchemaLinks,
+  type WorkbookGraph,
+  type WorkbookGraphResult,
+} from './graph.js';
 export { initialEvaluationState, recomputeWorkbook } from './recompute.js';
 export type {
   CellError,

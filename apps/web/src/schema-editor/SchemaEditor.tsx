@@ -74,6 +74,16 @@ import {
 } from './graph.js';
 import { Inspector } from './Inspector.js';
 import { Palette } from './Palette.js';
+import { DebugPanel } from './DebugPanel.js';
+import {
+  clampStep,
+  debugSchema,
+  edgeValuesAt,
+  shownNodeOf,
+  MAX_EDGE_LABEL_LENGTH,
+  type DebugRun,
+} from './debug.js';
+import { shorten } from './describe.js';
 import { PREVIEW_MAKER, runDraft, type RunClock, type RunOutcome } from './run.js';
 import { RunResult } from './RunResult.js';
 import { SchemaNodeView } from './SchemaNodeView.js';
@@ -196,10 +206,24 @@ export function SchemaEditor({
   const [selectedEdges, setSelectedEdges] = useState<ReadonlySet<string>>(NO_IDS);
   const [measured, setMeasured] = useState<ReadonlyMap<string, Size>>(new Map());
   const [helpOpen, setHelpOpen] = useState(false);
-  /** The last run, with the schema it ran: it shows while the draft is still that schema. */
+  /**
+   * The last run, with the schema it ran: it shows while the draft is still that schema. `step`
+   * is the trace step shown while debugging (the last one at first: the final state).
+   */
   const [run, setRun] = useState<
-    { readonly schema: CellSchema; readonly outcome: RunOutcome } | undefined
+    | {
+        readonly schema: CellSchema;
+        readonly outcome: RunOutcome;
+        readonly debug: DebugRun;
+        readonly step: number;
+      }
+    | undefined
   >(undefined);
+  const shownRun = run?.schema === schema ? run : undefined;
+  const debugStep =
+    shownRun === undefined ? undefined : clampStep(shownRun.debug.trace, shownRun.step);
+  const debugEntry =
+    shownRun === undefined || debugStep === undefined ? undefined : shownRun.debug.trace[debugStep];
 
   // The split view's table: the edited cell's table at first, and the cell to select in it.
   const [paneTableId, setPaneTableId] = useState(position.tableId);
@@ -216,14 +240,38 @@ export function SchemaEditor({
     const showValue = (value: CellValue) => format.display(value, { type: 'text' });
     const places = cellPlaces(workbook);
     const cellLabel = (id: CellReference['id']) => referenceLabel(workbook, places, id, t);
+    const current =
+      debugEntry === undefined || debugStep === undefined
+        ? undefined
+        : {
+            nodeId: shownNodeOf(debugEntry),
+            label: t('schema.debug.here', { step: debugStep + 1 }),
+          };
     return flowNodesOf(
       schema,
-      { positions, selected, measured },
+      { positions, selected, measured, ...(current === undefined ? {} : { current }) },
       (node) => describeNode(node, t, cellLabel, showValue),
       types,
     );
-  }, [schema, positions, selected, measured, t, workbook, format, types]);
-  const edges = useMemo(() => flowEdgesOf(schema, selectedEdges), [schema, selectedEdges]);
+  }, [schema, positions, selected, measured, t, workbook, format, types, debugEntry, debugStep]);
+  const edges = useMemo(() => {
+    if (shownRun === undefined || debugStep === undefined) {
+      return flowEdgesOf(schema, selectedEdges);
+    }
+    const values = edgeValuesAt(schema, shownRun.debug.trace, debugStep);
+    const labels = new Map(
+      [...values].map(([id, value]) => [
+        id,
+        shorten(
+          value.type === 'empty'
+            ? t('schema.run.emptyValue')
+            : format.display(value, { type: 'text' }),
+          MAX_EDGE_LABEL_LENGTH,
+        ),
+      ]),
+    );
+    return flowEdgesOf(schema, selectedEdges, labels);
+  }, [schema, selectedEdges, shownRun, debugStep, format, t]);
   const choices = useMemo(() => cellChoices(workbook, t), [workbook, t]);
   const labels = useMemo(() => flowLabels(t), [t]);
   const local = useMemo(
@@ -423,8 +471,20 @@ export function SchemaEditor({
 
   // ---- running and applying ----
 
+  /** Runs the draft once: the workbook preview, and the schema's own run to step through. */
   const runNow = () => {
-    setRun({ schema, outcome: runDraft(workbook, position, schema, local, runClock()) });
+    const clock = runClock();
+    const debug = debugSchema(workbook, schema, local, clock);
+    setRun({
+      schema,
+      outcome: runDraft(workbook, position, schema, local, clock),
+      debug,
+      step: debug.trace.length - 1,
+    });
+  };
+
+  const setStep = (step: number) => {
+    setRun((previous) => (previous === undefined ? previous : { ...previous, step }));
   };
 
   const apply = () => {
@@ -633,8 +693,16 @@ export function SchemaEditor({
           />
         </div>
       </div>
-      {run === undefined || run.schema !== schema ? null : (
-        <RunResult outcome={run.outcome} workbook={workbook} cell={cell} show={showRun} />
+      {shownRun === undefined ? null : (
+        <div className="schema-editor__run">
+          <RunResult outcome={shownRun.outcome} workbook={workbook} cell={cell} show={showRun} />
+          <DebugPanel
+            debug={shownRun.debug}
+            step={shownRun.step}
+            onStep={setStep}
+            show={(value) => format.display(value, { type: 'text' })}
+          />
+        </div>
       )}
       <div className="schema-editor__analysis" aria-live="polite">
         {storedFormOf(schema) === null && stored !== null ? (

@@ -554,6 +554,38 @@ export const ru: Messages = {
   'schema.shortcuts.delete': 'Удалить выбранные блоки или связи (также Backspace)',
   'schema.shortcuts.undo': 'Отменить применённое изменение',
   'schema.shortcuts.redo': 'Вернуть его',
+  'schema.debug.title': 'Отладка',
+  'schema.debug.noTrace': 'Ни один блок не выполнился.',
+  'schema.debug.steps': 'Шаги выполнения',
+  'schema.debug.previous': 'Предыдущий шаг',
+  'schema.debug.next': 'Следующий шаг',
+  'schema.debug.position': 'Шаг {step} из {total}',
+  'schema.debug.jump': 'Перейти к блоку',
+  'schema.debug.inBody': 'Блок внутри повтора или обхода списка',
+  'schema.debug.block': '{kind}, блок {id}',
+  'schema.debug.inIteration': '(проход {iteration} блока {node})',
+  'schema.debug.atBlock': '(блок {node})',
+  'schema.debug.inputs': 'Входы',
+  'schema.debug.outputs': 'Выходы',
+  'schema.debug.none': 'Нет',
+  'schema.debug.here': 'Шаг {step}',
+  'schema.debug.requests': 'Веб-запросы и уведомления:',
+  'schema.debug.sampled': 'Блок httpGet {node} взял сохранённый образец ответа для {url}.',
+  'schema.debug.noSample':
+    'У блока httpGet {node} нет сохранённого образца, поэтому его значение ждёт. Он запросил бы {url}.',
+  'schema.debug.notify':
+    'Блок notify {node} отправил бы через {channel} получателям {recipients}: «{message}». Ничего не отправляется.',
+  'schema.debug.channel.inApp': 'уведомление в приложении',
+  'schema.debug.channel.email': 'электронную почту',
+  'schema.debug.limit.steps':
+    'Достигнут предел шагов: выполнению понадобилось {used} шагов, а разрешено не больше {max}.',
+  'schema.debug.limit.depth':
+    'Достигнут предел вложенности: блоки вложены на {used} уровней, а разрешено не больше {max}.',
+  'schema.debug.limit.millis':
+    'Достигнут предел времени: выполнение заняло {used} мс, а разрешено не больше {max} мс.',
+  'schema.debug.limit.repeatIterations':
+    'Достигнут предел повторов: блоку понадобилось {used} проходов, а разрешено не больше {max}.',
+  'schema.debug.cycle': 'Блоки зависят друг от друга по кругу: {path}.',
   'schema.tablePane': 'Таблица',
   'schema.tablePicker': 'Таблица',
   'schema.inputs': 'Входы',

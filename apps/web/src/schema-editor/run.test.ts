@@ -102,7 +102,7 @@ describe('running a draft', () => {
     expect(outcome.value).toEqual({ type: 'datetime', value: NOW });
   });
 
-  it('reports the run’s errors, each once and sorted', () => {
+  it('reports the run’s errors with their details', () => {
     const words = single('constant', { value: { type: 'text', value: 'many' } });
     const withConvert = addNode(
       words,
@@ -126,7 +126,9 @@ describe('running a draft', () => {
     const outcome = runDraft(sampleWorkbook, NEW_PLACE, draft, NO_LOCAL, CLOCK);
     if (outcome.kind !== 'result') throw new Error(`expected a result, got ${outcome.kind}`);
     expect(outcome.errors.length).toBeGreaterThan(0);
-    expect(outcome.errors).toEqual([...new Set(outcome.errors)].sort());
+    expect(outcome.errors).toContainEqual(
+      expect.objectContaining({ code: 'InvalidValue', nodeId: 'toNumber' }),
+    );
   });
 
   it('has nothing to run for an empty draft', () => {

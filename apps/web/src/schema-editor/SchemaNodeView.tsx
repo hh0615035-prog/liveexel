@@ -42,11 +42,13 @@ export function SchemaNodeView({ data, selected }: NodeProps<SchemaFlowNode>) {
     'schema-node',
     data.comment ? 'schema-node--comment' : '',
     selected ? 'schema-node--selected' : '',
+    data.current === undefined ? '' : 'schema-node--current',
   ]
     .filter((name) => name !== '')
     .join(' ');
   return (
     <div className={classes}>
+      {data.current === undefined ? null : <p className="schema-node__step">{data.current}</p>}
       <p className="schema-node__title">
         <strong>{data.label}</strong> <span className="schema-node__id">{data.nodeId}</span>
       </p>

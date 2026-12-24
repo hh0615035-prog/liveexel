@@ -17,6 +17,7 @@ import {
   dryRun,
   initialEvaluationState,
   recomputeWorkbook,
+  type CellError,
   type CellOutcome,
   type RecomputeEnvironment,
   type RecomputeResult,
@@ -54,8 +55,8 @@ export type RunOutcome =
       readonly kind: 'result';
       /** The edited cell's value after the run (its last value when the run failed). */
       readonly value: CellValue;
-      /** Error codes of the run, each once, sorted. */
-      readonly errors: readonly string[];
+      /** Errors of the run, with their details (a budget error names its limit). */
+      readonly errors: readonly CellError[];
       /** Web requests are still missing (they have no recorded sample). */
       readonly pending: boolean;
       readonly others: readonly ChangedCell[];
@@ -90,7 +91,7 @@ const outcomeOf = (
   return {
     kind: 'result',
     value: own?.value ?? { type: 'empty' },
-    errors: [...new Set((own?.errors ?? []).map((error) => error.code))].sort(),
+    errors: own?.errors ?? [],
     pending: own?.pending ?? false,
     others,
   };

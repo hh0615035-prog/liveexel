@@ -559,6 +559,38 @@ export const es: Messages = {
   'schema.shortcuts.delete': 'Eliminar los bloques o conexiones seleccionados (también Backspace)',
   'schema.shortcuts.undo': 'Deshacer un cambio aplicado',
   'schema.shortcuts.redo': 'Rehacerlo',
+  'schema.debug.title': 'Depuración',
+  'schema.debug.noTrace': 'No se ejecutó ningún bloque.',
+  'schema.debug.steps': 'Pasos de la ejecución',
+  'schema.debug.previous': 'Paso anterior',
+  'schema.debug.next': 'Paso siguiente',
+  'schema.debug.position': 'Paso {step} de {total}',
+  'schema.debug.jump': 'Ir al bloque',
+  'schema.debug.inBody': 'Un bloque dentro de una repetición o un recorrido',
+  'schema.debug.block': '{kind}, bloque {id}',
+  'schema.debug.inIteration': '(vuelta {iteration} del bloque {node})',
+  'schema.debug.atBlock': '(bloque {node})',
+  'schema.debug.inputs': 'Entradas',
+  'schema.debug.outputs': 'Salidas',
+  'schema.debug.none': 'Ninguno',
+  'schema.debug.here': 'Paso {step}',
+  'schema.debug.requests': 'Peticiones web y avisos:',
+  'schema.debug.sampled': 'El bloque httpGet {node} usó su muestra guardada para {url}.',
+  'schema.debug.noSample':
+    'El bloque httpGet {node} no tiene muestra guardada, así que su valor espera. Pediría {url}.',
+  'schema.debug.notify':
+    'El bloque notify {node} enviaría por {channel} a {recipients}: «{message}». No se envía nada.',
+  'schema.debug.channel.inApp': 'aviso en la aplicación',
+  'schema.debug.channel.email': 'correo electrónico',
+  'schema.debug.limit.steps':
+    'Se alcanzó el límite de pasos: la ejecución necesitó {used} pasos y se permiten como mucho {max}.',
+  'schema.debug.limit.depth':
+    'Se alcanzó el límite de anidación: los bloques se anidaron {used} niveles y se permiten como mucho {max}.',
+  'schema.debug.limit.millis':
+    'Se alcanzó el límite de tiempo: la ejecución tardó {used} ms y se permiten como mucho {max} ms.',
+  'schema.debug.limit.repeatIterations':
+    'Se alcanzó el límite de repeticiones: un bloque necesitó {used} vueltas y se permiten como mucho {max}.',
+  'schema.debug.cycle': 'Sus bloques dependen unos de otros en un ciclo: {path}.',
   'schema.tablePane': 'Tabla',
   'schema.tablePicker': 'Tabla',
   'schema.inputs': 'Entradas',

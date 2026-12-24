@@ -85,6 +85,13 @@ const freshWorkbook = (): Workbook => {
   return { ...SEED_WORKBOOK, id: WorkbookId.parse(`test-wb-${String(counter)}`) };
 };
 
+describe('in CI', () => {
+  // GitHub Actions sets CI=true and starts a Postgres service: the tests below must not be skipped.
+  it.runIf(process.env['CI'] === 'true')('has a test database', () => {
+    expect(url).not.toBe('');
+  });
+});
+
 describe.skipIf(url === '')('PostgreSQL', () => {
   let db: Database;
 

@@ -9,6 +9,7 @@ import {
   UserId,
   Workbook,
   WorkbookId,
+  WorkspaceId,
   type Cell,
   type CellValue,
 } from '@livetables/contracts';
@@ -18,6 +19,7 @@ import type { Actor } from './actor.js';
 import { createDatabase, type Database, type Queryable } from './db/database.js';
 import { sql, type SqlQuery } from './db/sql.js';
 import { runMigrations } from './migrate.js';
+import { createAuthRepository, type VerifiedIdentity } from './repositories/auth.js';
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createIdempotencyRepository } from './repositories/idempotency.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
@@ -59,6 +61,17 @@ const carol: Actor = { userId: UserId.parse('test-carol'), workspaceId: aliceWs,
 const dave: Actor = { userId: UserId.parse('test-dave'), workspaceId: aliceWs, role: 'member' };
 /** Dave's session says admin, but the database says member. */
 const demoted: Actor = { ...dave, role: 'admin' };
+
+const key0 = IdempotencyKey.parse('test-key-blocked-0000');
+const hash0 = 'd'.repeat(64);
+
+/** The identity of a user who already exists (the personal workspace ID is never used). */
+const seededIdentity = (userId: UserId, email: string): VerifiedIdentity => ({
+  userId,
+  email,
+  displayName: email,
+  personalWorkspaceId: WorkspaceId.parse('test-unused-ws'),
+});
 
 const text = (value: string): CellValue => ({ type: 'text', value });
 
@@ -131,6 +144,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'request_log',
         'secrets',
         'security_log',
+        'sessions',
         'tables',
         'users',
         'value_chunks',
@@ -403,6 +417,326 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect(await repo().getWorkspace(forged)).toBeNull();
       expect(await repo().listMembers(forged)).toEqual([]);
       expect((await repo().listMembers(bob)).map((m) => m.displayName)).toEqual(['Bob']);
+    });
+  });
+
+  describe('role changes and blocking', () => {
+    const repo = () => createWorkspaceRepository(db);
+    const frankId = UserId.parse('test-frank');
+    const frank: Actor = { userId: frankId, workspaceId: aliceWs, role: 'member' };
+    const frankAsAdmin: Actor = { ...frank, role: 'admin' };
+    const roleOf = async (userId: UserId) =>
+      (await repo().listMembers(alice)).find((m) => m.userId === userId)?.role;
+
+    beforeAll(async () => {
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name) VALUES ('test-frank', 'frank@example.com', 'Frank')`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES (${aliceWs}, 'test-frank', 'member')`);
+    });
+
+    it('lets an admin change a role; the new role holds from the next query on', async () => {
+      expect(await repo().changeMemberRole(alice, frankId, 'viewer')).toEqual({
+        status: 'changed',
+        previousRole: 'member',
+        role: 'viewer',
+      });
+      expect(await roleOf(frankId)).toBe('viewer');
+      expect(await repo().changeMemberRole(alice, frankId, 'viewer')).toEqual({
+        status: 'unchanged',
+      });
+      // A session that still claims a higher role is refused by the database.
+      expect(await repo().changeMemberRole(frankAsAdmin, dave.userId, 'viewer')).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().changeMemberRole(alice, frankId, 'member')).toMatchObject({
+        status: 'changed',
+      });
+    });
+
+    it('refuses role changes by non-admins, forged or stale sessions, and unknown members', async () => {
+      expect(await repo().changeMemberRole(dave, frankId, 'admin')).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().changeMemberRole(demoted, frankId, 'admin')).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().changeMemberRole(forged, frankId, 'admin')).toEqual({
+        status: 'forbidden',
+      });
+      // IDOR: Bob is an admin, but of his own workspace, where Frank is not a member.
+      expect(await repo().changeMemberRole(bob, frankId, 'admin')).toEqual({
+        status: 'not_found',
+      });
+      expect(await repo().changeMemberRole(bob, alice.userId, 'viewer')).toEqual({
+        status: 'not_found',
+      });
+      expect(await roleOf(frankId)).toBe('member');
+      expect(await roleOf(alice.userId)).toBe('admin');
+    });
+
+    it('never leaves a workspace without an unblocked admin', async () => {
+      expect(await repo().changeMemberRole(alice, alice.userId, 'member')).toEqual({
+        status: 'last_admin',
+      });
+      expect(await repo().changeMemberRole(alice, frankId, 'admin')).toMatchObject({
+        status: 'changed',
+      });
+      // A blocked admin does not count.
+      expect(await repo().setMemberBlocked(alice, frankId, true)).toEqual({ status: 'blocked' });
+      expect(await repo().changeMemberRole(alice, alice.userId, 'member')).toEqual({
+        status: 'last_admin',
+      });
+      expect(await repo().setMemberBlocked(alice, frankId, false)).toEqual({
+        status: 'unblocked',
+      });
+      // With Frank as a second admin, Alice may step down, and Frank may make her admin again.
+      expect(await repo().changeMemberRole(alice, alice.userId, 'member')).toMatchObject({
+        status: 'changed',
+      });
+      expect(await repo().changeMemberRole(frankAsAdmin, alice.userId, 'admin')).toMatchObject({
+        status: 'changed',
+      });
+      expect(await repo().changeMemberRole(alice, frankId, 'member')).toMatchObject({
+        status: 'changed',
+      });
+    });
+
+    it('a blocked member is refused by every repository until unblocked', async () => {
+      expect(await repo().setMemberBlocked(alice, frankId, true)).toEqual({ status: 'blocked' });
+      const [raw] = await db.query(sql`
+        SELECT blocked_by FROM members WHERE workspace_id = ${aliceWs} AND user_id = ${frankId}`);
+      expect(raw).toEqual({ blocked_by: alice.userId });
+      expect((await repo().listMembers(alice)).find((m) => m.userId === frankId)).toMatchObject({
+        blocked: true,
+      });
+      expect(await repo().getWorkspace(frank)).toBeNull();
+      expect(await repo().listMembers(frank)).toEqual([]);
+      expect(await createWorkbookRepository(db).loadWorkbook(frank, SEED_WORKBOOK.id)).toBeNull();
+      expect(await createIdempotencyRepository(db).claimIdempotencyKey(frank, key0, hash0)).toEqual(
+        { status: 'forbidden' },
+      );
+      expect(await repo().setMemberBlocked(alice, frankId, true)).toEqual({ status: 'unchanged' });
+      expect(await repo().setMemberBlocked(alice, frankId, false)).toEqual({
+        status: 'unblocked',
+      });
+      expect(await repo().getWorkspace(frank)).not.toBeNull();
+      const [cleared] = await db.query(sql`
+        SELECT blocked_at, blocked_by FROM members
+        WHERE workspace_id = ${aliceWs} AND user_id = ${frankId}`);
+      expect(cleared).toEqual({ blocked_at: null, blocked_by: null });
+    });
+
+    it('refuses blocking oneself, by non-admins, forged sessions and across workspaces', async () => {
+      expect(await repo().setMemberBlocked(alice, alice.userId, true)).toEqual({ status: 'self' });
+      expect(await repo().setMemberBlocked(dave, frankId, true)).toEqual({ status: 'forbidden' });
+      expect(await repo().setMemberBlocked(demoted, frankId, true)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().setMemberBlocked(forged, frankId, true)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().setMemberBlocked(bob, frankId, true)).toEqual({ status: 'not_found' });
+      expect(await repo().setMemberBlocked(bob, alice.userId, true)).toEqual({
+        status: 'not_found',
+      });
+      expect(await repo().getWorkspace(frank)).not.toBeNull();
+      expect(await repo().getWorkspace(alice)).not.toBeNull();
+    });
+
+    it('a blocked admin cannot act as admin', async () => {
+      await repo().changeMemberRole(alice, frankId, 'admin');
+      await repo().setMemberBlocked(alice, frankId, true);
+      expect(await repo().setMemberBlocked(frankAsAdmin, dave.userId, true)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().changeMemberRole(frankAsAdmin, dave.userId, 'viewer')).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().setMemberBlocked(frankAsAdmin, alice.userId, true)).toEqual({
+        status: 'forbidden',
+      });
+      await repo().setMemberBlocked(alice, frankId, false);
+      await repo().changeMemberRole(alice, frankId, 'member');
+      expect(await roleOf(dave.userId)).toBe('member');
+    });
+  });
+
+  describe('sign-in and sessions', () => {
+    const auth = () => createAuthRepository(db);
+    const workspaces = () => createWorkspaceRepository(db);
+    const identity = {
+      userId: UserId.parse('test-gina'),
+      email: 'Gina@Example.com',
+      displayName: '  Gina  ',
+      personalWorkspaceId: WorkspaceId.parse('test-gina-ws'),
+    };
+    const sessionHash = (n: number) => n.toString(16).padStart(64, '0');
+
+    it('creates the user and a personal workspace (as admin) on first login only', async () => {
+      const first = await auth().signIn(identity);
+      const actor: Actor = {
+        userId: identity.userId,
+        workspaceId: identity.personalWorkspaceId,
+        role: 'admin',
+      };
+      expect(first).toEqual({ status: 'signed_in', actor, firstLogin: true });
+      expect(await workspaces().getCurrentUser(actor)).toEqual({
+        id: identity.userId,
+        email: 'gina@example.com',
+        displayName: 'Gina',
+      });
+      expect(await workspaces().getWorkspace(actor)).toEqual({
+        id: identity.personalWorkspaceId,
+        name: 'Gina',
+      });
+      const again = await auth().signIn({
+        ...identity,
+        personalWorkspaceId: WorkspaceId.parse('test-gina-ws-2'),
+      });
+      expect(again).toEqual({ status: 'signed_in', actor, firstLogin: false });
+      const [count] = await db.query(sql`
+        SELECT count(*)::int AS n FROM workspaces WHERE id LIKE 'test-gina-ws%'`);
+      expect(count).toEqual({ n: 1 });
+    });
+
+    it('names the workspace after the email when there is no display name', async () => {
+      const result = await auth().signIn({
+        userId: UserId.parse('test-hal'),
+        email: 'hal@example.com',
+        displayName: ' ',
+        personalWorkspaceId: WorkspaceId.parse('test-hal-ws'),
+      });
+      expect(result.status).toBe('signed_in');
+      if (result.status !== 'signed_in') return;
+      expect(await workspaces().getWorkspace(result.actor)).toMatchObject({
+        name: 'hal@example.com',
+      });
+    });
+
+    it('refuses an email address that belongs to another account, creating nothing', async () => {
+      expect(
+        await auth().signIn({
+          userId: UserId.parse('test-impostor'),
+          email: 'ALICE@example.com',
+          displayName: 'Not Alice',
+          personalWorkspaceId: WorkspaceId.parse('test-impostor-ws'),
+        }),
+      ).toEqual({ status: 'email_taken' });
+      const rows = await db.query(sql`
+        SELECT id FROM users WHERE id = 'test-impostor'
+        UNION ALL SELECT id FROM workspaces WHERE id = 'test-impostor-ws'`);
+      expect(rows).toEqual([]);
+    });
+
+    it('signs into an unblocked workspace, and refuses a user blocked everywhere', async () => {
+      // Carol is a viewer in Alice's workspace and has no other membership.
+      expect(await auth().signIn(seededIdentity(carol.userId, 'carol@example.com'))).toEqual({
+        status: 'signed_in',
+        actor: carol,
+        firstLogin: false,
+      });
+      await workspaces().setMemberBlocked(alice, carol.userId, true);
+      expect(await auth().signIn(seededIdentity(carol.userId, 'carol@example.com'))).toEqual({
+        status: 'blocked',
+        actor: carol,
+      });
+      await workspaces().setMemberBlocked(alice, carol.userId, false);
+    });
+
+    it('gives a user removed from every workspace a new personal workspace', async () => {
+      await db.query(sql`DELETE FROM members WHERE user_id = 'test-hal'`);
+      const result = await auth().signIn({
+        userId: UserId.parse('test-hal'),
+        email: 'hal@example.com',
+        displayName: 'Hal',
+        personalWorkspaceId: WorkspaceId.parse('test-hal-ws-2'),
+      });
+      expect(result).toEqual({
+        status: 'signed_in',
+        actor: {
+          userId: UserId.parse('test-hal'),
+          workspaceId: WorkspaceId.parse('test-hal-ws-2'),
+          role: 'admin',
+        },
+        firstLogin: false,
+      });
+    });
+
+    it('finds a session with the role the database holds now', async () => {
+      expect(await auth().createSession(sessionHash(1), dave, 60)).toBe(true);
+      expect(await auth().findSession(sessionHash(1))).toEqual({ status: 'active', actor: dave });
+      await workspaces().changeMemberRole(alice, dave.userId, 'viewer');
+      expect(await auth().findSession(sessionHash(1))).toEqual({
+        status: 'active',
+        actor: { ...dave, role: 'viewer' },
+      });
+      await workspaces().changeMemberRole(alice, dave.userId, 'member');
+    });
+
+    it('blocking ends the member sessions; a block set otherwise is still reported', async () => {
+      expect(await auth().createSession(sessionHash(2), dave, 60)).toBe(true);
+      await workspaces().setMemberBlocked(alice, dave.userId, true);
+      expect(await auth().findSession(sessionHash(2))).toBeNull();
+      expect(await auth().createSession(sessionHash(3), dave, 60)).toBe(false);
+      await workspaces().setMemberBlocked(alice, dave.userId, false);
+
+      expect(await auth().createSession(sessionHash(4), dave, 60)).toBe(true);
+      await db.query(sql`
+        UPDATE members SET blocked_at = now() WHERE workspace_id = ${aliceWs} AND user_id = ${dave.userId}`);
+      expect(await auth().findSession(sessionHash(4))).toEqual({
+        status: 'blocked',
+        userId: dave.userId,
+        workspaceId: aliceWs,
+      });
+      await db.query(sql`
+        UPDATE members SET blocked_at = NULL WHERE workspace_id = ${aliceWs} AND user_id = ${dave.userId}`);
+    });
+
+    it('IDOR: no session for a workspace the user is not a member of', async () => {
+      expect(await auth().createSession(sessionHash(5), forged, 60)).toBe(false);
+      expect(await auth().findSession(sessionHash(5))).toBeNull();
+    });
+
+    it('ignores expired and unknown sessions, and removes expired ones on the next sign-in', async () => {
+      expect(await auth().createSession(sessionHash(6), alice, 60)).toBe(true);
+      await db.query(sql`
+        UPDATE sessions SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+        WHERE id = ${sessionHash(6)}`);
+      expect(await auth().findSession(sessionHash(6))).toBeNull();
+      expect(await auth().findSession(sessionHash(999))).toBeNull();
+      expect(await auth().findSession('not-a-hash')).toBeNull();
+      expect(await auth().createSession(sessionHash(7), alice, 60)).toBe(true);
+      const ids = await db.query(sql`SELECT id FROM sessions WHERE user_id = ${alice.userId}`);
+      expect(ids).toEqual([{ id: sessionHash(7) }]);
+    });
+
+    it('ends a session on logout, and when the membership is removed', async () => {
+      await auth().deleteSession(sessionHash(7));
+      expect(await auth().findSession(sessionHash(7))).toBeNull();
+      await auth().deleteSession('not-a-hash');
+
+      const hal: Actor = {
+        userId: UserId.parse('test-hal'),
+        workspaceId: WorkspaceId.parse('test-hal-ws-2'),
+        role: 'admin',
+      };
+      expect(await auth().createSession(sessionHash(8), hal, 60)).toBe(true);
+      await db.query(sql`DELETE FROM members WHERE user_id = 'test-hal'`);
+      expect(await auth().findSession(sessionHash(8))).toBeNull();
+      const [left] = await db.query(sql`
+        SELECT count(*)::int AS n FROM sessions WHERE id = ${sessionHash(8)}`);
+      expect(left).toEqual({ n: 0 });
+    });
+
+    it('stores only the hash and refuses invalid input', async () => {
+      await expect(auth().createSession('raw-token', alice, 60)).rejects.toThrow();
+      await expect(auth().createSession(sessionHash(9), alice, 0)).rejects.toThrow(RangeError);
+      await expect(
+        db.query(sql`
+          INSERT INTO sessions (id, user_id, workspace_id, expires_at)
+          VALUES ('RAW', ${alice.userId}, ${aliceWs}, now() + interval '1 hour')`),
+      ).rejects.toThrow(/sessions_id_check/);
     });
   });
 
@@ -692,8 +1026,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(12);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(12);
+      expect(reverted).toHaveLength(14);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(14);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

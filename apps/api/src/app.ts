@@ -1,36 +1,74 @@
-import { makeError, type IdGenerator } from '@livetables/contracts';
+import { makeError, minSessionSecretLength, type IdGenerator } from '@livetables/contracts';
 import type { Logger } from '@livetables/logger';
 import { Hono } from 'hono';
 import type { AppEnv } from './app-env.js';
+import { deriveAuthKeys } from './auth/crypto.js';
+import { assertEveryRouteGuarded, createGuards, csrfProtection } from './auth/guards.js';
+import type { OidcClient } from './auth/oidc.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import type { AuthStore } from './auth/store.js';
+import { registerMemberRoutes } from './members/routes.js';
 import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
 
+export interface AuthDeps {
+  /** Sessions, users, members and the security log (Postgres in production). */
+  readonly store: AuthStore;
+  /** SESSION_SECRET (at least minSessionSecretLength characters). */
+  readonly sessionSecret: string;
+  /** PUBLIC_APP_URL: where single sign-on returns the browser. */
+  readonly appUrl: string;
+  /** Single sign-on; null only in development without OIDC variables. */
+  readonly oidc: OidcClient | null;
+  /** Enables POST /auth/dev-login. True only when NODE_ENV=development. */
+  readonly devLogin: boolean;
+  /** Clock, epoch milliseconds. */
+  readonly now: () => number;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
-  /** Source of request IDs (crypto.randomUUID in production, a counter in tests). */
+  /** Source of request IDs and new workspace IDs (crypto.randomUUID in production). */
   readonly generateId: IdGenerator;
   readonly rateLimit: RateLimitOptions;
   /** Redacting logger from @livetables/logger; unhandled errors are logged here. */
   readonly logger: Logger;
+  readonly auth: AuthDeps;
 }
 
 /**
  * Builds the API. Middleware order matters: the request ID comes first so every response and
  * error carries it; security headers wrap everything, errors included; CORS rejects foreign
- * origins before any work; rate limiting runs before routes.
+ * origins before any work; rate limiting runs before routes; CSRF protection refuses forged
+ * state-changing requests before any handler. Every route starts with an access guard
+ * (`requireRole` or `allowAnonymous`); building the app fails if one does not.
  */
 export const createApp = (deps: AppDeps) => {
+  if (deps.auth.sessionSecret.length < minSessionSecretLength) {
+    throw new RangeError('SESSION_SECRET is too short');
+  }
+  const keys = deriveAuthKeys(deps.auth.sessionSecret);
+  const guards = createGuards({ store: deps.auth.store, keys });
   const app = new Hono<AppEnv>();
 
   app.use(requestId(deps.generateId));
   app.use(securityHeaders());
   app.use(cors(deps.allowedOrigins));
   app.use(rateLimit(deps.rateLimit));
+  app.use(csrfProtection(keys));
 
-  app.get('/health', (c) => c.json({ status: 'ok' }));
+  app.get('/health', guards.allowAnonymous(), (c) => c.json({ status: 'ok' }));
+  registerAuthRoutes(app, {
+    ...deps.auth,
+    keys,
+    guards,
+    generateId: deps.generateId,
+    logger: deps.logger,
+  });
+  registerMemberRoutes(app, { store: deps.auth.store, guards });
 
   app.notFound((c) =>
     c.json(
@@ -49,5 +87,6 @@ export const createApp = (deps: AppDeps) => {
     return c.json(makeError({ code: 'INTERNAL', message: 'errors.internal', requestId }), 500);
   });
 
+  assertEveryRouteGuarded(app);
   return app;
 };

@@ -18,6 +18,7 @@
   "dependencies": {
     "@livetables/contracts": "workspace:*",
     "@livetables/logger": "workspace:*",
+    "@livetables/server-core": "workspace:*",
     "hono": "catalog:"
   },
   "devDependencies": {

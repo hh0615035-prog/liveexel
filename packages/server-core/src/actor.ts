@@ -25,9 +25,9 @@ export const hasRole = (actor: Actor, roles: readonly Role[]): boolean =>
   roles.includes(actor.role);
 
 /**
- * SQL condition, true only when the actor is still a member of their workspace with one of
- * `roles`, according to the database (not just the session). Every repository query includes
- * it, so ownership and role are enforced inside the query itself.
+ * SQL condition, true only when the actor is still an unblocked member of their workspace with
+ * one of `roles`, according to the database (not just the session). Every repository query
+ * includes it, so ownership, role and blocking are enforced inside the query itself.
  */
 export const actorIsMember = (actor: Actor, roles: readonly Role[] = ANY_ROLE): SqlQuery =>
   sql`EXISTS (
@@ -35,4 +35,5 @@ export const actorIsMember = (actor: Actor, roles: readonly Role[] = ANY_ROLE): 
     WHERE m.workspace_id = ${actor.workspaceId}
       AND m.user_id = ${actor.userId}
       AND m.role = ANY(${roles}::text[])
+      AND m.blocked_at IS NULL
   )`;

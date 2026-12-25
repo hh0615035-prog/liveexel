@@ -1,42 +1,17 @@
 import { ErrorEnvelope } from '@livetables/contracts';
-import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
-import { createApp } from './app.js';
 import { REQUEST_ID_HEADER } from './middleware/request-id.js';
 import { SECURITY_HEADERS } from './middleware/security-headers.js';
-import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
+import {
+  ALLOWED_ORIGIN as ALLOWED,
+  OTHER_ALLOWED_ORIGIN as OTHER_ALLOWED,
+  testApp as buildTestApp,
+  type TestAppOptions,
+} from './testing/test-app.js';
 
-const ALLOWED = 'https://app.example.com';
-const OTHER_ALLOWED = 'http://localhost:5173';
-
-interface TestAppOptions {
-  readonly ipLimit?: number;
-  readonly userLimit?: number;
-  /** Receives every (redacted) log line the app writes. */
-  readonly logLines?: string[];
-}
-
-/** App with test dependencies: counter request IDs, a fixed clock, IP and user from test headers. */
-const testApp = ({ ipLimit = 1000, userLimit = 1000, logLines = [] }: TestAppOptions = {}) => {
-  let n = 0;
-  const now = () => 1_000_000;
-  const limiter = (limit: number) =>
-    createInMemoryRateLimiter({ limit, windowMs: 60_000, maxKeys: 100, now });
-  const app = createApp({
-    allowedOrigins: [ALLOWED, OTHER_ALLOWED],
-    generateId: () => `req${String((n += 1))}`,
-    rateLimit: {
-      byIp: limiter(ipLimit),
-      byUser: limiter(userLimit),
-      clientIp: (c) => c.req.header('x-test-client-ip'),
-      userId: (c) => c.req.header('x-test-user'),
-      now,
-    },
-    logger: createLogger({
-      name: 'api',
-      destination: { write: (line: string) => logLines.push(line) },
-    }),
-  });
+/** The test API plus a route that throws. */
+const testApp = (options: TestAppOptions = {}) => {
+  const { app } = buildTestApp(options);
   app.get('/boom', () => {
     throw new Error('internal detail that must not leak');
   });
@@ -84,6 +59,7 @@ describe('CORS', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(origin);
     expect(res.headers.get('Vary')).toContain('Origin');
     expect(res.headers.get('Access-Control-Expose-Headers')).toBe(REQUEST_ID_HEADER);
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true');
   });
 
   it.each([
@@ -96,6 +72,7 @@ describe('CORS', () => {
     const res = await app.request('/health', { headers: { Origin: origin } });
     expect(res.status).toBe(403);
     expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBeNull();
     const error = await errorOf(res);
     expect(error.code).toBe('FORBIDDEN');
     expect(error.message).toBe('errors.cors.originNotAllowed');
@@ -111,6 +88,8 @@ describe('CORS', () => {
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ALLOWED);
     expect(res.headers.get('Access-Control-Allow-Methods')).toContain('POST');
     expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Idempotency-Key');
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('X-CSRF-Token');
+    expect(res.headers.get('Access-Control-Allow-Credentials')).toBe('true');
     expect(res.headers.get('Access-Control-Max-Age')).toBe('600');
   });
 

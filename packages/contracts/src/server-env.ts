@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { EnvValidationError, presentStrings, validateEnv, type EnvSource } from './env-core.js';
+import {
+  EnvValidationError,
+  presentStrings,
+  validateEnv,
+  type EnvProblem,
+  type EnvSource,
+} from './env-core.js';
+import { minSessionSecretLength } from './limits.js';
 
 /**
  * Server-only environment variables of apps/api and apps/worker (and the database scripts of
@@ -51,12 +58,36 @@ export const ServerEnv = z.object({
 });
 export type ServerEnv = z.infer<typeof ServerEnv>;
 
-/** Variables of apps/api: the shared server variables plus API-only ones. */
+/**
+ * Variables of apps/api: the shared server variables plus API-only ones. The OIDC variables are
+ * optional here because the development login can replace single sign-on; `parseApiEnv` requires
+ * all four unless NODE_ENV is "development" (and all four as soon as one is set).
+ */
 export const ApiEnv = ServerEnv.extend({
   /** Browser origins allowed to call the API (CORS allowlist). Every other origin is rejected. */
   CORS_ALLOWED_ORIGINS: originList,
+  /** "development" enables the development login (never in production). Default: production. */
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
+  /** Issuer URL of the OpenID Connect identity provider (https), e.g. https://id.example.com. */
+  OIDC_ISSUER: z.url({ protocol: /^https$/ }).optional(),
+  /** Client ID of this app at the identity provider. */
+  OIDC_CLIENT_ID: z.string().max(255).optional(),
+  /** Client secret of this app at the identity provider. A secret: never log or send it. */
+  OIDC_CLIENT_SECRET: z.string().optional(),
+  /** The API's /auth/callback URL, exactly as registered at the identity provider. */
+  OIDC_REDIRECT_URI: z.url({ protocol: /^https?$/ }).optional(),
+  /** Key for session token hashes and the sign-in cookie. A secret: never log or send it. */
+  SESSION_SECRET: z.string().min(minSessionSecretLength),
 });
 export type ApiEnv = z.infer<typeof ApiEnv>;
+
+/** The variables single sign-on needs; see `parseApiEnv`. */
+export const oidcEnvNames = [
+  'OIDC_ISSUER',
+  'OIDC_CLIENT_ID',
+  'OIDC_CLIENT_SECRET',
+  'OIDC_REDIRECT_URI',
+] as const;
 
 /** Variables of the database scripts (migrate, seed) in packages/server-core. */
 export const DatabaseEnv = ServerEnv.pick({ DATABASE_URL: true });
@@ -72,6 +103,15 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   FEATURE_AI: '"true" or "false"',
   FEATURE_WEBHOOKS: '"true" or "false"',
   CORS_ALLOWED_ORIGINS: 'comma-separated http(s) origins without paths or wildcards',
+  NODE_ENV: '"development", "test" or "production"',
+  OIDC_ISSUER:
+    'the https issuer URL of the identity provider (required unless NODE_ENV=development)',
+  OIDC_CLIENT_ID: 'the client ID at the identity provider (required unless NODE_ENV=development)',
+  OIDC_CLIENT_SECRET:
+    'the client secret at the identity provider (required unless NODE_ENV=development)',
+  OIDC_REDIRECT_URI:
+    'the http(s) URL of the API route /auth/callback (required unless NODE_ENV=development)',
+  SESSION_SECRET: `at least ${String(minSessionSecretLength)} random characters`,
 };
 
 const parseWith =
@@ -89,10 +129,24 @@ const parseWith =
 export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(ServerEnv);
 
 /**
- * Validates the variables of apps/api.
+ * Validates the variables of apps/api. Single sign-on (the OIDC variables) is required unless
+ * NODE_ENV is "development"; there, it is optional but must then be complete.
  * @throws EnvValidationError listing every missing or invalid variable.
  */
-export const parseApiEnv: (source: EnvSource) => ApiEnv = parseWith(ApiEnv);
+export const parseApiEnv = (source: EnvSource): ApiEnv => {
+  const vars = presentStrings(source);
+  const { data, problems } = validateEnv(ApiEnv, vars, serverEnvHints);
+  const oidcNeeded =
+    vars['NODE_ENV'] !== 'development' || oidcEnvNames.some((name) => vars[name] !== undefined);
+  const missing = oidcNeeded
+    ? oidcEnvNames
+        .filter((name) => vars[name] === undefined)
+        .map((name): EnvProblem => ({ name, problem: 'missing', expected: serverEnvHints[name] }))
+    : [];
+  const all = [...problems, ...missing].sort((a, b) => (a.name < b.name ? -1 : 1));
+  if (data === undefined || all.length > 0) throw new EnvValidationError(all);
+  return data;
+};
 
 /**
  * Validates the variables of the database scripts (DATABASE_URL only).

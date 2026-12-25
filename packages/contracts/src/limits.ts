@@ -90,6 +90,27 @@ export const maxRequestsPerUserPerWindow = 600;
 /** Most keys an in-memory rate limiter tracks at once (bounds its memory). */
 export const maxRateLimiterKeys = 100_000;
 
+/** How long a signed-in session lasts, in seconds (then the user signs in again). */
+export const sessionLifetimeSeconds = 7 * 24 * 60 * 60;
+
+/** How long a started single sign-on (state, nonce, PKCE verifier) stays valid, in seconds. */
+export const loginFlowLifetimeSeconds = 600;
+
+/** Timeout of one request to the identity provider (discovery, keys, token), in milliseconds. */
+export const oidcRequestTimeoutMillis = 10_000;
+
+/** Largest response accepted from the identity provider, in bytes. */
+export const maxOidcResponseBytes = 1024 * 1024;
+
+/** Longest subject (user ID at the identity provider) accepted, in characters (OIDC Core). */
+export const maxOidcSubjectLength = 255;
+
+/** Longest accepted email address, in characters. */
+export const maxEmailLength = 254;
+
+/** Shortest allowed SESSION_SECRET, in characters. */
+export const minSessionSecretLength = 32;
+
 /** Deepest nesting the log redaction walks into; anything deeper is replaced, not logged. */
 export const maxLogRedactionDepth = 20;
 

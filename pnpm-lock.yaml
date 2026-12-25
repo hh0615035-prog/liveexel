@@ -311,6 +311,9 @@ importers:
       '@livetables/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@livetables/server-core':
+        specifier: workspace:*
+        version: link:../../packages/server-core
       hono:
         specifier: 'catalog:'
         version: 5.0.4

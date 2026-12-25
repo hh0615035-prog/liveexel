@@ -1,10 +1,10 @@
-import { IDEMPOTENCY_KEY_HEADER, makeError } from '@livetables/contracts';
+import { CSRF_TOKEN_HEADER, IDEMPOTENCY_KEY_HEADER, makeError } from '@livetables/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../app-env.js';
 import { REQUEST_ID_HEADER } from './request-id.js';
 
 const ALLOWED_METHODS = 'GET, POST, PUT, PATCH, DELETE';
-const ALLOWED_HEADERS = ['Content-Type', IDEMPOTENCY_KEY_HEADER].join(', ');
+const ALLOWED_HEADERS = ['Content-Type', IDEMPOTENCY_KEY_HEADER, CSRF_TOKEN_HEADER].join(', ');
 /** How long browsers may cache a preflight answer. */
 const PREFLIGHT_MAX_AGE_SECONDS = 600;
 
@@ -12,6 +12,7 @@ const PREFLIGHT_MAX_AGE_SECONDS = 600;
  * Strict CORS: a request with an Origin header is answered only if that exact origin is in the
  * allowlist; any other origin (including "null") gets 403 with the error envelope, preflight
  * or not. Requests without an Origin header (same-origin, server-to-server) pass through.
+ * Allowed origins may send credentials (the session cookie); that is why the list is exact.
  */
 export const cors = (allowedOrigins: readonly string[]) => {
   const allowed = new Set(allowedOrigins);
@@ -36,6 +37,7 @@ export const cors = (allowedOrigins: readonly string[]) => {
     }
 
     c.header('Access-Control-Allow-Origin', origin);
+    c.header('Access-Control-Allow-Credentials', 'true');
     c.header('Access-Control-Expose-Headers', REQUEST_ID_HEADER);
 
     if (c.req.method === 'OPTIONS') {

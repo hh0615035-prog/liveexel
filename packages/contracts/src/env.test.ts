@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EnvValidationError, PUBLIC_CLIENT_ENV_PREFIX, parseWebEnv } from './env.js';
+import { minSessionSecretLength } from './limits.js';
 import {
   loadEnvOrExit,
+  oidcEnvNames,
   parseApiEnv,
   parseDatabaseEnv,
   parseServerEnv,
@@ -11,6 +13,19 @@ import {
 
 const DATABASE_URL = 'postgres://livetables:local-only@localhost:5432/livetables';
 const valid = { PUBLIC_APP_URL: 'https://app.example.com', DATABASE_URL };
+const oidc = {
+  OIDC_ISSUER: 'https://id.example.com',
+  OIDC_CLIENT_ID: 'live-tables',
+  OIDC_CLIENT_SECRET: 'x1-dummy',
+  OIDC_REDIRECT_URI: 'https://api.example.com/auth/callback',
+};
+/** A complete production environment of apps/api. */
+const apiValid = {
+  ...valid,
+  ...oidc,
+  CORS_ALLOWED_ORIGINS: 'https://app.example.com',
+  SESSION_SECRET: 's'.repeat(minSessionSecretLength),
+};
 
 /** Runs `fn`, expecting an EnvValidationError; returns it. */
 const envError = (fn: () => unknown): EnvValidationError => {
@@ -94,7 +109,13 @@ describe('parseServerEnv', () => {
       'DATABASE_URL',
       'FEATURE_AI',
       'FEATURE_WEBHOOKS',
+      'NODE_ENV',
+      'OIDC_CLIENT_ID',
+      'OIDC_CLIENT_SECRET',
+      'OIDC_ISSUER',
+      'OIDC_REDIRECT_URI',
       'PUBLIC_APP_URL',
+      'SESSION_SECRET',
     ]);
   });
 });
@@ -102,14 +123,16 @@ describe('parseServerEnv', () => {
 describe('parseApiEnv', () => {
   it('parses the CORS allowlist into exact origins', () => {
     const env = parseApiEnv({
-      ...valid,
+      ...apiValid,
       CORS_ALLOWED_ORIGINS: 'https://app.example.com, http://localhost:5173',
     });
     expect(env.CORS_ALLOWED_ORIGINS).toEqual(['https://app.example.com', 'http://localhost:5173']);
   });
 
   it('requires the CORS allowlist', () => {
-    expect(envError(() => parseApiEnv(valid)).problems).toEqual([
+    const withoutCors: Record<string, string> = { ...apiValid };
+    delete withoutCors['CORS_ALLOWED_ORIGINS'];
+    expect(envError(() => parseApiEnv(withoutCors)).problems).toEqual([
       {
         name: 'CORS_ALLOWED_ORIGINS',
         problem: 'missing',
@@ -128,7 +151,7 @@ describe('parseApiEnv', () => {
     ['an empty entry', 'https://app.example.com,,'],
     ['null origin', 'null'],
   ])('rejects %s', (_case, value) => {
-    const error = envError(() => parseApiEnv({ ...valid, CORS_ALLOWED_ORIGINS: value }));
+    const error = envError(() => parseApiEnv({ ...apiValid, CORS_ALLOWED_ORIGINS: value }));
     expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
       ['CORS_ALLOWED_ORIGINS', 'invalid'],
     ]);
@@ -136,6 +159,89 @@ describe('parseApiEnv', () => {
 
   it('does not require API-only variables in the shared server env', () => {
     expect(() => parseServerEnv(valid)).not.toThrow();
+  });
+});
+
+describe('parseApiEnv: sign-in variables', () => {
+  const without = (...names: string[]): Record<string, string> => {
+    const env: Record<string, string> = { ...apiValid };
+    for (const name of names) delete env[name];
+    return env;
+  };
+
+  it('parses a production environment with single sign-on; NODE_ENV defaults to production', () => {
+    const env = parseApiEnv(apiValid);
+    expect(env.NODE_ENV).toBe('production');
+    expect(env.OIDC_ISSUER).toBe('https://id.example.com');
+    expect(env.OIDC_CLIENT_ID).toBe('live-tables');
+    expect(env.OIDC_REDIRECT_URI).toBe('https://api.example.com/auth/callback');
+    expect(env.SESSION_SECRET).toHaveLength(minSessionSecretLength);
+  });
+
+  it.each(['production', 'test'])('requires every OIDC variable when NODE_ENV=%s', (nodeEnv) => {
+    const error = envError(() =>
+      parseApiEnv({ ...without(...oidcEnvNames), NODE_ENV: nodeEnv, OIDC_CLIENT_ID: 'x' }),
+    );
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['OIDC_CLIENT_SECRET', 'missing'],
+      ['OIDC_ISSUER', 'missing'],
+      ['OIDC_REDIRECT_URI', 'missing'],
+    ]);
+    expect(error.message).toContain('required unless NODE_ENV=development');
+  });
+
+  it('lists missing OIDC variables together with other problems, sorted', () => {
+    const error = envError(() => parseApiEnv({ ...without('OIDC_ISSUER'), PUBLIC_APP_URL: 'x' }));
+    expect(error.problems.map((p) => p.name)).toEqual(['OIDC_ISSUER', 'PUBLIC_APP_URL']);
+  });
+
+  it('makes single sign-on optional in development, but complete once started', () => {
+    const dev = { ...without(...oidcEnvNames), NODE_ENV: 'development' };
+    const env = parseApiEnv(dev);
+    expect(env.NODE_ENV).toBe('development');
+    expect(env.OIDC_ISSUER).toBeUndefined();
+    expect(parseApiEnv({ ...dev, ...oidc }).OIDC_CLIENT_ID).toBe('live-tables');
+    const partial = envError(() => parseApiEnv({ ...dev, OIDC_ISSUER: oidc.OIDC_ISSUER }));
+    expect(partial.problems.map((p) => p.name)).toEqual([
+      'OIDC_CLIENT_ID',
+      'OIDC_CLIENT_SECRET',
+      'OIDC_REDIRECT_URI',
+    ]);
+  });
+
+  it.each([
+    ['NODE_ENV', 'staging'],
+    ['NODE_ENV', 'Development'],
+    ['OIDC_ISSUER', 'http://id.example.com'],
+    ['OIDC_ISSUER', 'not a url'],
+    ['OIDC_REDIRECT_URI', 'javascript:alert(1)'],
+    ['OIDC_CLIENT_ID', 'x'.repeat(256)],
+    ['SESSION_SECRET', 's'.repeat(minSessionSecretLength - 1)],
+  ])('rejects an invalid %s without printing the value', (name, value) => {
+    const error = envError(() => parseApiEnv({ ...apiValid, [name]: value }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([[name, 'invalid']]);
+    expect(error.message).not.toContain(value);
+  });
+
+  it('always requires SESSION_SECRET, also in development', () => {
+    const error = envError(() =>
+      parseApiEnv({ ...without('SESSION_SECRET', ...oidcEnvNames), NODE_ENV: 'development' }),
+    );
+    expect(error.problems).toEqual([
+      {
+        name: 'SESSION_SECRET',
+        problem: 'missing',
+        expected: `at least ${String(minSessionSecretLength)} random characters`,
+      },
+    ]);
+  });
+
+  it('never prints the client secret or the session secret', () => {
+    const error = envError(() =>
+      parseApiEnv({ ...apiValid, OIDC_ISSUER: 'ftp://x', SESSION_SECRET: 'too-short' }),
+    );
+    expect(error.message).not.toContain(apiValid.OIDC_CLIENT_SECRET);
+    expect(error.message).not.toContain('too-short');
   });
 });
 
@@ -160,12 +266,7 @@ describe('DATABASE_URL', () => {
   });
 
   it('is required by the api as well', () => {
-    const error = envError(() =>
-      parseApiEnv({
-        PUBLIC_APP_URL: valid.PUBLIC_APP_URL,
-        CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-      }),
-    );
+    const error = envError(() => parseApiEnv({ ...apiValid, DATABASE_URL: '' }));
     expect(error.problems.map((p) => [p.name, p.problem])).toEqual([['DATABASE_URL', 'missing']]);
   });
 });

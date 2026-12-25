@@ -56,6 +56,13 @@ describe('limits', () => {
         'valueChunkRows',
         'maxRequestLogPathLength',
         'maxLogEntriesPerPage',
+        'sessionLifetimeSeconds',
+        'loginFlowLifetimeSeconds',
+        'oidcRequestTimeoutMillis',
+        'maxOidcResponseBytes',
+        'minSessionSecretLength',
+        'maxEmailLength',
+        'maxOidcSubjectLength',
       ].sort(),
     );
   });
@@ -106,5 +113,14 @@ describe('limits', () => {
     expect(limits.maxImportFileBytes).toBeLessThan(limits.maxWorkbookBytes);
     expect(Number.isInteger(limits.maxImportColumns)).toBe(true);
     expect(Number.isInteger(limits.maxImportProblemsListed)).toBe(true);
+  });
+
+  it('keeps sign-in limits whole and consistent', () => {
+    expect(Number.isSafeInteger(limits.sessionLifetimeSeconds)).toBe(true);
+    expect(Number.isSafeInteger(limits.loginFlowLifetimeSeconds)).toBe(true);
+    expect(limits.loginFlowLifetimeSeconds).toBeLessThan(limits.sessionLifetimeSeconds);
+    expect(limits.oidcRequestTimeoutMillis).toBeLessThan(limits.loginFlowLifetimeSeconds * 1000);
+    // 32 characters of a random base64 secret carry far more than 128 bits.
+    expect(limits.minSessionSecretLength).toBeGreaterThanOrEqual(32);
   });
 });

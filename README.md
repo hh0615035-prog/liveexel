@@ -40,8 +40,15 @@ Then, from the repository root:
    cp .env.example .env
    ```
 
-   The values in `.env.example` work for local development as they are. `DATABASE_URL`
-   matches the database that `docker-compose.yml` starts.
+   The values in `.env.example` work for local development as they are, except
+   `SESSION_SECRET`, which you generate once (at least 32 random characters):
+
+   ```sh
+   node -e "process.stdout.write(require('node:crypto').randomBytes(48).toString('base64url'))"
+   ```
+
+   `DATABASE_URL` matches the database that `docker-compose.yml` starts. `NODE_ENV=development`
+   turns on the development login, so the `OIDC_*` variables can stay empty locally.
 
 3. Start PostgreSQL and wait until it reports `healthy`:
 
@@ -68,6 +75,28 @@ Then, from the repository root:
 
    The web app does not talk to the server yet: it keeps the workbook in the browser.
 
+## Signing in
+
+The API (`apps/api`) signs users in with single sign-on: OpenID Connect, authorization code
+flow with PKCE, against the identity provider set in `OIDC_ISSUER`, `OIDC_CLIENT_ID`,
+`OIDC_CLIENT_SECRET` and `OIDC_REDIRECT_URI`. Two-factor authentication is configured at the
+provider. On the first login the API creates the user and a personal workspace where they are
+admin.
+
+- `GET /auth/login` starts single sign-on; the provider returns to `GET /auth/callback`.
+- `POST /auth/dev-login` with `{"email": "..."}` signs in without a provider. It exists only when
+  `NODE_ENV=development`; never run a reachable server that way.
+- `GET /auth/session` shows who is signed in and returns the CSRF token. Every state-changing
+  request must send it in the `X-CSRF-Token` header. `POST /auth/logout` signs out.
+- `GET /members` lists the workspace members. Admins can change roles
+  (`PUT /members/:userId/role`) and block or unblock members (`POST /members/:userId/block`,
+  `/unblock`); these need an `Idempotency-Key` header.
+
+Sessions are stored in PostgreSQL (`sessions` table, only a keyed hash of the token) and sent as
+an HttpOnly, Secure, SameSite=Lax cookie. Every request checks the session, the member's
+current role and whether they are blocked. Logins, logouts, role changes and blocks are written
+to `security_log`. The API has no HTTP server entry point yet, so it is exercised by its tests.
+
 ## Checks
 
 ```sh
@@ -75,8 +104,9 @@ pnpm run ci
 ```
 
 This runs the same steps as CI: the secret scan, typecheck, lint, tests and the dependency
-audit. The database tests in `packages/server-core` run only when `TEST_DATABASE_URL` points
-at a separate database whose name ends in `_test`, because they wipe it:
+audit. The database tests in `packages/server-core` and `apps/api` run only when
+`TEST_DATABASE_URL` points at a separate database whose name ends in `_test`, because the
+server-core tests wipe it:
 
 ```sh
 docker compose exec postgres createdb -U livetables livetables_test

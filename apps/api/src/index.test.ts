@@ -1,6 +1,7 @@
 import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
+import { testAuth } from './testing/test-app.js';
 
 const now = () => 0;
 const limiter = () => createInMemoryRateLimiter({ limit: 10, windowMs: 1000, maxKeys: 10, now });
@@ -16,6 +17,7 @@ const app = createApp({
     now,
   },
   logger: createLogger({ name: 'api', level: 'silent' }),
+  auth: testAuth().auth,
 });
 
 describe('GET /health', () => {

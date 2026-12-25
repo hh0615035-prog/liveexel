@@ -4,6 +4,7 @@ import {
   CellId,
   IdempotencyKey,
   maxLogEntriesPerPage,
+  maxNameLength,
   maxRequestLogPathLength,
   SecretRef,
   TableId,
@@ -18,6 +19,7 @@ import type { Actor } from '../actor.js';
 import type { Database, Queryable } from '../db/database.js';
 import type { SqlQuery } from '../db/sql.js';
 import { SEED_WORKBOOK } from '../seed.js';
+import { createAuthRepository } from './auth.js';
 import { createCellHistoryRepository } from './cell-history.js';
 import { createIdempotencyRepository } from './idempotency.js';
 import { pageSize } from './page.js';
@@ -98,6 +100,8 @@ const callEveryMethod = async (who: Actor) => {
   await workspaces.getCurrentUser(who);
   await workspaces.getWorkspace(who);
   await workspaces.listMembers(who);
+  await workspaces.changeMemberRole(who, UserId.parse('other-user'), 'viewer');
+  await workspaces.setMemberBlocked(who, UserId.parse('other-user'), true);
   const history = createCellHistoryRepository(db);
   await history.recordCellValue(who, cell, { type: 'number', value: '1' });
   await history.listCellHistory(who, cell);
@@ -201,7 +205,131 @@ describe('role checks before any query', () => {
     ).toEqual({ status: 'forbidden' });
     expect(await createRequestLogRepository(db).listRequests(member)).toEqual([]);
     expect(await createSecurityLogRepository(db).listSecurityEvents(member)).toEqual([]);
+    const workspaces = createWorkspaceRepository(db);
+    const other = UserId.parse('other-user');
+    expect(await workspaces.changeMemberRole(member, other, 'admin')).toEqual({
+      status: 'forbidden',
+    });
+    expect(await workspaces.setMemberBlocked(member, other, true)).toEqual({
+      status: 'forbidden',
+    });
+    expect(await workspaces.setMemberBlocked(actor('admin'), actor('admin').userId, true)).toEqual({
+      status: 'self',
+    });
     expect(statements).toEqual([]);
+  });
+});
+
+describe('auth repository', () => {
+  const sessionHash = 'e'.repeat(64);
+  const identity = {
+    userId: UserId.parse('new-user'),
+    email: 'New.User@Example.COM',
+    displayName: 'x'.repeat(500),
+    personalWorkspaceId: WorkspaceId.parse('new-workspace'),
+  };
+  /** A database where the user is new and then has one membership. */
+  const newUser = (statement: SqlQuery): readonly unknown[] => {
+    if (statement.text.includes('INSERT INTO users')) return [{ id: identity.userId }];
+    if (statement.text.includes('FROM members m')) {
+      return [{ workspace_id: identity.personalWorkspaceId, role: 'admin', blocked: false }];
+    }
+    return [];
+  };
+
+  it('creates user, personal workspace and admin membership, all as values', async () => {
+    const { db, statements } = fakeDatabase(newUser);
+    expect(await createAuthRepository(db).signIn(identity)).toEqual({
+      status: 'signed_in',
+      actor: { userId: identity.userId, workspaceId: identity.personalWorkspaceId, role: 'admin' },
+      firstLogin: true,
+    });
+    const kinds = statements.map((s) => /^\s*(\w+ \w+ \w+|SELECT)/.exec(s.text)?.[1]);
+    expect(kinds).toEqual([
+      'INSERT INTO users',
+      'INSERT INTO workspaces',
+      'INSERT INTO members',
+      'SELECT',
+    ]);
+    const values = statements.flatMap((s) => s.values);
+    expect(values).toContain('new.user@example.com');
+    expect(values).not.toContain(identity.email);
+    // Names are cut to the contracts limit.
+    expect(values).toContain('x'.repeat(maxNameLength));
+    for (const statement of statements) {
+      expect(statement.text).not.toMatch(/new-user|new-workspace|example/i);
+    }
+  });
+
+  it('reports an email address taken by another account', async () => {
+    const taken = Object.assign(new Error('duplicate'), {
+      code: '23505',
+      constraint: 'users_email_key',
+    });
+    const { db } = fakeDatabase(() => {
+      throw taken;
+    });
+    expect(await createAuthRepository(db).signIn(identity)).toEqual({ status: 'email_taken' });
+    const other = Object.assign(new Error('other'), { code: '23505', constraint: 'other' });
+    const { db: failing } = fakeDatabase(() => {
+      throw other;
+    });
+    await expect(createAuthRepository(failing).signIn(identity)).rejects.toBe(other);
+  });
+
+  it('refuses anything but a 64-digit hex hash without querying', async () => {
+    const { db, statements } = fakeDatabase();
+    const auth = createAuthRepository(db);
+    const admin = actor('admin');
+    await expect(auth.createSession('raw-token', admin, 60)).rejects.toThrow();
+    await expect(auth.createSession(sessionHash.toUpperCase(), admin, 60)).rejects.toThrow();
+    expect(await auth.findSession(`${sessionHash}0`)).toBeNull();
+    expect(await auth.findSession("' OR 1=1 --")).toBeNull();
+    await auth.deleteSession('raw-token');
+    expect(statements).toEqual([]);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'refuses a session lifetime of %d seconds',
+    async (seconds) => {
+      const { db, statements } = fakeDatabase();
+      await expect(
+        createAuthRepository(db).createSession(sessionHash, actor('admin'), seconds),
+      ).rejects.toThrow(RangeError);
+      expect(statements).toEqual([]);
+    },
+  );
+
+  it('creates a session only through the membership, with values as parameters', async () => {
+    const { db, statements } = fakeDatabase(writesSucceed);
+    expect(await createAuthRepository(db).createSession(sessionHash, actor('viewer'), 60)).toBe(
+      true,
+    );
+    const insert = statements.find((s) => s.text.includes('INSERT INTO sessions'));
+    expect(insert?.text).toContain('FROM members m');
+    expect(insert?.text).toContain('m.blocked_at IS NULL');
+    expect(insert?.values).toEqual(
+      expect.arrayContaining([sessionHash, 'workspace-under-test', 'user-under-test', 60]),
+    );
+    const { db: none } = fakeDatabase();
+    expect(await createAuthRepository(none).createSession(sessionHash, actor('viewer'), 60)).toBe(
+      false,
+    );
+  });
+
+  it('reports active and blocked sessions from the stored row', async () => {
+    const row = { user_id: 'u', workspace_id: 'w', role: 'member', blocked: false };
+    const { db } = fakeDatabase(() => [row]);
+    expect(await createAuthRepository(db).findSession(sessionHash)).toEqual({
+      status: 'active',
+      actor: { userId: 'u', workspaceId: 'w', role: 'member' },
+    });
+    const { db: blocked } = fakeDatabase(() => [{ ...row, blocked: true }]);
+    expect(await createAuthRepository(blocked).findSession(sessionHash)).toEqual({
+      status: 'blocked',
+      userId: 'u',
+      workspaceId: 'w',
+    });
   });
 });
 

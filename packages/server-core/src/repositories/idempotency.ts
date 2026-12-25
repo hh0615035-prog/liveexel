@@ -74,6 +74,20 @@ export const createIdempotencyRepository = (db: Database) => ({
       RETURNING k.key`);
     return updated.length > 0;
   },
+
+  /**
+   * Gives up a claimed key that will never be completed (the request failed unexpectedly), so a
+   * retry with the same key runs again. A completed key is never released. False when there is
+   * no such open claim.
+   */
+  releaseIdempotencyKey: async (actor: Actor, key: IdempotencyKey): Promise<boolean> => {
+    const released = await db.query(sql`
+      DELETE FROM idempotency_keys k
+      WHERE k.workspace_id = ${actor.workspaceId} AND k.user_id = ${actor.userId}
+        AND k.key = ${key} AND k.completed_at IS NULL AND ${actorIsMember(actor, ANY_ROLE)}
+      RETURNING k.key`);
+    return released.length > 0;
+  },
 });
 
 export type IdempotencyRepository = ReturnType<typeof createIdempotencyRepository>;

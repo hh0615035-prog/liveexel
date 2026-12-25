@@ -1,0 +1,36 @@
+import {
+  createIdempotencyRepository,
+  createWorkbookRepository,
+  type Database,
+  type IdempotencyRepository,
+  type WorkbookRepository,
+} from '@livetables/server-core';
+
+/**
+ * Everything the workbook routes need from the database. In production it is backed by the
+ * server-core repositories (`createPostgresWorkbookStore`); tests use an in-memory stand-in with
+ * the same rules. Every method takes the acting user and checks access inside the query.
+ */
+export type WorkbookStore = Pick<
+  WorkbookRepository,
+  'listWorkbooks' | 'createWorkbook' | 'loadWorkbook' | 'saveWorkbookParts' | 'deleteWorkbook'
+> &
+  Pick<
+    IdempotencyRepository,
+    'claimIdempotencyKey' | 'completeIdempotencyKey' | 'releaseIdempotencyKey'
+  >;
+
+export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
+  const workbooks = createWorkbookRepository(db);
+  const idempotency = createIdempotencyRepository(db);
+  return {
+    listWorkbooks: workbooks.listWorkbooks,
+    createWorkbook: workbooks.createWorkbook,
+    loadWorkbook: workbooks.loadWorkbook,
+    saveWorkbookParts: workbooks.saveWorkbookParts,
+    deleteWorkbook: workbooks.deleteWorkbook,
+    claimIdempotencyKey: idempotency.claimIdempotencyKey,
+    completeIdempotencyKey: idempotency.completeIdempotencyKey,
+    releaseIdempotencyKey: idempotency.releaseIdempotencyKey,
+  };
+};

@@ -67,7 +67,7 @@ const sealed = {
 };
 /** Pretends every write succeeded (RETURNING gives a row); reads find nothing. */
 const writesSucceed = (statement: SqlQuery) =>
-  statement.text.includes('RETURNING') ? [{ id: 'returned' }] : [];
+  statement.text.includes('RETURNING') ? [{ id: 'returned', schema_version: 1 }] : [];
 
 /** The seed workbook renamed, with one schema and one column of values removed. */
 const edited = {
@@ -96,6 +96,7 @@ const callEveryMethod = async (who: Actor) => {
   await workbooks.createWorkbook(who, SEED_WORKBOOK);
   await workbooks.loadWorkbook(who, SEED_WORKBOOK.id);
   await workbooks.saveWorkbookParts(who, SEED_WORKBOOK, next).catch(() => undefined);
+  await workbooks.deleteWorkbook(who, SEED_WORKBOOK.id);
   const workspaces = createWorkspaceRepository(db);
   await workspaces.getCurrentUser(who);
   await workspaces.getWorkspace(who);
@@ -118,6 +119,7 @@ const callEveryMethod = async (who: Actor) => {
   const idempotency = createIdempotencyRepository(db);
   await idempotency.claimIdempotencyKey(who, key, hash);
   await idempotency.completeIdempotencyKey(who, key, { status: 200, body: {} });
+  await idempotency.releaseIdempotencyKey(who, key);
   return statements;
 };
 
@@ -178,6 +180,9 @@ describe('role checks before any query', () => {
     expect(await workbooks.saveWorkbookParts(viewer, SEED_WORKBOOK, next)).toEqual({
       status: 'forbidden',
     });
+    expect(await workbooks.deleteWorkbook(viewer, SEED_WORKBOOK.id)).toEqual({
+      status: 'forbidden',
+    });
     expect(
       await createCellHistoryRepository(db).recordCellValue(viewer, cell, {
         type: 'empty',
@@ -203,6 +208,9 @@ describe('role checks before any query', () => {
     expect(
       await createWorkbookRepository(db).saveWorkbookParts(member, SEED_WORKBOOK, next),
     ).toEqual({ status: 'forbidden' });
+    expect(await createWorkbookRepository(db).deleteWorkbook(member, SEED_WORKBOOK.id)).toEqual({
+      status: 'forbidden',
+    });
     expect(await createRequestLogRepository(db).listRequests(member)).toEqual([]);
     expect(await createSecurityLogRepository(db).listSecurityEvents(member)).toEqual([]);
     const workspaces = createWorkspaceRepository(db);

@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import { CellId, WorkbookId } from './ids.js';
+import { maxNameLength, maxOperationsPerBatch } from './limits.js';
+import { applyMigrations } from './migrations.js';
+import { Operation } from './operation.js';
+import { CellValue, UtcDateTime } from './values.js';
+import { DisplayName, Workbook } from './workbook.js';
+
+/**
+ * Workbook shapes of the API (apps/api): list, create (also used by import), get, delete, and
+ * a batch of Operations applied on the server, which is the authority for cell values.
+ */
+
+/**
+ * A full workbook of any stored data format version (`schemaVersion` 1 up to the current one),
+ * as an import file or an older client sends it. Parsing upgrades it with the contracts
+ * migrations, then validates it as a current `Workbook`. A version newer than the current one,
+ * or one without a migration, is refused.
+ */
+export const IncomingWorkbook = z
+  .object({ schemaVersion: z.int().min(1) })
+  .catchall(z.unknown())
+  .transform((data, ctx) => {
+    try {
+      return applyMigrations(data);
+    } catch {
+      ctx.addIssue({ code: 'custom', path: ['schemaVersion'], message: 'unsupported version' });
+      return z.NEVER;
+    }
+  })
+  .pipe(Workbook);
+
+/** A workbook in a list: no tables. */
+export const WorkbookSummary = z
+  .object({
+    id: WorkbookId,
+    name: DisplayName,
+    revision: z.int().min(0),
+    updatedAt: UtcDateTime,
+  })
+  .strict();
+export type WorkbookSummary = z.infer<typeof WorkbookSummary>;
+
+/** Response data of `GET /workbooks`: the workbooks of the signed-in workspace, by name. */
+export const WorkbookList = z.object({ workbooks: z.array(WorkbookSummary) }).strict();
+export type WorkbookList = z.infer<typeof WorkbookList>;
+
+/** Response data of `GET /workbooks/:id`: the workbook, upgraded to the current data format. */
+export const WorkbookDetail = z.object({ workbook: Workbook }).strict();
+export type WorkbookDetail = z.infer<typeof WorkbookDetail>;
+
+/**
+ * Response data of `POST /workbooks`. The server gives the workbook a new ID, puts it in the
+ * signed-in workspace and starts its revision at 0, whatever the sent workbook said.
+ */
+export const CreatedWorkbook = z
+  .object({ id: WorkbookId, name: DisplayName, revision: z.int().min(0) })
+  .strict();
+export type CreatedWorkbook = z.infer<typeof CreatedWorkbook>;
+
+/** Response data of `DELETE /workbooks/:id` (a soft delete: the workbook is hidden, not erased). */
+export const DeletedWorkbook = z.object({ id: WorkbookId, deleted: z.literal(true) }).strict();
+export type DeletedWorkbook = z.infer<typeof DeletedWorkbook>;
+
+/** Body of `POST /workbooks/:id/operations`. */
+export const WorkbookOperationsRequest = z
+  .object({
+    /** The revision the operations were made on. Any other stored revision is a CONFLICT. */
+    baseRevision: z.int().min(0),
+    /** Applied in order, all or nothing. */
+    operations: z.array(Operation).min(1).max(maxOperationsPerBatch),
+  })
+  .strict();
+export type WorkbookOperationsRequest = z.infer<typeof WorkbookOperationsRequest>;
+
+/** An engine error code, such as "BUDGET_EXCEEDED" or "BrokenReference". */
+export const CellErrorCode = z
+  .string()
+  .max(maxNameLength)
+  .regex(/^[A-Za-z][A-Za-z_]*$/);
+
+/** Response data of `POST /workbooks/:id/operations`. */
+export const WorkbookOperationsResult = z
+  .object({
+    /** The workbook's revision after the batch. */
+    revision: z.int().min(0),
+    /**
+     * The stored value of every cell the batch changed or recomputed (changed cells and their
+     * dependents) that still exists, sorted by cell ID. These are the server's values.
+     */
+    values: z.array(z.object({ cellId: CellId, value: CellValue }).strict()),
+    /** Recomputed cells that failed, with their error codes; they keep their last good value. */
+    errors: z.array(z.object({ cellId: CellId, codes: z.array(CellErrorCode).min(1) }).strict()),
+    /** Recomputed cells waiting for an external result; they keep their last good value. */
+    pending: z.array(CellId),
+  })
+  .strict();
+export type WorkbookOperationsResult = z.infer<typeof WorkbookOperationsResult>;

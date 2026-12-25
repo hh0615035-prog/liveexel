@@ -1,0 +1,198 @@
+import {
+  ErrorDetails,
+  IncomingWorkbook,
+  WorkbookId,
+  WorkbookOperationsRequest,
+  maxWorkbookBytes,
+  newId,
+  type CreatedWorkbook,
+  type DeletedWorkbook,
+  type IdGenerator,
+  type Workbook,
+  type WorkbookDetail,
+  type WorkbookList,
+  type WorkbookOperationsResult,
+} from '@livetables/contracts';
+import { ADMIN_ROLES, ANY_ROLE } from '@livetables/server-core';
+import type { Context, Hono } from 'hono';
+import type { AppEnv } from '../app-env.js';
+import type { Guards } from '../auth/guards.js';
+import { limitBody } from '../middleware/body-limit.js';
+import { errorResponse, successResponse } from '../respond.js';
+import { applyBatch, prepareNewWorkbook, type WorkbookProblem } from './compute.js';
+import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import type { WorkbookStore } from './store.js';
+
+export interface WorkbookRouteDeps {
+  readonly store: WorkbookStore;
+  readonly guards: Guards;
+  /** Clock, epoch milliseconds (clock blocks and the run time budget). */
+  readonly now: () => number;
+  /** New workbook IDs and the IDs of the operations that store computed values. */
+  readonly generateId: IdGenerator;
+}
+
+/** Plain JSON copy of engine data (typed errors, cycle paths) for an error envelope's details. */
+const jsonDetails = (details: Readonly<Record<string, unknown>>): ErrorDetails => {
+  const copy: unknown = JSON.parse(JSON.stringify(details));
+  return ErrorDetails.parse(copy);
+};
+
+/** The error response for a refused change. */
+const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome => {
+  switch (problem.kind) {
+    case 'operation':
+      return failure(
+        c,
+        'VALIDATION',
+        'errors.workbook.operationRejected',
+        jsonDetails({ index: problem.index, error: problem.error }),
+      );
+    case 'graph':
+      return problem.error.code === 'CycleDetected'
+        ? failure(
+            c,
+            'VALIDATION',
+            'errors.workbook.cycle',
+            jsonDetails({ cycle: problem.error.cycle }),
+          )
+        : failure(c, 'VALIDATION', 'errors.workbook.invalid', jsonDetails({ ...problem.error }));
+    case 'schema':
+      return failure(c, 'VALIDATION', 'errors.workbook.invalid');
+    case 'limit':
+      return failure(c, 'VALIDATION', 'errors.workbook.limitExceeded', {
+        limit: problem.limit,
+        max: problem.max,
+      });
+  }
+};
+
+/**
+ * Workbooks of the signed-in workspace:
+ * - GET /workbooks: the list, by name (any role).
+ * - POST /workbooks: stores a full workbook (also used by import) of any data format version up
+ *   to the current one, at most maxWorkbookBytes. It gets a new ID, the signed-in workspace and
+ *   revision 0, and every cell is computed by the server before it is stored (admins only).
+ * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role).
+ * - DELETE /workbooks/:id: soft delete (admins only).
+ * - POST /workbooks/:id/operations: applies a batch of Operations made on `baseRevision`, all or
+ *   nothing; validates the result, recomputes the affected cells, stores the changed parts and
+ *   increases the revision. Answers with the new revision and the server's values and errors.
+ *   Another stored revision is a CONFLICT with `{ revision }` (admins only; members will edit
+ *   through drafts, viewers never write).
+ * Mutations need an Idempotency-Key header; a retry with the same key gets the stored response.
+ */
+export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDeps) => {
+  const { store, guards } = deps;
+  const sizeLimit = limitBody(maxWorkbookBytes, 'errors.workbook.tooLarge');
+
+  /** The `:id` path parameter, when it is a valid ID. */
+  const workbookIdOf = (c: Context<AppEnv>): WorkbookId | null => {
+    const parsed = WorkbookId.safeParse(c.req.param('id'));
+    return parsed.success ? parsed.data : null;
+  };
+
+  app.get('/workbooks', guards.requireRole(ANY_ROLE), async (c) => {
+    const workbooks = await store.listWorkbooks(c.get('actor'));
+    const list: WorkbookList = {
+      workbooks: workbooks.map((w) => ({
+        id: w.id,
+        name: w.name,
+        revision: w.revision,
+        updatedAt: w.updatedAt.toISOString(),
+      })),
+    };
+    return successResponse(c, list);
+  });
+
+  app.post('/workbooks', guards.requireRole(ADMIN_ROLES), sizeLimit, (c) =>
+    runIdempotent(c, store, async (raw) => {
+      const actor = c.get('actor');
+      const incoming = parseJsonBody(c, raw, IncomingWorkbook);
+      if (incoming === null) return failure(c, 'VALIDATION', 'errors.workbook.invalid');
+      const workbook: Workbook = {
+        ...incoming,
+        id: newId(WorkbookId, deps.generateId),
+        workspaceId: actor.workspaceId,
+        revision: 0,
+      };
+      const prepared = prepareNewWorkbook(workbook, deps);
+      if (!prepared.ok) return problemOutcome(c, prepared.problem);
+      const created = await store.createWorkbook(actor, prepared.workbook);
+      switch (created.status) {
+        case 'created': {
+          const data: CreatedWorkbook = { id: workbook.id, name: workbook.name, revision: 0 };
+          return success(c, data);
+        }
+        case 'forbidden':
+          return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
+        case 'id_taken':
+          // IDs come from the ID generator (UUIDs): a clash is a server fault, not the client's.
+          throw new Error('generated workbook ID is taken');
+      }
+    }),
+  );
+
+  app.get('/workbooks/:id', guards.requireRole(ANY_ROLE), async (c) => {
+    const id = workbookIdOf(c);
+    if (id === null) return errorResponse(c, 'VALIDATION', 'errors.validation');
+    const workbook = await store.loadWorkbook(c.get('actor'), id);
+    if (workbook === null) return errorResponse(c, 'NOT_FOUND', 'errors.workbook.notFound');
+    const detail: WorkbookDetail = { workbook };
+    return successResponse(c, detail);
+  });
+
+  app.delete('/workbooks/:id', guards.requireRole(ADMIN_ROLES), (c) =>
+    runIdempotent(c, store, async () => {
+      const id = workbookIdOf(c);
+      if (id === null) return failure(c, 'VALIDATION', 'errors.validation');
+      const result = await store.deleteWorkbook(c.get('actor'), id);
+      switch (result.status) {
+        case 'deleted': {
+          const data: DeletedWorkbook = { id, deleted: true };
+          return success(c, data);
+        }
+        case 'forbidden':
+          return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
+        case 'not_found':
+          return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+      }
+    }),
+  );
+
+  app.post('/workbooks/:id/operations', guards.requireRole(ADMIN_ROLES), sizeLimit, (c) =>
+    runIdempotent(c, store, async (raw) => {
+      const actor = c.get('actor');
+      const id = workbookIdOf(c);
+      const body = parseJsonBody(c, raw, WorkbookOperationsRequest);
+      if (id === null || body === null) return failure(c, 'VALIDATION', 'errors.validation');
+
+      const loaded = await store.loadWorkbook(actor, id);
+      if (loaded === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+      if (loaded.revision !== body.baseRevision) {
+        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+          revision: loaded.revision,
+        });
+      }
+
+      const computed = applyBatch(loaded, body.operations, deps);
+      if (!computed.ok) return problemOutcome(c, computed.problem);
+      const next: Workbook = { ...computed.workbook, revision: loaded.revision + 1 };
+      const saved = await store.saveWorkbookParts(actor, loaded, next);
+      switch (saved.status) {
+        case 'saved': {
+          const data: WorkbookOperationsResult = { revision: saved.revision, ...computed.report };
+          return success(c, data);
+        }
+        case 'conflict':
+          return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+            revision: saved.revision,
+          });
+        case 'forbidden':
+          return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
+        case 'not_found':
+          return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+      }
+    }),
+  );
+};

@@ -308,6 +308,9 @@ importers:
       '@livetables/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@livetables/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
       '@livetables/logger':
         specifier: workspace:*
         version: link:../../packages/logger

@@ -6,6 +6,7 @@ import {
   diffParts,
   inStoredOrder,
   isEmptyChange,
+  rewriteParts,
   splitWorkbook,
   stableJson,
   StoredWorkbookError,
@@ -337,6 +338,28 @@ describe('diffParts', () => {
     expect(changes.deleteChunks).toEqual([]);
     expect(changes.deleteSchemas).toEqual([]);
     expect(changes.upsertTables).toEqual([]);
+  });
+});
+
+describe('rewriteParts', () => {
+  const base = splitWorkbook(SEED_WORKBOOK);
+
+  it('rewrites every part of the new workbook, even unchanged ones', () => {
+    const changes = rewriteParts(base, base);
+    expect(changes.header).toBe(true);
+    expect(changes.upsertTables).toHaveLength(base.tables.length);
+    expect(changes.upsertChunks).toHaveLength(base.chunks.length);
+    expect(changes.upsertSchemas).toHaveLength(base.schemas.length);
+    expect(changes.deleteTables).toEqual([]);
+    expect(changes.deleteChunks).toEqual([]);
+    expect(changes.deleteSchemas).toEqual([]);
+  });
+
+  it('still deletes the parts that are gone', () => {
+    const next = splitWorkbook({ ...SEED_WORKBOOK, tables: SEED_WORKBOOK.tables.slice(0, 1) });
+    const changes = rewriteParts(base, next);
+    expect(changes.deleteTables).toEqual(['order']);
+    expect(changes.upsertTables.map((t) => t.id)).toEqual(['prices']);
   });
 });
 

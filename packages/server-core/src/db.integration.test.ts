@@ -393,6 +393,38 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       });
       expect(await workbooks().loadWorkbook(alice, base.id)).toEqual(inStoredOrder(base));
     });
+
+    it('soft delete hides the workbook from list, load and save, and keeps its rows', async () => {
+      const base = freshWorkbook();
+      await workbooks().createWorkbook(alice, base);
+      expect(await workbooks().deleteWorkbook(alice, base.id)).toEqual({ status: 'deleted' });
+
+      expect(await workbooks().loadWorkbook(alice, base.id)).toBeNull();
+      expect((await workbooks().listWorkbooks(alice)).map((w) => w.id)).not.toContain(base.id);
+      const next = { ...withCellValue(base, 'prices-item-1', text('Late')), revision: 1 };
+      expect(await workbooks().saveWorkbookParts(alice, base, next)).toEqual({
+        status: 'not_found',
+      });
+      expect(await workbooks().deleteWorkbook(alice, base.id)).toEqual({ status: 'not_found' });
+
+      const [row] = await db.query(sql`
+        SELECT deleted_by, deleted_at IS NOT NULL AS deleted,
+          (SELECT count(*)::int FROM value_chunks v WHERE v.workbook_id = w.id) AS chunks
+        FROM workbooks w WHERE w.id = ${base.id}`);
+      expect(row).toMatchObject({ deleted_by: alice.userId, deleted: true });
+      expect((row as { chunks: number }).chunks).toBeGreaterThan(0);
+    });
+
+    it('IDOR: only an admin of the workspace can delete; nothing changes otherwise', async () => {
+      const base = freshWorkbook();
+      await workbooks().createWorkbook(alice, base);
+      expect(await workbooks().deleteWorkbook(bob, base.id)).toEqual({ status: 'not_found' });
+      expect(await workbooks().deleteWorkbook(forged, base.id)).toEqual({ status: 'not_found' });
+      expect(await workbooks().deleteWorkbook(demoted, base.id)).toEqual({ status: 'forbidden' });
+      expect(await workbooks().deleteWorkbook(carol, base.id)).toEqual({ status: 'forbidden' });
+      expect(await workbooks().deleteWorkbook(dave, base.id)).toEqual({ status: 'forbidden' });
+      expect(await workbooks().loadWorkbook(alice, base.id)).toEqual(inStoredOrder(base));
+    });
   });
 
   describe('users, workspaces and members', () => {
@@ -962,6 +994,19 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       });
     });
 
+    it('releases an open claim so a retry runs again, but never a completed one', async () => {
+      const open = IdempotencyKey.parse('test-key-release-open');
+      expect(await repo().claimIdempotencyKey(alice, open, hash)).toEqual({ status: 'claimed' });
+      expect(await repo().releaseIdempotencyKey(forged, open)).toBe(false);
+      expect(await repo().releaseIdempotencyKey(alice, open)).toBe(true);
+      expect(await repo().claimIdempotencyKey(alice, open, hash)).toEqual({ status: 'claimed' });
+      await repo().completeIdempotencyKey(alice, open, { status: 200, body: { done: true } });
+      expect(await repo().releaseIdempotencyKey(alice, open)).toBe(false);
+      expect(await repo().claimIdempotencyKey(alice, open, hash)).toMatchObject({
+        status: 'completed',
+      });
+    });
+
     it('IDOR: keys are per user and workspace', async () => {
       expect(await repo().claimIdempotencyKey(forged, key, hash)).toEqual({ status: 'forbidden' });
       expect(await repo().completeIdempotencyKey(forged, key, { status: 200, body: {} })).toBe(
@@ -1026,8 +1071,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(14);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(14);
+      expect(reverted).toHaveLength(15);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(15);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

@@ -20,3 +20,4 @@ export * from './strip-secret-refs.js';
 export * from './style.js';
 export * from './values.js';
 export * from './workbook.js';
+export * from './workbook-api.js';

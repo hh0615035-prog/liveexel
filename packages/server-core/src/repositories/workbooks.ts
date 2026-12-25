@@ -6,6 +6,7 @@ import { jsonb, sql } from '../db/sql.js';
 import {
   assembleWorkbook,
   diffParts,
+  rewriteParts,
   splitWorkbook,
   type PartChanges,
   type StoredChunk,
@@ -44,6 +45,13 @@ export type SaveWorkbookResult =
   /** Someone saved first: the stored revision is not `previous.revision`. Reload and retry. */
   | { readonly status: 'conflict'; readonly revision: number };
 
+export type DeleteWorkbookResult =
+  | { readonly status: 'deleted' }
+  /** Not an admin of the workspace. */
+  | { readonly status: 'forbidden' }
+  /** No such workbook in the actor's workspace, or it is deleted already. */
+  | { readonly status: 'not_found' };
+
 const HeaderRow = z.object({
   id: z.string(),
   workspace_id: z.string(),
@@ -80,6 +88,7 @@ const SummaryRow = z.object({
   updated_at: z.date(),
 });
 const RevisionRow = z.object({ revision: z.int() });
+const StoredVersionRow = z.object({ schema_version: z.int() });
 const OkRow = z.object({ ok: z.boolean() });
 
 /**
@@ -206,12 +215,13 @@ const writeParts = async (
  * IDs sent by a client are never trusted: a workbook of another workspace is simply not found.
  */
 export const createWorkbookRepository = (db: Database) => ({
-  /** The workbooks of the actor's workspace, by name. */
+  /** The workbooks of the actor's workspace that are not deleted, by name. */
   listWorkbooks: async (actor: Actor): Promise<WorkbookSummary[]> => {
     const rows = await db.query(sql`
       SELECT w.id, w.name, w.revision, w.updated_at
       FROM workbooks w
-      WHERE w.workspace_id = ${actor.workspaceId} AND ${actorIsMember(actor, ANY_ROLE)}
+      WHERE w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
+        AND ${actorIsMember(actor, ANY_ROLE)}
       ORDER BY w.name, w.id`);
     return rows.map((raw) => {
       const row = SummaryRow.parse(raw);
@@ -246,7 +256,7 @@ export const createWorkbookRepository = (db: Database) => ({
 
   /**
    * Assembles a workbook from its stored parts, migrated to the current data format and
-   * validated. Null when there is no such workbook in the actor's workspace.
+   * validated. Null when there is no such workbook in the actor's workspace, or it is deleted.
    */
   loadWorkbook: async (actor: Actor, id: WorkbookId): Promise<Workbook | null> => {
     const ws = actor.workspaceId;
@@ -256,7 +266,7 @@ export const createWorkbookRepository = (db: Database) => ({
         const [headerRaw] = await tx.query(sql`
           SELECT w.id, w.workspace_id, w.name, w.schema_version, w.revision, w.custom_blocks
           FROM workbooks w
-          WHERE w.id = ${id} AND w.workspace_id = ${ws} AND ${member}`);
+          WHERE w.id = ${id} AND w.workspace_id = ${ws} AND w.deleted_at IS NULL AND ${member}`);
         if (headerRaw === undefined) return null;
         const header = HeaderRow.parse(headerRaw);
 
@@ -319,7 +329,10 @@ export const createWorkbookRepository = (db: Database) => ({
    * that differ, in one transaction. Optimistic concurrency: refused with `conflict` unless the
    * stored revision is still `previous.revision`. The stored revision becomes `next.revision`:
    * user and structural changes increase it by one, worker value updates keep it.
-   * Admins only (members edit through drafts; viewers never write).
+   * When the stored data format is older than `next.schemaVersion` (the workbook was upgraded
+   * on load), every part is written again, so nothing stays in the old format.
+   * Admins only (members edit through drafts; viewers never write). Deleted workbooks are not
+   * found.
    */
   saveWorkbookParts: async (
     actor: Actor,
@@ -331,26 +344,32 @@ export const createWorkbookRepository = (db: Database) => ({
       throw new RangeError('next.revision must equal previous.revision or previous.revision + 1');
     }
     if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
-    const changes = diffParts(splitWorkbook(previous), splitWorkbook(next));
+    const previousParts = splitWorkbook(previous);
+    const nextParts = splitWorkbook(next);
+    const diffed = diffParts(previousParts, nextParts);
     const id = next.id;
     const blocks = next.customBlocks ?? null;
 
     return db.transaction(async (tx): Promise<SaveWorkbookResult> => {
-      // Checks the revision, ownership and role, and locks the workbook row until commit.
-      const headerFields = changes.header
-        ? sql`, name = ${next.name},
-            custom_blocks = ${blocks === null ? null : jsonb(blocks)}::jsonb`
-        : sql``;
+      // Checks the revision, ownership and role, and locks the workbook row until commit. The
+      // header row is small, so it is always written; `stored` is the row as it was before this
+      // statement, which tells whether the stored data format was older.
       const updated = await tx.query(sql`
         UPDATE workbooks w
-        SET revision = ${next.revision}, updated_at = now()${headerFields}
-        WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId}
+        SET revision = ${next.revision}, updated_at = now(), name = ${next.name},
+          custom_blocks = ${blocks === null ? null : jsonb(blocks)}::jsonb,
+          schema_version = ${next.schemaVersion}
+        FROM (
+          SELECT o.schema_version FROM workbooks o
+          WHERE o.id = ${id} AND o.workspace_id = ${actor.workspaceId}
+        ) AS stored
+        WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
           AND w.revision = ${previous.revision} AND ${actorIsMember(actor, ADMIN_ROLES)}
-        RETURNING w.id`);
+        RETURNING stored.schema_version`);
       if (updated.length === 0) {
         const [raw] = await tx.query(sql`
           SELECT w.revision FROM workbooks w
-          WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId}
+          WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
             AND ${actorIsMember(actor, ANY_ROLE)}`);
         if (raw === undefined) return { status: 'not_found' };
         const { revision } = RevisionRow.parse(raw);
@@ -359,12 +378,39 @@ export const createWorkbookRepository = (db: Database) => ({
           ? { status: 'forbidden' }
           : { status: 'conflict', revision };
       }
+      const [row] = updated;
+      const storedVersion = StoredVersionRow.parse(row).schema_version;
+      const changes =
+        storedVersion < next.schemaVersion ? rewriteParts(previousParts, nextParts) : diffed;
       const written = await writeParts(tx, actor, id, changes);
       return {
         status: 'saved',
         revision: next.revision,
         written: { header: changes.header, ...written },
       };
+    });
+  },
+
+  /**
+   * Soft delete: hides the workbook from every method here (its rows stay). Admins only.
+   * Deleting a deleted workbook is `not_found`.
+   */
+  deleteWorkbook: async (actor: Actor, id: WorkbookId): Promise<DeleteWorkbookResult> => {
+    if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
+    return db.transaction(async (tx): Promise<DeleteWorkbookResult> => {
+      const deleted = await tx.query(sql`
+        UPDATE workbooks w
+        SET deleted_at = now(), deleted_by = ${actor.userId}
+        WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
+          AND ${actorIsMember(actor, ADMIN_ROLES)}
+        RETURNING w.id`);
+      if (deleted.length > 0) return { status: 'deleted' };
+      const [raw] = await tx.query(sql`
+        SELECT w.revision FROM workbooks w
+        WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
+          AND ${actorIsMember(actor, ANY_ROLE)}`);
+      // Visible but not deleted: the member's role in the database is no longer admin.
+      return raw === undefined ? { status: 'not_found' } : { status: 'forbidden' };
     });
   },
 });

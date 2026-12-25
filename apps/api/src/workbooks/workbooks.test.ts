@@ -1,0 +1,431 @@
+import {
+  CELL_SCHEMA_VERSION,
+  CellSchema,
+  CreatedWorkbook,
+  DeletedWorkbook,
+  WORKBOOK_SCHEMA_VERSION,
+  WorkbookDetail,
+  WorkbookId,
+  WorkbookList,
+  WorkbookOperationsResult,
+  maxWorkbookBytes,
+  successEnvelope,
+  type Workbook,
+} from '@livetables/contracts';
+import { SEED_WORKBOOK } from '@livetables/server-core';
+import { describe, expect, it } from 'vitest';
+import { devUserId } from '../auth/identity.js';
+import { devSignIn, errorOf, jsonMutation } from '../testing/session-client.js';
+import { testApp } from '../testing/test-app.js';
+import { IDEMPOTENT_REPLAY_HEADER } from './idempotent.js';
+
+const Created = successEnvelope(CreatedWorkbook);
+const Detail = successEnvelope(WorkbookDetail);
+const List = successEnvelope(WorkbookList);
+const Deleted = successEnvelope(DeletedWorkbook);
+const Result = successEnvelope(WorkbookOperationsResult);
+
+const AT = '2026-01-01T00:00:00Z';
+
+const setQuantity1 = (from: string, to: string, id = 'op-q1') => ({
+  id,
+  at: AT,
+  kind: 'setCellValue',
+  cell: {
+    tableId: 'order',
+    cellId: 'order-quantity-1',
+    rowId: 'order-r1',
+    columnId: 'order-quantity',
+  },
+  presence: 'existing',
+  from: { type: 'number', value: from },
+  to: { type: 'number', value: to },
+});
+
+const cellValue = (workbook: Workbook, id: string) =>
+  workbook.tables.flatMap((t) => t.cells).find((c) => c.id === id)?.value;
+
+/** Alice (admin) with Mia (member) and Vic (viewer) in her workspace; Bob has his own. */
+const team = async () => {
+  const ctx = testApp();
+  const alice = await devSignIn(ctx.app, 'alice@example.com', 'Alice');
+  const ws = alice.info.workspace.id;
+  ctx.memory.addMember(ws, devUserId('mia@example.com'), 'member');
+  ctx.memory.addMember(ws, devUserId('vic@example.com'), 'viewer');
+  const mia = await devSignIn(ctx.app, 'mia@example.com', 'Mia');
+  const vic = await devSignIn(ctx.app, 'vic@example.com', 'Vic');
+  const bob = await devSignIn(ctx.app, 'bob@example.com', 'Bob');
+  return { ...ctx, alice, mia, vic, bob, ws };
+};
+type Team = Awaited<ReturnType<typeof team>>;
+
+/** Alice creates the seed workbook; returns its new ID. */
+const createSeed = async (ctx: Team, key = 'create-key-0000000001'): Promise<WorkbookId> => {
+  const res = await ctx.alice.request('/workbooks', jsonMutation('POST', SEED_WORKBOOK, key));
+  expect(res.status).toBe(200);
+  return Created.parse(await res.json()).data.id;
+};
+
+const load = async (ctx: Team, id: string): Promise<Workbook> => {
+  const res = await ctx.alice.request(`/workbooks/${id}`);
+  expect(res.status).toBe(200);
+  return Detail.parse(await res.json()).data.workbook;
+};
+
+const postOperations = (
+  ctx: Team,
+  id: string,
+  body: unknown,
+  key = 'ops-key-00000000001',
+  who: 'alice' | 'mia' | 'vic' | 'bob' = 'alice',
+) => ctx[who].request(`/workbooks/${id}/operations`, jsonMutation('POST', body, key));
+
+describe('POST /workbooks', () => {
+  it('stores a full workbook under a new ID in the signed-in workspace, computed by the server', async () => {
+    const ctx = await team();
+    // A stale value in the upload: the server recomputes it before storing.
+    const upload = structuredClone(SEED_WORKBOOK);
+    const total = upload.tables[1]?.cells.find((c) => c.id === 'order-total-4');
+    if (total === undefined) throw new Error('seed changed');
+    total.value = { type: 'empty' };
+    const res = await ctx.alice.request(
+      '/workbooks',
+      jsonMutation('POST', { ...upload, revision: 41, workspaceId: 'someone-else' }),
+    );
+    expect(res.status).toBe(200);
+    const created = Created.parse(await res.json()).data;
+    expect(created).toMatchObject({ name: SEED_WORKBOOK.name, revision: 0 });
+    expect(created.id).not.toBe(SEED_WORKBOOK.id);
+
+    const stored = await load(ctx, created.id);
+    expect(stored.workspaceId).toBe(ctx.ws);
+    expect(stored.revision).toBe(0);
+    expect(cellValue(stored, 'order-total-4')).toEqual(cellValue(SEED_WORKBOOK, 'order-total-4'));
+  });
+
+  it('refuses members and viewers (they never write the main workbook here)', async () => {
+    const ctx = await team();
+    for (const who of [ctx.mia, ctx.vic]) {
+      const res = await who.request('/workbooks', jsonMutation('POST', SEED_WORKBOOK));
+      expect(res.status).toBe(403);
+      expect((await errorOf(res)).message).toBe('errors.auth.forbidden');
+    }
+  });
+
+  it.each([
+    ['not a workbook', { name: 'x' }],
+    ['a newer data format', { ...SEED_WORKBOOK, schemaVersion: WORKBOOK_SCHEMA_VERSION + 1 }],
+    ['an unknown field', { ...SEED_WORKBOOK, owner: 'me' }],
+  ])('refuses %s', async (_name, body) => {
+    const ctx = await team();
+    const res = await ctx.alice.request('/workbooks', jsonMutation('POST', body));
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toMatchObject({
+      code: 'VALIDATION',
+      message: 'errors.workbook.invalid',
+    });
+  });
+
+  it('refuses a body that is not JSON, and a missing Idempotency-Key', async () => {
+    const ctx = await team();
+    const text = await ctx.alice.request('/workbooks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'Idempotency-Key': 'create-key-text-0001' },
+      body: JSON.stringify(SEED_WORKBOOK),
+    });
+    expect(text.status).toBe(400);
+    const noKey = await ctx.alice.request('/workbooks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(SEED_WORKBOOK),
+    });
+    expect(noKey.status).toBe(400);
+    expect((await errorOf(noKey)).message).toBe('errors.idempotencyKey.required');
+    const list = List.parse(await (await ctx.alice.request('/workbooks')).json()).data;
+    expect(list).toEqual({ workbooks: [] });
+  });
+
+  it('refuses a body larger than maxWorkbookBytes before parsing it', async () => {
+    const ctx = await team();
+    const res = await ctx.alice.request('/workbooks', {
+      ...jsonMutation('POST'),
+      body: `{"pad":"${'x'.repeat(maxWorkbookBytes)}"}`,
+    });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toMatchObject({
+      message: 'errors.workbook.tooLarge',
+      details: { maxBytes: maxWorkbookBytes },
+    });
+  });
+
+  it('refuses a workbook with a dependency cycle, naming its cells', async () => {
+    const ctx = await team();
+    const cyclic = structuredClone(SEED_WORKBOOK);
+    const quantity = cyclic.tables[1]?.cells.find((c) => c.id === 'order-quantity-1');
+    if (quantity === undefined) throw new Error('seed changed');
+    quantity.schema = CellSchema.parse({
+      schemaVersion: CELL_SCHEMA_VERSION,
+      nodes: [
+        {
+          id: 'total',
+          kind: 'cellRef',
+          kindVersion: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'currency' }],
+          config: { ref: { kind: 'cell', id: 'order-total-1', label: 'Order / Line total / 1' } },
+        },
+      ],
+      edges: [],
+    });
+    const res = await ctx.alice.request('/workbooks', jsonMutation('POST', cyclic));
+    expect(res.status).toBe(400);
+    const error = await errorOf(res);
+    expect(error.message).toBe('errors.workbook.cycle');
+    expect(JSON.stringify(error.details)).toContain('order-total-1');
+  });
+
+  it('a retry with the same key creates nothing new and gets the same answer', async () => {
+    const ctx = await team();
+    const first = await createSeed(ctx, 'create-key-retry-0001');
+    const again = await ctx.alice.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'create-key-retry-0001'),
+    );
+    expect(again.status).toBe(200);
+    expect(again.headers.get(IDEMPOTENT_REPLAY_HEADER)).toBe('true');
+    expect(Created.parse(await again.json()).data.id).toBe(first);
+    const list = List.parse(await (await ctx.alice.request('/workbooks')).json()).data;
+    expect(list.workbooks).toHaveLength(1);
+  });
+});
+
+describe('GET /workbooks and GET /workbooks/:id', () => {
+  it('lists and shows the workspace workbooks to every role', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    for (const who of [ctx.alice, ctx.mia, ctx.vic]) {
+      const list = List.parse(await (await who.request('/workbooks')).json()).data;
+      expect(list.workbooks).toEqual([
+        { id, name: SEED_WORKBOOK.name, revision: 0, updatedAt: '2026-01-01T00:00:00.000Z' },
+      ]);
+      expect((await who.request(`/workbooks/${id}`)).status).toBe(200);
+    }
+  });
+
+  it('IDOR: another workspace sees nothing, and gets 404 for the ID', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const list = List.parse(await (await ctx.bob.request('/workbooks')).json()).data;
+    expect(list.workbooks).toEqual([]);
+    const res = await ctx.bob.request(`/workbooks/${id}`);
+    expect(res.status).toBe(404);
+    expect((await errorOf(res)).message).toBe('errors.workbook.notFound');
+  });
+
+  it('refuses an invalid ID, and requires a session', async () => {
+    const ctx = await team();
+    expect((await ctx.alice.request('/workbooks/not%20an%20id')).status).toBe(400);
+    expect((await ctx.app.request('/workbooks')).status).toBe(401);
+  });
+});
+
+describe('POST /workbooks/:id/operations', () => {
+  it('applies the batch, recomputes, stores and returns the new revision with the values', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4')],
+    });
+    expect(res.status).toBe(200);
+    const result = Result.parse(await res.json()).data;
+    expect(result.revision).toBe(1);
+    expect(result.values.map((v) => v.cellId)).toEqual([
+      'order-quantity-1',
+      'order-total-1',
+      'order-total-4',
+    ]);
+    expect(result.errors).toEqual([]);
+
+    const stored = await load(ctx, id);
+    expect(stored.revision).toBe(1);
+    const total1 = cellValue(stored, 'order-total-1');
+    expect(total1?.type === 'currency' && Number(total1.amount)).toBe(14);
+    expect(result.values.find((v) => v.cellId === 'order-total-1')?.value).toEqual(total1);
+  });
+
+  it('a revision mismatch is a CONFLICT with the current revision, and changes nothing', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    await postOperations(ctx, id, { baseRevision: 0, operations: [setQuantity1('2', '4')] });
+    const res = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('4', '5', 'op-q1b')] },
+      'ops-key-00000000002',
+    );
+    expect(res.status).toBe(409);
+    expect(await errorOf(res)).toMatchObject({
+      code: 'CONFLICT',
+      message: 'errors.workbook.revisionConflict',
+      details: { revision: 1 },
+    });
+    expect(cellValue(await load(ctx, id), 'order-quantity-1')).toEqual({
+      type: 'number',
+      value: '4',
+    });
+  });
+
+  it('a save that loses the race is a CONFLICT too', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    ctx.workbooks.hooks.beforeSave = () => {
+      const stored = ctx.workbooks.peek(WorkbookId.parse(id));
+      if (stored !== undefined) stored.workbook = { ...stored.workbook, revision: 7 };
+    };
+    const res = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4')],
+    });
+    expect(res.status).toBe(409);
+    expect((await errorOf(res)).details).toEqual({ revision: 7 });
+  });
+
+  it('a replay of the same Idempotency-Key returns the stored result without applying twice', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const body = { baseRevision: 0, operations: [setQuantity1('2', '4')] };
+    const first = await postOperations(ctx, id, body);
+    const firstData = Result.parse(await first.json()).data;
+    const replay = await postOperations(ctx, id, body);
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get(IDEMPOTENT_REPLAY_HEADER)).toBe('true');
+    const replayed = Result.parse(await replay.json());
+    expect(replayed.data).toEqual(firstData);
+    // The envelope carries the request ID of the replaying request.
+    expect(replayed.requestId).toBe(replay.headers.get('X-Request-Id'));
+    expect((await load(ctx, id)).revision).toBe(1);
+  });
+
+  it('refuses the same key for a different request', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    await postOperations(ctx, id, { baseRevision: 0, operations: [setQuantity1('2', '4')] });
+    const res = await postOperations(ctx, id, {
+      baseRevision: 1,
+      operations: [setQuantity1('4', '6')],
+    });
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).message).toBe('errors.idempotencyKey.reused');
+  });
+
+  it('rejects the whole batch when one operation fails, naming it', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4'), setQuantity1('2', '5', 'op-q1-stale')],
+    });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toMatchObject({
+      message: 'errors.workbook.operationRejected',
+      details: { index: 1, error: { code: 'Conflict', field: 'from' } },
+    });
+    const stored = await load(ctx, id);
+    expect(stored.revision).toBe(0);
+    expect(cellValue(stored, 'order-quantity-1')).toEqual({ type: 'number', value: '2' });
+  });
+
+  it.each([
+    ['no operations', { baseRevision: 0, operations: [] }],
+    ['no base revision', { operations: [setQuantity1('2', '4')] }],
+    ['an unknown operation', { baseRevision: 0, operations: [{ kind: 'dropDatabase' }] }],
+  ])('refuses a body with %s', async (_name, body) => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(ctx, id, body);
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).code).toBe('VALIDATION');
+  });
+
+  it('refuses members and viewers; IDOR: another workspace gets 404 and nothing changes', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const body = { baseRevision: 0, operations: [setQuantity1('2', '9')] };
+    expect((await postOperations(ctx, id, body, 'ops-key-mia-0000001', 'mia')).status).toBe(403);
+    expect((await postOperations(ctx, id, body, 'ops-key-vic-0000001', 'vic')).status).toBe(403);
+    const bob = await postOperations(ctx, id, body, 'ops-key-bob-0000001', 'bob');
+    expect(bob.status).toBe(404);
+    const stored = await load(ctx, id);
+    expect(stored.revision).toBe(0);
+    expect(cellValue(stored, 'order-quantity-1')).toEqual({ type: 'number', value: '2' });
+  });
+
+  it('refuses a request without the CSRF token of the session', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await ctx.alice.request(`/workbooks/${id}/operations`, {
+      ...jsonMutation('POST', { baseRevision: 0, operations: [setQuantity1('2', '4')] }),
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'ops-key-csrf-000001',
+        'X-CSRF-Token': 'forged',
+      },
+    });
+    expect(res.status).toBe(403);
+    expect((await errorOf(res)).message).toBe('errors.csrf.invalid');
+  });
+
+  it('after an unexpected failure the key is released, so a retry runs', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const body = { baseRevision: 0, operations: [setQuantity1('2', '4')] };
+    ctx.workbooks.hooks.beforeSave = () => {
+      throw new Error('database went away');
+    };
+    const failed = await postOperations(ctx, id, body);
+    expect(failed.status).toBe(500);
+    expect((await errorOf(failed)).code).toBe('INTERNAL');
+    ctx.workbooks.hooks.beforeSave = null;
+    const retry = await postOperations(ctx, id, body);
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get(IDEMPOTENT_REPLAY_HEADER)).toBeNull();
+  });
+});
+
+describe('DELETE /workbooks/:id', () => {
+  it('soft deletes: the workbook disappears from list, get and operations', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await ctx.alice.request(
+      `/workbooks/${id}`,
+      jsonMutation('DELETE', undefined, 'delete-key-00000001'),
+    );
+    expect(res.status).toBe(200);
+    expect(Deleted.parse(await res.json()).data).toEqual({ id, deleted: true });
+    expect(ctx.workbooks.peek(WorkbookId.parse(id))?.deleted).toBe(true);
+
+    expect((await ctx.alice.request(`/workbooks/${id}`)).status).toBe(404);
+    const list = List.parse(await (await ctx.alice.request('/workbooks')).json()).data;
+    expect(list.workbooks).toEqual([]);
+    const ops = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4')],
+    });
+    expect(ops.status).toBe(404);
+    const again = await ctx.alice.request(
+      `/workbooks/${id}`,
+      jsonMutation('DELETE', undefined, 'delete-key-00000002'),
+    );
+    expect(again.status).toBe(404);
+  });
+
+  it('refuses members and viewers; IDOR: another workspace gets 404', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    expect((await ctx.mia.request(`/workbooks/${id}`, jsonMutation('DELETE'))).status).toBe(403);
+    expect((await ctx.vic.request(`/workbooks/${id}`, jsonMutation('DELETE'))).status).toBe(403);
+    expect((await ctx.bob.request(`/workbooks/${id}`, jsonMutation('DELETE'))).status).toBe(404);
+    expect(ctx.workbooks.peek(WorkbookId.parse(id))?.deleted).toBe(false);
+  });
+});

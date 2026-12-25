@@ -12,6 +12,8 @@ import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
+import { registerWorkbookRoutes } from './workbooks/routes.js';
+import type { WorkbookStore } from './workbooks/store.js';
 
 export interface AuthDeps {
   /** Sessions, users, members and the security log (Postgres in production). */
@@ -28,15 +30,26 @@ export interface AuthDeps {
   readonly now: () => number;
 }
 
+export interface WorkbookDeps {
+  /** Workbooks and Idempotency-Keys (Postgres in production). */
+  readonly store: WorkbookStore;
+  /** Clock, epoch milliseconds: clock blocks and the run time budget of recomputes. */
+  readonly now: () => number;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
-  /** Source of request IDs and new workspace IDs (crypto.randomUUID in production). */
+  /**
+   * Source of request IDs, new workspace and workbook IDs, and server operation IDs
+   * (crypto.randomUUID in production).
+   */
   readonly generateId: IdGenerator;
   readonly rateLimit: RateLimitOptions;
   /** Redacting logger from @livetables/logger; unhandled errors are logged here. */
   readonly logger: Logger;
   readonly auth: AuthDeps;
+  readonly workbooks: WorkbookDeps;
 }
 
 /**
@@ -69,6 +82,12 @@ export const createApp = (deps: AppDeps) => {
     logger: deps.logger,
   });
   registerMemberRoutes(app, { store: deps.auth.store, guards });
+  registerWorkbookRoutes(app, {
+    store: deps.workbooks.store,
+    guards,
+    now: deps.workbooks.now,
+    generateId: deps.generateId,
+  });
 
   app.notFound((c) =>
     c.json(

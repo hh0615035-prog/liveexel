@@ -46,6 +46,7 @@ describe('limits', () => {
         'maxRequestsPerUserPerWindow',
         'rateLimitWindowSeconds',
         'maxNodesPerSchema',
+        'maxOperationsPerBatch',
         'maxRepeatIterations',
         'maxResponseBytes',
         'maxRowsPerTable',

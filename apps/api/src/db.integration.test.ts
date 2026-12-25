@@ -3,7 +3,19 @@
 // set. It applies pending migrations and adds rows with unique IDs; it never wipes anything (the
 // server-core database tests, which do, run before this package's tests in `pnpm -r test`).
 import { createLogger } from '@livetables/logger';
-import { createDatabase, runMigrations, sql, type Database } from '@livetables/server-core';
+import {
+  CreatedWorkbook,
+  WorkbookDetail,
+  WorkbookOperationsResult,
+  successEnvelope,
+} from '@livetables/contracts';
+import {
+  SEED_WORKBOOK,
+  createDatabase,
+  runMigrations,
+  sql,
+  type Database,
+} from '@livetables/server-core';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -12,6 +24,7 @@ import { devUserId, oidcUserId } from './auth/identity.js';
 import { createOidcClient } from './auth/oidc.js';
 import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
+import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
   IDP_CLIENT_CREDENTIAL,
   IDP_CLIENT_ID,
@@ -74,6 +87,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
         devLogin: true,
         now: () => Date.now(),
       },
+      workbooks: { store: createPostgresWorkbookStore(db), now: () => Date.now() },
     });
   };
   const events = async (userId: string) =>
@@ -205,5 +219,85 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       'auth.login',
       'auth.logout',
     ]);
+  });
+
+  it('workbooks: create, operations with replay and conflict, soft delete, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('wb-ada'));
+    const eve = await devSignIn(api, email('wb-eve'));
+    const created = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'wb-create-0000001'),
+    );
+    expect(created.status).toBe(200);
+    const { id } = successEnvelope(CreatedWorkbook).parse(await created.json()).data;
+
+    const body = {
+      baseRevision: 0,
+      operations: [
+        {
+          id: 'op-q1',
+          at: '2026-01-01T00:00:00Z',
+          kind: 'setCellValue',
+          cell: {
+            tableId: 'order',
+            cellId: 'order-quantity-1',
+            rowId: 'order-r1',
+            columnId: 'order-quantity',
+          },
+          presence: 'existing',
+          from: { type: 'number', value: '2' },
+          to: { type: 'number', value: '4' },
+        },
+      ],
+    };
+    const ops = (key: string, who = ada) =>
+      who.request(`/workbooks/${id}/operations`, jsonMutation('POST', body, key));
+    const first = await ops('wb-ops-000000001');
+    expect(first.status).toBe(200);
+    const result = successEnvelope(WorkbookOperationsResult).parse(await first.json()).data;
+    expect(result.revision).toBe(1);
+    expect(result.values.map((v) => v.cellId)).toContain('order-total-4');
+
+    // Replay: same answer, applied once. A new key on the old revision: CONFLICT.
+    const replay = await ops('wb-ops-000000001');
+    expect(successEnvelope(WorkbookOperationsResult).parse(await replay.json()).data).toEqual(
+      result,
+    );
+    const stale = await ops('wb-ops-000000002');
+    expect(stale.status).toBe(409);
+    expect((await errorOf(stale)).details).toEqual({ revision: 1 });
+
+    const [header] = await db.query(
+      sql`SELECT revision, workspace_id FROM workbooks WHERE id = ${id}`,
+    );
+    expect(header).toEqual({ revision: 1, workspace_id: ada.info.workspace.id });
+    const loaded = await ada.request(`/workbooks/${id}`);
+    const workbook = successEnvelope(WorkbookDetail).parse(await loaded.json()).data.workbook;
+    const total1 = workbook.tables[1]?.cells.find((c) => c.id === 'order-total-1')?.value;
+    expect(total1?.type === 'currency' && Number(total1.amount)).toBe(14);
+
+    // IDOR: Eve (another workspace) can neither see, change nor delete it.
+    expect((await eve.request(`/workbooks/${id}`)).status).toBe(404);
+    expect((await ops('wb-ops-eve-000001', eve)).status).toBe(404);
+    expect(
+      (
+        await eve.request(
+          `/workbooks/${id}`,
+          jsonMutation('DELETE', undefined, 'wb-del-eve-000001'),
+        )
+      ).status,
+    ).toBe(404);
+
+    const deleted = await ada.request(
+      `/workbooks/${id}`,
+      jsonMutation('DELETE', undefined, 'wb-del-000000001'),
+    );
+    expect(deleted.status).toBe(200);
+    expect((await ada.request(`/workbooks/${id}`)).status).toBe(404);
+    const [row] = await db.query(
+      sql`SELECT deleted_at IS NOT NULL AS deleted FROM workbooks WHERE id = ${id}`,
+    );
+    expect(row).toEqual({ deleted: true });
   });
 });

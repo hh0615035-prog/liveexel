@@ -39,6 +39,12 @@ export const maxCellsWithSchemaPerWorkbook = 2000;
 /** Largest serialized workbook, in bytes (10 MiB). */
 export const maxWorkbookBytes = 10 * 1024 * 1024;
 
+/**
+ * Most Operations one `POST /workbooks/:id/operations` request may carry (one user action, such
+ * as a paste, can be many operations). The request body must also fit in maxWorkbookBytes.
+ */
+export const maxOperationsPerBatch = 10_000;
+
 /** Most rows in one table. */
 export const maxRowsPerTable = 100_000;
 

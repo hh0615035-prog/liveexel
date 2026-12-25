@@ -7,6 +7,7 @@ import type { AppEnv } from '../app-env.js';
 import { createApp } from '../app.js';
 import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
+import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
   ANONYMOUS_CSRF,
   devLoginRequest,
@@ -63,15 +64,20 @@ describe('access guards', () => {
       if (!first.has(key)) first.set(key, route.handler);
     }
     expect([...first.keys()].sort()).toEqual([
+      'DELETE /workbooks/:id',
       'GET /auth/callback',
       'GET /auth/login',
       'GET /auth/session',
       'GET /health',
       'GET /members',
+      'GET /workbooks',
+      'GET /workbooks/:id',
       'POST /auth/dev-login',
       'POST /auth/logout',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
+      'POST /workbooks',
+      'POST /workbooks/:id/operations',
       'PUT /members/:userId/role',
     ]);
     for (const handler of first.values()) expect(isAccessGuard(handler)).toBe(true);
@@ -187,6 +193,7 @@ describe('access guards', () => {
         },
         logger: createLogger({ name: 'api', level: 'silent' }),
         auth: { ...auth, sessionSecret: 'k'.repeat(31) },
+        workbooks: { store: createMemoryWorkbookStore(() => 0).store, now: () => 0 },
       }),
     ).toThrow(RangeError);
   });

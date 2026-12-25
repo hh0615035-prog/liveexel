@@ -1,5 +1,5 @@
 export type { AppEnv } from './app-env.js';
-export { createApp, type AppDeps, type AuthDeps } from './app.js';
+export { createApp, type AppDeps, type AuthDeps, type WorkbookDeps } from './app.js';
 export { authDepsFromEnv, type AuthRuntime } from './auth/config.js';
 export { createOidcClient, OidcError, type OidcClient, type OidcConfig } from './auth/oidc.js';
 export { createPostgresAuthStore, type AuthStore } from './auth/store.js';
@@ -12,3 +12,4 @@ export {
   type RateLimitDecision,
   type RateLimiter,
 } from './rate-limit/rate-limiter.js';
+export { createPostgresWorkbookStore, type WorkbookStore } from './workbooks/store.js';

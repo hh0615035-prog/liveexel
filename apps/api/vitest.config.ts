@@ -18,6 +18,10 @@ export default defineConfig({
         ),
       },
       {
+        find: /^@livetables\/engine$/,
+        replacement: fileURLToPath(new URL('../../packages/engine/src/index.ts', import.meta.url)),
+      },
+      {
         find: /^@livetables\/logger$/,
         replacement: fileURLToPath(new URL('../../packages/logger/src/index.ts', import.meta.url)),
       },

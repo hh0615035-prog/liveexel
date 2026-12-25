@@ -261,6 +261,25 @@ export const diffParts = (previous: WorkbookParts | null, next: WorkbookParts): 
   };
 };
 
+/**
+ * Every part of `next` rewritten (and the parts of `previous` that are gone deleted). Used when
+ * the stored workbook had an older data format: it was upgraded on load, so the parts it did not
+ * change are still stored in the old format and must be written again in the new one.
+ */
+export const rewriteParts = (previous: WorkbookParts, next: WorkbookParts): PartChanges => {
+  const all = diffParts(null, next);
+  const gone = diffParts(previous, next);
+  return {
+    header: true,
+    upsertTables: all.upsertTables,
+    deleteTables: gone.deleteTables,
+    upsertChunks: all.upsertChunks,
+    deleteChunks: gone.deleteChunks,
+    upsertSchemas: all.upsertSchemas,
+    deleteSchemas: gone.deleteSchemas,
+  };
+};
+
 /** Whether a save would write nothing but the revision. */
 export const isEmptyChange = (changes: PartChanges): boolean =>
   !changes.header &&

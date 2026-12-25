@@ -1841,3 +1841,92 @@ kbd {
   border-radius: var(--radius-large);
   box-shadow: var(--shadow-raised);
 }
+
+/* The workspace's workbooks (with a server). */
+.workbook-list {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: min(800px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+  overflow: auto;
+}
+.workbook-list__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.workbook-list__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.workbook-list__workspace {
+  flex: 1;
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.workbook-list__error {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.workbook-list__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.workbook-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.workbook-list__item + .workbook-list__item {
+  border-top: 1px solid var(--color-border);
+}
+.workbook-list__open {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.workbook-list__updated {
+  color: var(--color-text-muted);
+}
+
+/* "No connection": changes are kept on this device (said in words, not by color alone). */
+.connection-banner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-4);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(560px, calc(100vw - var(--space-8)));
+  padding: var(--space-3) var(--space-4);
+  transform: translateX(-50%);
+  background: var(--color-surface);
+  border: 1px solid var(--color-status-warn);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-raised);
+}
+.connection-banner__text {
+  flex: 1;
+  margin: 0;
+  font-weight: 600;
+}

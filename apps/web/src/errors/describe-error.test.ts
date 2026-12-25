@@ -49,6 +49,25 @@ describe('describeError', () => {
     });
   });
 
+  it.each([
+    ['VALIDATION', 'errors.workbook.invalid', 'error.validation.action'],
+    ['VALIDATION', 'errors.workbook.cycle', 'error.validation.action'],
+    ['CONFLICT', 'errors.workbook.operationRejected', 'error.conflict.action'],
+    ['VALIDATION', 'errors.workbook.limitExceeded', 'error.validation.action'],
+    ['VALIDATION', 'errors.workbook.tooLarge', 'error.validation.action'],
+    ['NOT_FOUND', 'errors.workbook.notFound', 'error.notFound.action'],
+    ['CONFLICT', 'errors.workbook.revisionConflict', 'error.conflict.action'],
+    ['VALIDATION', 'errors.idempotencyKey.required', 'error.validation.action'],
+    ['CONFLICT', 'errors.idempotencyKey.reused', 'error.conflict.action'],
+    ['CONFLICT', 'errors.idempotencyKey.inProgress', 'error.conflict.action'],
+  ])('describes the workbook error %s %s with its own text', (code, message, action) => {
+    expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
+      code,
+      message,
+      action,
+    });
+  });
+
   it('describes a request that got no answer', () => {
     expect(describeError({ kind: 'network' })).toEqual({
       code: 'NETWORK',

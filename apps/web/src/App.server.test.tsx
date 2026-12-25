@@ -1,0 +1,81 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { App } from './App.js';
+import { MESSAGES, translate } from './i18n/translate.js';
+import { DEFAULT_PREFERENCES } from './preferences.js';
+import type { SessionSetup } from './session/SessionProvider.js';
+import { createSessionStore, type SessionState } from './session/session-store.js';
+import { CURRENT, fakeAuthApi } from './session/testing.js';
+import { fakeWorkbooksApi } from './workbook/server-testing.js';
+import { sampleWorkbook } from './workbook/sample-workbook.js';
+
+const signedIn = (role: 'admin' | 'member' = 'admin'): SessionState => ({
+  status: 'signedIn',
+  current: { ...CURRENT, role },
+  pending: false,
+});
+
+const setup = (state: SessionState): SessionSetup => ({
+  store: createSessionStore(fakeAuthApi().api, state),
+  loginUrl: 'https://api.example.com/auth/login',
+  devLogin: false,
+  workbooks: fakeWorkbooksApi().api,
+});
+
+const render = (path: string, state: SessionState = signedIn()) =>
+  renderToStaticMarkup(
+    <App
+      path={path}
+      initialPreferences={DEFAULT_PREFERENCES}
+      workbook={sampleWorkbook}
+      session={setup(state)}
+    />,
+  );
+
+const leakedKeys = (html: string) =>
+  Object.keys(MESSAGES.en).filter((key) => html.includes(`>${key}<`) || html.includes(`"${key}"`));
+
+const count = (html: string, part: string) => html.split(part).length - 1;
+
+describe('App with a server', () => {
+  it('shows the workbook list at "/", with the top bar but no workbook name', () => {
+    const html = render('/');
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(html).not.toContain('top-bar__workbook');
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain('<main class="workbook-list" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'workbooks.loading'));
+    expect(html).toContain(translate('en', 'workbooks.create'));
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('does not open the workbook given for working without a server', () => {
+    expect(render('/')).not.toContain('Sample order');
+  });
+
+  it('offers creating workbooks to admins only', () => {
+    expect(render('/', signedIn('member'))).not.toContain(translate('en', 'workbooks.create'));
+  });
+
+  it('opens a workbook from the server at its own path', () => {
+    const html = render('/workbooks/wb-1');
+    expect(html).toContain(translate('en', 'workbook.loading'));
+    expect(html).not.toContain('workbook-list');
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('shows the list for a path that is not a workbook ID', () => {
+    expect(render('/workbooks/not%20an%20id')).toContain('class="workbook-list"');
+    expect(render('/elsewhere')).toContain('class="workbook-list"');
+  });
+
+  it('keeps the design page', () => {
+    expect(render('/design')).toMatch(/^<div class="app app--page"/);
+  });
+
+  it('shows the login page instead without a session', () => {
+    const html = render('/', { status: 'signedOut', pending: false });
+    expect(html).not.toContain('workbook-list');
+    expect(html).toContain('login__');
+  });
+});

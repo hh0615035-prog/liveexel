@@ -1,5 +1,7 @@
+import { CSRF_TOKEN_HEADER } from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
 import type { FetchFunction } from '../api/client.js';
+import { sampleWorkbook } from '../workbook/sample-workbook.js';
 import { createSessionSetup } from './setup.js';
 import { SESSION } from './testing.js';
 
@@ -45,5 +47,17 @@ describe('createSessionSetup', () => {
     const setup = createSessionSetup({ apiUrl: 'http://localhost:8787', fetch, devLogin: true });
     await settle();
     expect(setup?.store.getState()).toEqual({ status: 'signedOut', pending: false });
+  });
+
+  it("gives the workbook routes the session's CSRF token", async () => {
+    const { fetch, calls } = recordingFetch({ data: SESSION, requestId: 'req_1' });
+    const setup = createSessionSetup({ apiUrl: 'http://localhost:8787', fetch, devLogin: false });
+    await settle();
+    await setup?.workbooks?.create(sampleWorkbook);
+    const create = calls.at(-1);
+    expect([create?.init.method, create?.url]).toEqual(['POST', 'http://localhost:8787/workbooks']);
+    expect((create?.init.headers as Record<string, string>)[CSRF_TOKEN_HEADER]).toBe(
+      SESSION.csrfToken,
+    );
   });
 });

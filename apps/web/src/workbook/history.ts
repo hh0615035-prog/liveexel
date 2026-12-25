@@ -118,6 +118,25 @@ export const dispatchStep = (
 };
 
 /**
+ * Applies operations that are not a new change of this user's (the server's values, or changes
+ * restored from the offline queue), all or none. The undo and redo history stay: those changes
+ * are not undone with Ctrl+Z. An undo that no longer applies afterwards clears the history then.
+ */
+export const externalStep = (
+  history: WorkbookHistory,
+  operations: readonly Operation[],
+): StepResult => {
+  if (operations.length === 0) return { ok: false, error: { code: 'NothingToApply' }, history };
+  const applied = applyAll(history.workbook, operations);
+  if (!applied.ok) return { ok: false, error: applied.error, history };
+  return {
+    ok: true,
+    applied: operations.map((operation) => Operation.parse(operation)),
+    history: { ...history, workbook: applied.workbook },
+  };
+};
+
+/**
  * Undoes the newest change by applying its inverses as new operations. If they no longer
  * apply, nothing changes and the undo history is cleared, because the older entries depend on
  * this one being undone first.

@@ -186,21 +186,9 @@ describe('App with a loaded workbook', () => {
     expect(leakedKeys(html)).toEqual([]);
   });
 
-  it('says nothing about saving until there is something to say', () => {
-    expect(html).toContain('<p class="top-bar__save" role="status"></p>');
-  });
-
-  it('reports a stored workbook it could not open as a problem, in words', () => {
-    const page = renderToStaticMarkup(
-      <App
-        path="/"
-        initialPreferences={DEFAULT_PREFERENCES}
-        workbook={sampleWorkbook}
-        initialSaveStatus={{ kind: 'unreadable' }}
-      />,
-    );
-    expect(page).toContain(
-      `<p class="top-bar__save top-bar__save--problem" role="status">${translate('en', 'save.unreadable')}</p>`,
+  it('says, as a problem in words, that nothing is saved without a server', () => {
+    expect(html).toContain(
+      `<p class="top-bar__save top-bar__save--problem" role="status">${translate('en', 'save.notSaved')}</p>`,
     );
   });
 

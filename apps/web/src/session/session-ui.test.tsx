@@ -198,6 +198,12 @@ describe('main menu', () => {
     expect(mainMenuItems(t, actions).map((item) => item.id)).toEqual(['settings', 'design']);
   });
 
+  it('links back to the workbook list first when working with a server', () => {
+    const items = mainMenuItems(t, { ...actions, showWorkbookList: true });
+    expect(items.map((item) => item.id)).toEqual(['all-workbooks', 'settings', 'design']);
+    expect(items[0]).toEqual({ id: 'all-workbooks', label: t('menu.allWorkbooks'), href: '/' });
+  });
+
   it('keeps "New workbook" first when there is one', () => {
     const onNewWorkbook = vi.fn();
     const items = mainMenuItems(t, { ...actions, onNewWorkbook, onSignOut: vi.fn() });

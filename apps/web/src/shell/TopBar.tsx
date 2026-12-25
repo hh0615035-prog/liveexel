@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
-import { DESIGN_PATH } from '../routes.js';
+import { DESIGN_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
 import { ROLE_LABELS, userLabel } from '../session/account.js';
 import type { CurrentUser } from '../session/session-store.js';
@@ -10,36 +10,23 @@ import { IconButton } from '../ui/IconButton.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { MenuIcon, SettingsIcon } from '../ui/icons.js';
 import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
-import type { SaveStatus } from '../workbook/persistence.js';
+import { isSaveProblem, type SaveStatus } from '../workbook/save-status.js';
 import { selectWorkbookName } from '../workbook/selectors.js';
 
-const BYTES_PER_MEGABYTE = 1024 * 1024;
-
-const SAVE_MESSAGES: Readonly<
-  Record<Exclude<SaveStatus['kind'], 'idle' | 'tooLarge'>, MessageKey>
-> = {
+const SAVE_MESSAGES: Readonly<Record<Exclude<SaveStatus['kind'], 'idle'>, MessageKey>> = {
+  notSaved: 'save.notSaved',
   saving: 'save.saving',
   saved: 'save.saved',
-  failed: 'save.failed',
-  unreadable: 'save.unreadable',
-  unavailable: 'save.unavailable',
+  offline: 'save.offline',
+  retrying: 'save.retrying',
+  conflict: 'save.conflict',
+  rejected: 'save.rejected',
+  paused: 'save.paused',
 };
 
 /** The save status in words; empty when there is nothing to say. */
-export const saveStatusText = (status: SaveStatus, t: Translate): string => {
-  switch (status.kind) {
-    case 'idle':
-      return '';
-    case 'tooLarge':
-      return t('save.tooLarge', { max: Math.round(status.maxBytes / BYTES_PER_MEGABYTE) });
-    default:
-      return t(SAVE_MESSAGES[status.kind]);
-  }
-};
-
-/** Whether the status is a problem (shown as one, not only by colour). */
-const isProblem = (status: SaveStatus): boolean =>
-  status.kind !== 'idle' && status.kind !== 'saving' && status.kind !== 'saved';
+export const saveStatusText = (status: SaveStatus, t: Translate): string =>
+  status.kind === 'idle' ? '' : t(SAVE_MESSAGES[status.kind]);
 
 /** The loaded workbook's name (user data, shown as typed). */
 function LoadedWorkbookName() {
@@ -64,6 +51,8 @@ function Account({ current }: { readonly current: CurrentUser }) {
 }
 
 export interface MainMenuActions {
+  /** With a server: a link back to the workbook list. */
+  readonly showWorkbookList?: boolean | undefined;
   /** Asks whether to replace the workbook with a new one. Absent: no such entry. */
   readonly onNewWorkbook?: (() => void) | undefined;
   readonly onOpenSettings: () => void;
@@ -74,8 +63,11 @@ export interface MainMenuActions {
 /** The main menu's entries, in order. */
 export const mainMenuItems = (
   t: Translate,
-  { onNewWorkbook, onOpenSettings, onSignOut }: MainMenuActions,
+  { showWorkbookList, onNewWorkbook, onOpenSettings, onSignOut }: MainMenuActions,
 ): MenuItem[] => [
+  ...(showWorkbookList === true
+    ? [{ id: 'all-workbooks', label: t('menu.allWorkbooks'), href: WORKBOOK_LIST_PATH }]
+    : []),
   ...(onNewWorkbook === undefined
     ? []
     : [{ id: 'new-workbook', label: t('menu.newWorkbook'), onSelect: onNewWorkbook }]),
@@ -91,9 +83,19 @@ export interface TopBarProps {
   /** Replaces the workbook with a new, empty one; the menu asks first. */
   readonly onNewWorkbook?: () => void;
   readonly saveStatus?: SaveStatus;
+  /** With a server: the menu links back to the workbook list. */
+  readonly showWorkbookList?: boolean;
+  /** Shows the workbook's name (off on pages without a workbook, such as the list). */
+  readonly showWorkbookName?: boolean;
 }
 
-export function TopBar({ onOpenSettings, onNewWorkbook, saveStatus }: TopBarProps) {
+export function TopBar({
+  onOpenSettings,
+  onNewWorkbook,
+  saveStatus,
+  showWorkbookList,
+  showWorkbookName = true,
+}: TopBarProps) {
   const { t } = useI18n();
   const store = useOptionalWorkbookStore();
   const session = useOptionalSession();
@@ -101,6 +103,7 @@ export function TopBar({ onOpenSettings, onNewWorkbook, saveStatus }: TopBarProp
   const signedIn = sessionState?.status === 'signedIn' ? sessionState : undefined;
   const [confirmNew, setConfirmNew] = useState(false);
   const items = mainMenuItems(t, {
+    showWorkbookList,
     onNewWorkbook:
       onNewWorkbook === undefined
         ? undefined
@@ -119,14 +122,14 @@ export function TopBar({ onOpenSettings, onNewWorkbook, saveStatus }: TopBarProp
   return (
     <header className="top-bar">
       <p className="top-bar__brand">{t('app.name')}</p>
-      {store === undefined ? (
+      {!showWorkbookName ? null : store === undefined ? (
         <span className="top-bar__workbook">{t('topBar.workbookName')}</span>
       ) : (
         <LoadedWorkbookName />
       )}
       <p
         className={
-          saveStatus !== undefined && isProblem(saveStatus)
+          saveStatus !== undefined && isSaveProblem(saveStatus)
             ? 'top-bar__save top-bar__save--problem'
             : 'top-bar__save'
         }

@@ -18,12 +18,14 @@ import { NOW, counterIdentity, renamePrices, setQuantity } from './test-kit.js';
 const newStore = () => createWorkbookStore(sampleWorkbook, counterIdentity());
 
 describe('createWorkbookStore', () => {
-  it('exposes no way to change the state other than dispatch, undo and redo', () => {
+  it('exposes no way to change the state other than dispatch, undo, redo and applyExternal', () => {
     expect(Object.keys(newStore()).sort()).toEqual([
+      'applyExternal',
       'dispatch',
       'dispatchAll',
       'getInitialState',
       'getState',
+      'onLocalChange',
       'redo',
       'subscribe',
       'undo',
@@ -146,6 +148,53 @@ describe('createWorkbookStore', () => {
     expect(selectCanUndo(first.getState())).toBe(true);
     expect(selectCanUndo(second.getState())).toBe(false);
     expect(second.getState().workbook).toEqual(sampleWorkbook);
+  });
+});
+
+describe('changes from elsewhere and local changes', () => {
+  it('reports the operations of dispatch, undo and redo to the local change listeners', () => {
+    const store = newStore();
+    const seen: string[][] = [];
+    const stop = store.onLocalChange((operations) => {
+      seen.push(operations.map((operation) => operation.kind));
+    });
+    store.dispatchAll([setQuantity('2', '4'), renamePrices('Prices', 'Price list')]);
+    store.undo();
+    store.redo();
+    store.dispatch(setQuantity('9', '10'));
+    expect(seen).toEqual([
+      ['setCellValue', 'renameTable'],
+      ['renameTable', 'setCellValue'],
+      ['setCellValue', 'renameTable'],
+    ]);
+    stop();
+    store.undo();
+    expect(seen).toHaveLength(3);
+  });
+
+  it('applies changes from elsewhere all or none, not undoable and not reported', () => {
+    const store = newStore();
+    const listener = vi.fn();
+    store.onLocalChange(listener);
+    store.dispatch(setQuantity('2', '4'));
+    listener.mockClear();
+
+    const renamed = store.applyExternal([renamePrices('Prices', 'Price list')]);
+    expect(renamed.ok).toBe(true);
+    expect(store.getState().workbook.tables[0]?.name).toBe('Price list');
+    expect(store.getState().undo).toHaveLength(1);
+    expect(listener).not.toHaveBeenCalled();
+
+    const before = store.getState();
+    const refused = store.applyExternal([
+      renamePrices('Price list', 'Prices'),
+      renamePrices('Nope', 'X'),
+    ]);
+    expect(refused.ok).toBe(false);
+    expect(store.getState()).toBe(before);
+    // The local change is still the one undo reverses.
+    expect(store.undo().ok).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });
 

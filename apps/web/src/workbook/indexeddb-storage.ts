@@ -1,22 +1,22 @@
-// The browser's IndexedDB as workbook storage (built into every browser: no package). One
-// database with one object store, holding the open workbook under one key and the schema
-// editor's unsaved drafts under another.
-import type { Workbook } from '@livetables/contracts';
-import type { StoredSchemaDrafts } from '@livetables/contracts';
+// The browser's IndexedDB (built into every browser: no package). One database with one object
+// store, holding the schema editor's unsaved drafts under one key and, per workbook, the changes
+// the server has not confirmed yet (the offline queue). Workbooks themselves live on the server.
+import type { StoredSchemaDrafts, WorkbookId } from '@livetables/contracts';
 import type { DraftStorage } from '../schema-editor/drafts.js';
-import type { WorkbookStorage } from './persistence.js';
+import type { QueueStorage, QueuedChanges } from './offline-queue.js';
 
 const DATABASE = 'livetables';
 const VERSION = 1;
 const STORE = 'workbooks';
-const CURRENT = 'current';
 const DRAFTS = 'schema-drafts';
+/** Key prefix of a workbook's offline queue. */
+const QUEUE = 'queue:';
 
 const failure = (error: DOMException | null, what: string): Error =>
   error ?? new Error(`IndexedDB ${what} failed`);
 
-/** Reads and writes one key of the object store. Opens the database on first use. */
-const keyValue = (factory: IDBFactory, key: string) => {
+/** Reads, writes and deletes keys of the object store. Opens the database on first use. */
+const objectStore = (factory: IDBFactory) => {
   let database: Promise<IDBDatabase> | undefined;
 
   const open = (): Promise<IDBDatabase> => {
@@ -63,21 +63,32 @@ const keyValue = (factory: IDBFactory, key: string) => {
   };
 
   return {
-    load: () => run<unknown>('readonly', (store) => store.get(key)),
-    save: async (value: unknown) => {
+    get: (key: string) => run<unknown>('readonly', (store) => store.get(key)),
+    put: async (key: string, value: unknown) => {
       await run('readwrite', (store) => store.put(value, key));
+    },
+    delete: async (key: string) => {
+      await run('readwrite', (store) => store.delete(key));
     },
   };
 };
 
-/** Workbook storage in IndexedDB. */
-export const indexedDbStorage = (factory: IDBFactory): WorkbookStorage => {
-  const current = keyValue(factory, CURRENT);
-  return { load: current.load, save: (workbook: Workbook) => current.save(workbook) };
+/** The offline queues of the workbooks, in IndexedDB. */
+export const indexedDbQueueStorage = (factory: IDBFactory): QueueStorage => {
+  const store = objectStore(factory);
+  const keyOf = (workbookId: WorkbookId) => `${QUEUE}${workbookId}`;
+  return {
+    load: (workbookId) => store.get(keyOf(workbookId)),
+    save: (queue: QueuedChanges) => store.put(keyOf(queue.workbookId), queue),
+    remove: (workbookId) => store.delete(keyOf(workbookId)),
+  };
 };
 
 /** Storage of the schema editor's drafts in IndexedDB (same database, another key). */
 export const indexedDbDraftStorage = (factory: IDBFactory): DraftStorage => {
-  const drafts = keyValue(factory, DRAFTS);
-  return { load: drafts.load, save: (data: StoredSchemaDrafts) => drafts.save(data) };
+  const store = objectStore(factory);
+  return {
+    load: () => store.get(DRAFTS),
+    save: (data: StoredSchemaDrafts) => store.put(DRAFTS, data),
+  };
 };

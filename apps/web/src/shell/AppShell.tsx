@@ -15,7 +15,7 @@ import { EmptyState } from '../ui/states.js';
 import { useOptionalWorkbookStore } from '../workbook/WorkbookProvider.js';
 import { handleHistoryKey } from '../workbook/history-keys.js';
 import { browserIdentity, browserIds } from '../workbook/identity.js';
-import type { SaveStatus } from '../workbook/persistence.js';
+import type { SaveStatus } from '../workbook/save-status.js';
 import { LeftPanel } from './LeftPanel.js';
 import { CANVAS_TAB, MainTabs, closeTab, openTab, type SchemaTab } from './MainTabs.js';
 import { SettingsDialog } from './SettingsDialog.js';
@@ -35,8 +35,10 @@ export interface AppShellProps {
   readonly maker?: OperationMaker;
   /** Replaces the workbook with a new, empty one (after the user confirms). */
   readonly onNewWorkbook?: () => void;
-  /** Whether the workbook is saved in the browser. */
+  /** Whether the workbook is saved on the server. */
   readonly saveStatus?: SaveStatus;
+  /** With a server: the menu links back to the workbook list. */
+  readonly showWorkbookList?: boolean;
   /** Whether the app animates, and why not (shown in settings). */
   readonly motion?: Motion;
 }
@@ -54,6 +56,7 @@ export function AppShell({
   maker = BROWSER_MAKER,
   onNewWorkbook,
   saveStatus,
+  showWorkbookList = false,
   motion = ANIMATING,
 }: AppShellProps) {
   const { t } = useI18n();
@@ -112,6 +115,7 @@ export function AppShell({
         }}
         {...(onNewWorkbook === undefined ? {} : { onNewWorkbook })}
         {...(saveStatus === undefined ? {} : { saveStatus })}
+        showWorkbookList={showWorkbookList}
       />
       <div className={editing === undefined ? 'workspace' : 'workspace workspace--full'}>
         {editing === undefined ? (

@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { serverPageOf, workbookPath } from './routes.js';
+
+describe('serverPageOf', () => {
+  it.each([
+    ['/', { kind: 'list' }],
+    ['', { kind: 'list' }],
+    ['/design', { kind: 'design' }],
+    ['/design/', { kind: 'design' }],
+    ['/workbooks/wb-1', { kind: 'workbook', id: 'wb-1' }],
+    ['/workbooks/wb-1/', { kind: 'workbook', id: 'wb-1' }],
+    ['/workbooks/a%20b', { kind: 'workbook', id: 'a b' }],
+    ['/workbooks/', { kind: 'list' }],
+    ['/workbooks/wb-1/x', { kind: 'list' }],
+    ['/workbooks/%E0%A4%A', { kind: 'list' }],
+    ['/unknown', { kind: 'list' }],
+  ])('%s → %o', (path, page) => {
+    expect(serverPageOf(path)).toEqual(page);
+  });
+});
+
+describe('workbookPath', () => {
+  it('encodes the ID, and reads back to it', () => {
+    expect(workbookPath('wb-1')).toBe('/workbooks/wb-1');
+    expect(workbookPath('a/b c')).toBe('/workbooks/a%2Fb%20c');
+    expect(serverPageOf(workbookPath('a/b c'))).toEqual({ kind: 'workbook', id: 'a/b c' });
+  });
+});

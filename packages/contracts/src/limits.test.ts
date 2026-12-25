@@ -28,6 +28,7 @@ describe('limits', () => {
         'maxCanvasZoom',
         'browserSaveDelayMillis',
         'apiRequestTimeoutMillis',
+        'syncRetryMillis',
         'maxOpenFlowArrows',
         'maxTerminalEntries',
         'maxCpuCoresWithoutAnimations',
@@ -129,5 +130,6 @@ describe('limits', () => {
   it('lets a browser API request wait longer than the API waits for the identity provider', () => {
     expect(Number.isSafeInteger(limits.apiRequestTimeoutMillis)).toBe(true);
     expect(limits.apiRequestTimeoutMillis).toBeGreaterThan(limits.oidcRequestTimeoutMillis);
+    expect(limits.syncRetryMillis).toBeGreaterThan(limits.browserSaveDelayMillis);
   });
 });

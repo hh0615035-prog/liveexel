@@ -3,6 +3,7 @@ import { applyOperation } from '@livetables/engine';
 import { describe, expect, it } from 'vitest';
 import {
   dispatchStep,
+  externalStep,
   redoStep,
   startHistory,
   undoStep,
@@ -283,5 +284,32 @@ describe('the undo limit', () => {
     const full = run(startHistory(sampleWorkbook), changes);
     const again = ok(redoStep(ok(undoStep(full, identity)), identity));
     expect(again.undo).toHaveLength(maxUndoOperations);
+  });
+});
+
+describe('externalStep', () => {
+  it('applies every operation or none, and keeps the undo and redo history', () => {
+    const identity = counterIdentity();
+    const edited = ok(
+      dispatchStep(startHistory(sampleWorkbook), [setQuantity('2', '4')], identity),
+    );
+    const undone = ok(undoStep(edited, identity));
+    const applied = externalStep(undone, [renamePrices('Prices', 'Price list')]);
+    if (!applied.ok) throw new Error('expected the change to apply');
+    expect(applied.history.workbook.tables[0]?.name).toBe('Price list');
+    expect(applied.history.undo).toBe(undone.undo);
+    expect(applied.history.redo).toBe(undone.redo);
+    expect(applied.applied).toEqual([renamePrices('Prices', 'Price list')]);
+
+    const refused = externalStep(undone, [
+      renamePrices('Prices', 'Price list'),
+      renamePrices('Nope', 'X'),
+    ]);
+    expect(refused.ok).toBe(false);
+    expect(refused.history).toBe(undone);
+    expect(externalStep(undone, [])).toMatchObject({
+      ok: false,
+      error: { code: 'NothingToApply' },
+    });
   });
 });

@@ -143,8 +143,9 @@ export const minCanvasZoom = 0.1;
 export const maxCanvasZoom = 4;
 
 /**
- * Quiet time after the last change before the browser saves the workbook (IndexedDB), in
- * milliseconds. A burst of changes (typing, dragging) is saved once.
+ * Quiet time after the last change before the browser sends the workbook's changes to the
+ * server (and keeps schema drafts), in milliseconds. A burst of changes (typing, dragging) is
+ * sent as one batch.
  */
 export const browserSaveDelayMillis = 500;
 
@@ -153,6 +154,13 @@ export const browserSaveDelayMillis = 500;
  * the server cannot be reached, in milliseconds.
  */
 export const apiRequestTimeoutMillis = 30_000;
+
+/**
+ * How long the browser waits before sending unsaved workbook changes again after the server could
+ * not be reached or answered with a temporary error (server error, rate limit), in milliseconds.
+ * Coming back online retries at once.
+ */
+export const syncRetryMillis = 5_000;
 
 /**
  * Most flow arrows the canvas draws one by one. With more in view, it bundles them: the arrows

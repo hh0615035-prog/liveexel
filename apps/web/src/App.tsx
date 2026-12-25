@@ -1,73 +1,126 @@
-import { browserSaveDelayMillis, type IdGenerator, type Workbook } from '@livetables/contracts';
-import { useEffect, useState } from 'react';
-import { DesignPage } from './design/DesignPage.js';
 import {
-  EvaluationProvider,
-  browserWorker,
-  type WorkerFactory,
-} from './evaluation/EvaluationProvider.js';
-import { useMotion } from './motion.js';
+  WorkbookId,
+  type IdGenerator,
+  type IdempotencyKey,
+  type Workbook,
+} from '@livetables/contracts';
+import { useEffect, useState, type ReactNode } from 'react';
+import { DesignPage } from './design/DesignPage.js';
+import { browserWorker, type WorkerFactory } from './evaluation/EvaluationProvider.js';
+import { useMotion, type Motion } from './motion.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
-import { routeOf } from './routes.js';
-import { SchemaDraftsProvider } from './schema-editor/context.js';
+import { routeOf, serverPageOf } from './routes.js';
 import { SessionGate } from './session/SessionGate.js';
 import { SessionProvider, type SessionSetup } from './session/SessionProvider.js';
 import {
   createSchemaDrafts,
-  keepDrafts,
-  loadDrafts,
   type DraftStorage,
   type SchemaDrafts,
 } from './schema-editor/drafts.js';
 import { AppShell } from './shell/AppShell.js';
+import { SettingsDialog } from './shell/SettingsDialog.js';
+import { TopBar } from './shell/TopBar.js';
 import { TooltipProvider } from './ui/Tooltip.js';
-import { WorkbookProvider } from './workbook/WorkbookProvider.js';
+import { ServerWorkbookPage, type ServerWorkbooks } from './workbook/ServerWorkbookPage.js';
+import { WorkbookView } from './workbook/WorkbookView.js';
 import { emptyWorkbook } from './workbook/empty-workbook.js';
 import type { IdentitySource } from './workbook/history.js';
-import { browserIdentity, browserIds } from './workbook/identity.js';
-import { autoSave, type SaveStatus, type WorkbookStorage } from './workbook/persistence.js';
+import { browserIdempotencyKey, browserIdentity, browserIds } from './workbook/identity.js';
+import { memoryQueueStorage, type QueueStorage } from './workbook/offline-queue.js';
+import type { SaveStatus } from './workbook/save-status.js';
 import { createWorkbookStore, type WorkbookStore } from './workbook/store.js';
+import { browserTimers, type SyncTimers } from './workbook/sync.js';
+import { WorkbookListPage } from './workbooks/WorkbookListPage.js';
+import { createWorkbookListStore, type WorkbookListStore } from './workbooks/workbook-list.js';
 
 /** How long the pointer rests on a control before its tooltip shows. */
 const TOOLTIP_DELAY_MS = 400;
 
-const IDLE: SaveStatus = { kind: 'idle' };
+/** Without a server nothing is saved, and the top bar says so. */
+const NOT_SAVED: SaveStatus = { kind: 'notSaved' };
+
+const browserNavigate = (path: string) => {
+  window.location.assign(path);
+};
 
 export interface AppProps {
   /** The URL path, which picks the page. */
   readonly path: string;
   readonly initialPreferences?: Preferences;
   readonly initialTerminalOpen?: boolean;
-  /** The workbook to open. Absent: none is loaded until "New workbook" creates one. */
+  /**
+   * Without a server: the workbook to open, kept in this page only. Absent: none is loaded until
+   * "New workbook" creates one. With a server, workbooks come from the server instead.
+   */
   readonly workbook?: Workbook | undefined;
-  /** Where the workbook is saved (IndexedDB in the browser). Absent: it is not saved. */
-  readonly storage?: WorkbookStorage | undefined;
   /** Where the schema editor keeps unsaved drafts (IndexedDB in the browser). Absent: in memory. */
   readonly draftStorage?: DraftStorage | undefined;
-  /** Whether `workbook` is already the stored one; when not, it is saved at once. */
-  readonly stored?: boolean;
-  /** What to report about saving at start (such as a stored workbook that could not be read). */
-  readonly initialSaveStatus?: SaveStatus;
+  /**
+   * Where changes the server has not confirmed yet are kept (IndexedDB in the browser), so edits
+   * made offline are sent later. Absent: in memory.
+   */
+  readonly queueStorage?: QueueStorage | undefined;
   /** IDs and timestamps of the operations the workbook store and the canvas create. */
   readonly identity?: IdentitySource;
   /** IDs of the tables, rows, columns and cells the canvas and table views create. */
   readonly newId?: IdGenerator;
+  /** A new Idempotency-Key for each batch of changes sent to the server. */
+  readonly newKey?: () => IdempotencyKey;
+  /** Timers of the autosave (the real clock in the browser). */
+  readonly timers?: SyncTimers;
+  /** Goes to another page (a full page load in the browser). */
+  readonly navigate?: (path: string) => void;
   /** Starts the engine's worker (a Web Worker in the browser; none on the server). */
   readonly createWorker?: WorkerFactory;
   /**
    * Sign-in through the API: every page then needs a session, and the login page shows without
-   * one. Absent (no API configured): no sign-in.
+   * one; workbooks are then listed, loaded and saved on the server. Absent (no API configured):
+   * no sign-in, and the workbook lives in this page only.
    */
   readonly session?: SessionSetup | undefined;
 }
 
-/** The open workbook's store and schema drafts, and whether it is already in storage. */
-interface OpenWorkbook {
+/** A workbook kept in this page only (no server): its store and schema drafts. */
+interface LocalWorkbook {
   readonly store: WorkbookStore;
   readonly drafts: SchemaDrafts;
-  readonly stored: boolean;
+}
+
+/** The workbook list with the top bar (sign out, settings) and the settings dialog. */
+function WorkbookListScreen({
+  store,
+  navigate,
+  preferences,
+  onPreferencesChange,
+  motion,
+}: {
+  readonly store: WorkbookListStore;
+  readonly navigate: (path: string) => void;
+  readonly preferences: Preferences;
+  readonly onPreferencesChange: (preferences: Preferences) => void;
+  readonly motion: Motion;
+}) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  return (
+    <>
+      <TopBar
+        showWorkbookName={false}
+        onOpenSettings={() => {
+          setSettingsOpen(true);
+        }}
+      />
+      <WorkbookListPage store={store} navigate={navigate} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        preferences={preferences}
+        onPreferencesChange={onPreferencesChange}
+        motion={motion}
+      />
+    </>
+  );
 }
 
 export function App({
@@ -75,24 +128,42 @@ export function App({
   initialPreferences = DEFAULT_PREFERENCES,
   initialTerminalOpen = true,
   workbook,
-  storage,
   draftStorage,
-  stored = true,
-  initialSaveStatus = IDLE,
+  queueStorage,
   identity = browserIdentity,
   newId = browserIds,
+  newKey = browserIdempotencyKey,
+  timers = browserTimers,
+  navigate = browserNavigate,
   createWorker = browserWorker,
   session,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [maker] = useState(() => ({ identity, newId }));
-  // The open workbook's store: created once, and again only for a new workbook.
-  const [open, setOpen] = useState<OpenWorkbook | undefined>(() =>
-    workbook === undefined
+  const workbooksApi = session?.workbooks;
+  // With a server: its workbook routes, the offline queue, and how to move between pages.
+  const [server] = useState<ServerWorkbooks | undefined>(() =>
+    workbooksApi === undefined
       ? undefined
-      : { store: createWorkbookStore(workbook, identity), drafts: createSchemaDrafts(), stored },
+      : {
+          api: workbooksApi,
+          queue: queueStorage ?? memoryQueueStorage().storage,
+          navigate,
+          timers,
+          newKey,
+        },
   );
-  const [saveStatus, setSaveStatus] = useState(initialSaveStatus);
+  const [listStore] = useState<WorkbookListStore | undefined>(() =>
+    server === undefined
+      ? undefined
+      : createWorkbookListStore({ api: server.api, queue: server.queue, newId }),
+  );
+  // Without a server: the workbook's store, created once, and again only for a new workbook.
+  const [local, setLocal] = useState<LocalWorkbook | undefined>(() =>
+    server !== undefined || workbook === undefined
+      ? undefined
+      : { store: createWorkbookStore(workbook, identity), drafts: createSchemaDrafts() },
+  );
   const { locale } = preferences;
   const motion = useMotion(preferences.animations);
 
@@ -102,101 +173,80 @@ export function App({
     document.title = translate(locale, 'app.name');
   }, [locale]);
 
-  // Saves the workbook a moment after each change, and before the page goes away.
-  useEffect(() => {
-    if (storage === undefined || open === undefined) return;
-    const saver = autoSave(open.store, storage, {
-      delayMillis: browserSaveDelayMillis,
-      onStatus: setSaveStatus,
-      saveNow: !open.stored,
-    });
-    const flush = () => {
-      void saver.flush();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flush();
-    };
-    window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('pagehide', flush);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      saver.stop();
-    };
-  }, [storage, open]);
-
-  // Reads the workbook's stored schema drafts, then keeps them a moment after each change.
-  useEffect(() => {
-    if (draftStorage === undefined || open === undefined) return;
-    const workbookId = open.store.getState().workbook.id;
-    let saver: ReturnType<typeof keepDrafts> | undefined;
-    let cancelled = false;
-    const flush = () => {
-      void saver?.flush();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flush();
-    };
-    void loadDrafts(draftStorage, workbookId).then((entries) => {
-      if (cancelled) return;
-      // Edits made while loading are newer than the stored drafts, and are saved at once.
-      const editedMeanwhile = Object.keys(open.drafts.getState().entries).length > 0;
-      open.drafts.restore(entries);
-      saver = keepDrafts(open.drafts, draftStorage, workbookId, browserSaveDelayMillis, {
-        saveNow: editedMeanwhile,
-      });
-    });
-    window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('pagehide', flush);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      saver?.stop();
-    };
-  }, [draftStorage, open]);
-
   const onNewWorkbook = () => {
-    const workspaceId = open?.store.getState().workbook.workspaceId;
+    const workspaceId = local?.store.getState().workbook.workspaceId;
     const fresh = emptyWorkbook(translate(locale, 'topBar.workbookName'), newId, workspaceId);
-    setOpen({
-      store: createWorkbookStore(fresh, identity),
-      drafts: createSchemaDrafts(),
-      stored: false,
-    });
+    setLocal({ store: createWorkbookStore(fresh, identity), drafts: createSchemaDrafts() });
   };
 
-  const route = routeOf(path);
-  const shell = (
+  const shell = (saveStatus: SaveStatus, extra: { readonly serverMode: boolean }) => (
     <AppShell
       preferences={preferences}
       onPreferencesChange={setPreferences}
       initialTerminalOpen={initialTerminalOpen}
       maker={maker}
-      onNewWorkbook={onNewWorkbook}
+      {...(extra.serverMode ? { showWorkbookList: true } : { onNewWorkbook })}
       saveStatus={saveStatus}
       motion={motion}
     />
   );
-  const page =
-    route === 'design' ? (
-      <DesignPage preferences={preferences} />
-    ) : open === undefined ? (
-      shell
-    ) : (
-      <WorkbookProvider store={open.store}>
-        <SchemaDraftsProvider drafts={open.drafts}>
-          <EvaluationProvider store={open.store} createWorker={createWorker}>
-            {shell}
-          </EvaluationProvider>
-        </SchemaDraftsProvider>
-      </WorkbookProvider>
-    );
+
+  let page: ReactNode;
+  let fullPage = false;
+  if (server === undefined || listStore === undefined) {
+    const route = routeOf(path);
+    fullPage = route === 'design';
+    page =
+      route === 'design' ? (
+        <DesignPage preferences={preferences} />
+      ) : local === undefined ? (
+        shell(NOT_SAVED, { serverMode: false })
+      ) : (
+        <WorkbookView
+          store={local.store}
+          drafts={local.drafts}
+          draftStorage={draftStorage}
+          createWorker={createWorker}
+        >
+          {shell(NOT_SAVED, { serverMode: false })}
+        </WorkbookView>
+      );
+  } else {
+    const serverPage = serverPageOf(path);
+    const workbookId =
+      serverPage.kind === 'workbook' ? WorkbookId.safeParse(serverPage.id) : undefined;
+    if (serverPage.kind === 'design') {
+      fullPage = true;
+      page = <DesignPage preferences={preferences} />;
+    } else if (workbookId?.success === true) {
+      page = (
+        <ServerWorkbookPage
+          workbookId={workbookId.data}
+          server={server}
+          identity={identity}
+          draftStorage={draftStorage}
+          createWorker={createWorker}
+          renderShell={(status) => shell(status, { serverMode: true })}
+        />
+      );
+    } else {
+      page = (
+        <WorkbookListScreen
+          store={listStore}
+          navigate={server.navigate}
+          preferences={preferences}
+          onPreferencesChange={setPreferences}
+          motion={motion}
+        />
+      );
+    }
+  }
+
   return (
     <I18nProvider locale={locale}>
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
         <div
-          className={route === 'design' ? 'app app--page' : 'app'}
+          className={fullPage ? 'app app--page' : 'app'}
           {...preferenceAttributes(preferences)}
           data-animations={motion.animate ? 'on' : 'off'}
         >

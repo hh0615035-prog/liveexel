@@ -1,4 +1,4 @@
-import { OperationId, UtcDateTime } from '@livetables/contracts';
+import { IdempotencyKey, OperationId, UtcDateTime } from '@livetables/contracts';
 import type { IdentitySource } from './history.js';
 
 /**
@@ -17,3 +17,7 @@ export const browserIdentity: IdentitySource = identitySource(
 
 /** IDs of new rows, columns and cells in the browser: random UUIDs. */
 export const browserIds = (): string => crypto.randomUUID();
+
+/** A new Idempotency-Key for a batch of changes sent to the server: a random UUID. */
+export const browserIdempotencyKey = (): IdempotencyKey =>
+  IdempotencyKey.parse(crypto.randomUUID());

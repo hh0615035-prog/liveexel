@@ -1,5 +1,6 @@
 import { authApi } from '../api/auth.js';
 import { createApiClient, type FetchFunction } from '../api/client.js';
+import { workbooksApi } from '../api/workbooks.js';
 import type { SessionSetup } from './SessionProvider.js';
 import { createSessionStore } from './session-store.js';
 
@@ -12,8 +13,9 @@ export interface SessionSetupOptions {
 }
 
 /**
- * Sign-in through the API at `apiUrl`: the API client, the session store (already asking the API
- * who is signed in) and the login page's options. Undefined without an API URL.
+ * Sign-in through the API at `apiUrl`: the session store (already asking the API who is signed
+ * in), the login page's options and the workbook routes, which share the API client (and so the
+ * session's CSRF token). Undefined without an API URL.
  */
 export const createSessionSetup = ({
   apiUrl,
@@ -21,8 +23,9 @@ export const createSessionSetup = ({
   devLogin,
 }: SessionSetupOptions): SessionSetup | undefined => {
   if (apiUrl === undefined) return undefined;
-  const api = authApi(createApiClient({ baseUrl: apiUrl, fetch }));
+  const client = createApiClient({ baseUrl: apiUrl, fetch });
+  const api = authApi(client);
   const store = createSessionStore(api);
   void store.refresh();
-  return { store, loginUrl: api.loginUrl, devLogin };
+  return { store, loginUrl: api.loginUrl, devLogin, workbooks: workbooksApi(client) };
 };

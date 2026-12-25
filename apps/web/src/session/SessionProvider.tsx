@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import type { WorkbooksApi } from '../api/workbooks.js';
 import { CHECKING, type SessionState, type SessionStore } from './session-store.js';
 
 /** Sign-in as the app uses it: the session store and how the login page can sign in. */
@@ -9,6 +10,8 @@ export interface SessionSetup {
   readonly loginUrl: string;
   /** Offers the development login (development builds only). */
   readonly devLogin: boolean;
+  /** The API's workbook routes, with the session's CSRF token. Absent: no server workbooks. */
+  readonly workbooks?: WorkbooksApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

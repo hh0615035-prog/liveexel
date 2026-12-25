@@ -28,7 +28,7 @@ export interface CellRunUpdate {
    * (consecutive failures make the source unavailable; a good run resets them).
    */
   readonly run?: { readonly at: Date; readonly sourceFailed: boolean };
-  /** The cell waits for external results: the worker should run it. */
+  /** The cell waits for external results: the worker should run it (the latest request counts). */
   readonly requestRun?: boolean;
 }
 
@@ -146,7 +146,7 @@ export const updateCellRuns = async (
           ELSE cs.failing_since END,
         last_run_at = CASE WHEN u.ran THEN u.run_at ELSE cs.last_run_at END,
         run_requested_at = CASE
-          WHEN u.request_run THEN COALESCE(cs.run_requested_at, now())
+          WHEN u.request_run THEN now()
           WHEN u.ran THEN NULL
           ELSE cs.run_requested_at END,
         values_version = CASE

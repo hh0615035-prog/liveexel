@@ -165,6 +165,32 @@ describe.skipIf(url === '')('worker with PostgreSQL', () => {
     expect(listed.filter((cell) => cell.workbookId === workbook.id)).toEqual([]);
   });
 
+  it('keeps a run queued for later in pg-boss until its start time', async () => {
+    const workbook = await create();
+    const queue = await createPgBossQueue(url, (error) => {
+      throw error;
+    });
+    const startAfter = new Date(Date.now() + 3_000);
+    let handledAt: number | null = null;
+    try {
+      await queue.workRunCell((jobs) => {
+        const ours = jobs.some((job) => JSON.stringify(job.data).includes(workbook.id));
+        if (ours) handledAt ??= Date.now();
+        return Promise.resolve(jobs.map((job) => ({ id: job.id, failed: false })));
+      });
+      await queue.enqueueRunCell(jobFor(workbook), startAfter);
+      const deadline = Date.now() + 20_000;
+      while (handledAt === null && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    } finally {
+      await queue.stop();
+    }
+    expect(handledAt).not.toBeNull();
+    // Same machine, but pg-boss compares with the database clock: allow a little skew.
+    expect(handledAt ?? 0).toBeGreaterThanOrEqual(startAfter.getTime() - 250);
+  });
+
   it(`marks the source unavailable after ${String(failuresBeforeUnavailable)} failed runs`, async () => {
     const workbook = await create();
     const first = new Date('2026-12-25T10:00:00.000Z').getTime();

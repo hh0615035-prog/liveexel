@@ -5,6 +5,7 @@ import {
   CellStyle,
   Operation,
   type Cell,
+  type CellSettings,
   type CellValue,
   type ColumnType,
   type IdGenerator,
@@ -141,6 +142,28 @@ export const styleOperations = (
     );
   }
   return operations;
+};
+
+/**
+ * The operation that stores new settings of an existing cell (schedule, pause, trigger and change
+ * threshold), or undefined when there is no cell there or nothing changes.
+ */
+export const setCellSettings = (
+  model: TableModel,
+  rowId: string,
+  columnId: string,
+  settings: CellSettings,
+  maker: OperationMaker,
+): Operation | undefined => {
+  const cell = model.cellAt(rowId, columnId);
+  if (cell === undefined || sameValue(cell.settings ?? null, settings)) return undefined;
+  return build(maker, {
+    kind: 'setCellSettings',
+    cell: addressOf(model, cell.id, rowId, columnId),
+    presence: 'existing',
+    from: cell.settings ?? null,
+    to: settings,
+  });
 };
 
 // ---- rows -----------------------------------------------------------------------------------------

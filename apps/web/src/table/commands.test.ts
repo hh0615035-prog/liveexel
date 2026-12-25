@@ -17,6 +17,7 @@ import {
   renameColumn,
   renameRow,
   setColumnFormat,
+  setCellSettings,
   setColumnWidth,
   setRowHeight,
   styleOperations,
@@ -212,6 +213,50 @@ describe('rows', () => {
     expect(deleteRow(model(), 3, maker)).toBeUndefined();
     expect(renameRow(model(), 3, 'x', maker)).toBeUndefined();
     expect(setRowHeight(model(), -1, 30, maker)).toBeUndefined();
+  });
+});
+
+describe('cell settings', () => {
+  const live = { rowId: 'order-r1', columnId: 'order-total' } as const;
+  const settings = {
+    paused: true,
+    triggerOnDependencyChange: false,
+    webhookTrigger: false,
+    historyEnabled: false,
+    schedule: { type: 'daily', time: '06:00', timeZone: 'Europe/Berlin' },
+    changeThresholdPercent: 1,
+  } as const;
+  const cellOf = (store: ReturnType<typeof setup>['store']) =>
+    store
+      .getState()
+      .workbook.tables.find((table) => table.id === 'order')
+      ?.cells.find((cell) => cell.id === 'order-total-1');
+
+  it('stores new settings with one undoable setCellSettings operation', () => {
+    const { store, maker, model, run } = setup();
+    const operation = setCellSettings(model('order'), live.rowId, live.columnId, settings, maker);
+    expect(operation).toMatchObject({
+      kind: 'setCellSettings',
+      cell: { tableId: 'order', cellId: 'order-total-1', ...live },
+      presence: 'existing',
+      from: null,
+      to: settings,
+    });
+    run([operation]);
+    expect(cellOf(store)?.settings).toEqual(settings);
+    store.undo();
+    expect(cellOf(store)?.settings).toBeUndefined();
+  });
+
+  it('changes nothing for the same settings or an empty position', () => {
+    const { maker, model, run } = setup();
+    run([setCellSettings(model('order'), live.rowId, live.columnId, settings, maker)]);
+    expect(
+      setCellSettings(model('order'), live.rowId, live.columnId, settings, maker),
+    ).toBeUndefined();
+    expect(
+      setCellSettings(model('order'), 'no-row', live.columnId, settings, maker),
+    ).toBeUndefined();
   });
 });
 

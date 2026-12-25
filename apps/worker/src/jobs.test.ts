@@ -135,7 +135,7 @@ describe('the run-cell job', () => {
     ]);
   });
 
-  it('skips a deleted workbook, a removed cell and a workspace without an admin', async () => {
+  it('skips a deleted workbook, a removed or paused cell and a workspace without an admin', async () => {
     const gone = setup();
     gone.store.workbook = null;
     expect(await handleRunCellJob(job(), gone.deps)).toEqual({
@@ -146,6 +146,27 @@ describe('the run-cell job', () => {
     expect(
       await handleRunCellJob({ ...job(), cellId: CellId.parse('removed') }, cell.deps),
     ).toEqual({ status: 'skipped', reason: 'cell' });
+    // A cell paused after its job was queued: nothing is fetched or written.
+    const wb = testWorkbook();
+    const paused = setup(
+      createFakeStore({
+        ...wb,
+        tables: wb.tables.map((table) => ({
+          ...table,
+          cells: table.cells.map((c) =>
+            c.id === 'rate-1' && c.settings !== undefined
+              ? { ...c, settings: { ...c.settings, paused: true } }
+              : c,
+          ),
+        })),
+      }),
+    );
+    expect(await handleRunCellJob(job(), paused.deps)).toEqual({
+      status: 'skipped',
+      reason: 'paused',
+    });
+    expect(paused.pool.urls).toEqual([]);
+    expect(paused.store.saves).toEqual([]);
     const orphan = setup();
     orphan.store.admin = false;
     expect(await handleRunCellJob(job(), orphan.deps)).toEqual({

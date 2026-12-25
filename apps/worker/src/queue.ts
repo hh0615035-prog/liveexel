@@ -16,8 +16,11 @@ export interface HandledJob {
 }
 
 export interface JobQueue {
-  /** Queues a run of one cell, unless the same job key is already queued. */
-  enqueueRunCell(job: RunCellJob): Promise<void>;
+  /**
+   * Queues a run of one cell, unless the same job key is already queued; with `startAfter` the
+   * job waits in the queue until then.
+   */
+  enqueueRunCell(job: RunCellJob, startAfter?: Date): Promise<void>;
   /** Handles run-cell jobs in batches of workerBatchSize; a failed job is retried. */
   workRunCell(handler: (jobs: readonly Job<unknown>[]) => Promise<HandledJob[]>): Promise<void>;
   /** Runs `handler` once a day (CLEANUP_CRON). */
@@ -42,8 +45,11 @@ export const createPgBossQueue = async (
   await boss.createQueue(CLEANUP_QUEUE, { retryLimit: workerJobRetries, retryBackoff: true });
 
   return {
-    enqueueRunCell: async (job) => {
-      await boss.send(RUN_CELL_QUEUE, job, { singletonKey: runCellJobKey(job) });
+    enqueueRunCell: async (job, startAfter) => {
+      await boss.send(RUN_CELL_QUEUE, job, {
+        singletonKey: runCellJobKey(job),
+        ...(startAfter === undefined ? {} : { startAfter }),
+      });
     },
     workRunCell: async (handler) => {
       await boss.work<unknown>(

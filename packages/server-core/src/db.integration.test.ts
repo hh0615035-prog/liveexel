@@ -617,11 +617,30 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         revision: 0,
       });
       expect(found[1]?.runRequestedAt).toBeInstanceOf(Date);
+      expect(found[1]?.failureCount).toBe(0);
 
-      // The run clears the request; the schedule stays.
+      // A new request moves the request time to the latest one (the settle time counts from it).
+      const firstRequest = found[1]?.runRequestedAt?.getTime() ?? 0;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await workbooks().saveWorkbookParts(alice, base, base, {
+        cells: [{ tableId: order, cellId: CellId.parse('order-total-3'), requestRun: true }],
+      });
+      const requested = (await listed())[1]?.runRequestedAt?.getTime() ?? 0;
+      expect(requested).toBeGreaterThan(firstRequest);
+
+      // A run clears the request; a failed source keeps the cell listed for its retry.
       const at = new Date('2026-12-25T11:00:00.000Z');
       await workbooks().saveWorkbookParts(alice, base, base, {
-        cells: [run('order-total-3', false, at)],
+        cells: [run('order-total-3', true, at)],
+      });
+      expect((await listed())[1]).toMatchObject({
+        cellId: 'order-total-3',
+        runRequestedAt: null,
+        failureCount: 1,
+        lastRunAt: at,
+      });
+      await workbooks().saveWorkbookParts(alice, base, base, {
+        cells: [run('order-total-3', false, new Date(at.getTime() + 60_000))],
       });
       expect((await listed()).map((c) => c.cellId)).toEqual(['order-total-1']);
 

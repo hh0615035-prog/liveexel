@@ -91,6 +91,10 @@ describe('limits', () => {
         'requestLogRetentionDays',
         'securityLogRetentionDays',
         'valuesPollMillis',
+        'minCellRunIntervalMillis',
+        'defaultChangeThresholdPercent',
+        'failureBackoffBaseMillis',
+        'failureBackoffMaxMillis',
       ].sort(),
     );
   });
@@ -123,6 +127,12 @@ describe('limits', () => {
     expect(limits.requestLogRetentionDays).toBe(30);
     expect(limits.securityLogRetentionDays).toBe(365);
     expect(limits.clockPrecisionMillis).toBe(60_000);
+    expect(limits.defaultChangeThresholdPercent).toBe(0.1);
+    expect(limits.minCellRunIntervalMillis).toBe(1_000);
+  });
+
+  it('keeps the retry backoff range in order', () => {
+    expect(limits.failureBackoffBaseMillis).toBeLessThan(limits.failureBackoffMaxMillis);
   });
 
   it('lets the worker look for due cells as often as the shortest schedule', () => {

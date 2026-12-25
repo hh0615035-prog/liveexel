@@ -29,6 +29,7 @@ import {
   mismatchedValues,
   renameColumn,
   renameRow,
+  setCellSettings,
   setColumnFormat,
   setColumnWidth,
   setRowHeight,
@@ -37,8 +38,9 @@ import {
   type OperationMaker,
   type StyleChange,
 } from './commands.js';
+import { CellSettingsDialog } from './CellSettingsDialog.js';
 import { copyWithSchema } from './copy-schema.js';
-import { describeHistoryError } from './describe.js';
+import { cellLabelOf, describeHistoryError } from './describe.js';
 import {
   ChangeTypeDialog,
   DeleteDialog,
@@ -63,7 +65,8 @@ type DialogState =
       readonly index: number;
     }
   | { readonly kind: 'insertColumn'; readonly index: number }
-  | { readonly kind: 'style' };
+  | { readonly kind: 'style' }
+  | { readonly kind: 'cellSettings'; readonly rowId: string; readonly columnId: string };
 
 const START: GridSelection = {
   range: { top: 0, left: 0, bottom: 0, right: 0 },
@@ -304,6 +307,27 @@ export function TableView({
             },
           },
         ];
+  // Schedule, pause, trigger and threshold only matter to a cell with a schema (a live cell).
+  const activeCell =
+    activeRowId === undefined || activeColumnId === undefined
+      ? undefined
+      : model.cellAt(activeRowId, activeColumnId);
+  const settingsItems: MenuItem[] =
+    inMerge || activeCell?.schema === undefined
+      ? []
+      : [
+          {
+            id: 'settings',
+            label: t('table.cells.settings'),
+            onSelect: () => {
+              setDialog({
+                kind: 'cellSettings',
+                rowId: activeCell.rowId,
+                columnId: activeCell.columnId,
+              });
+            },
+          },
+        ];
 
   /** Copies the selected cells with their schemas to the internal clipboard (never the system's). */
   const copySchema = () => {
@@ -334,6 +358,7 @@ export function TableView({
           },
         },
         ...schemaItems,
+        ...settingsItems,
         { id: 'copy-schema', label: t('table.cells.copySchema'), onSelect: copySchema },
       ];
 
@@ -529,6 +554,21 @@ export function TableView({
             initial={initial}
             onSubmit={(change: StyleChange) => {
               runAndClose(styleOperations(model, range, change, maker));
+            }}
+            onClose={close}
+          />
+        );
+      }
+      case 'cellSettings': {
+        const cell = model.cellAt(dialog.rowId, dialog.columnId);
+        if (cell === undefined) return null;
+        return (
+          <CellSettingsDialog
+            cellName={cellLabelOf(workbook, cell.id, t)}
+            initial={cell.settings}
+            timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+            onSubmit={(settings) => {
+              runAndClose([setCellSettings(model, dialog.rowId, dialog.columnId, settings, maker)]);
             }}
             onClose={close}
           />

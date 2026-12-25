@@ -46,7 +46,8 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
   const { db, queue, logger, now } = deps;
   const workbooks = createWorkbookRepository(db);
   const worker = createWorkerRepository(db);
-  const enqueue = (job: RunCellJob): Promise<void> => queue.enqueueRunCell(job);
+  const enqueue = (job: RunCellJob, startAfter?: Date): Promise<void> =>
+    queue.enqueueRunCell(job, startAfter);
 
   await queue.workRunCell((jobs) =>
     handleRunCellBatch(jobs, {

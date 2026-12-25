@@ -18,7 +18,10 @@ import type { Actor } from '../actor.js';
 import type { Database } from '../db/database.js';
 import { sql } from '../db/sql.js';
 
-/** A live cell the worker may have to run: it has a schedule, or a run was requested. */
+/**
+ * A live cell the worker may have to run: it has a schedule, a run was requested, or its external
+ * source failed last time (it is retried with backoff).
+ */
 export interface RunnableCell {
   readonly workspaceId: WorkspaceId;
   readonly workbookId: WorkbookId;
@@ -27,8 +30,13 @@ export interface RunnableCell {
   /** Null: the default settings (no schedule). */
   readonly settings: CellSettings | null;
   readonly lastRunAt: Date | null;
-  /** Set while the cell waits for external results (a new or changed httpGet cell). */
+  /**
+   * The latest request for a run (a new or changed httpGet cell, or a changed dependency); null
+   * when none is waiting.
+   */
   readonly runRequestedAt: Date | null;
+  /** Consecutive runs whose external source failed (0 after a good run). */
+  readonly failureCount: number;
   /** The workbook's revision now. */
   readonly revision: number;
 }
@@ -54,6 +62,7 @@ const RunnableRow = z.object({
   settings: CellSettings.nullable(),
   last_run_at: z.date().nullable(),
   run_requested_at: z.date().nullable(),
+  failure_count: z.int(),
   revision: z.int(),
 });
 const AdminRow = z.object({ user_id: UserId });
@@ -63,9 +72,9 @@ const DAY_MILLIS = 24 * 60 * 60 * 1000;
 
 export const createWorkerRepository = (db: Database) => ({
   /**
-   * Up to `limit` live cells of workbooks that are not deleted, not paused, with a schedule or a
-   * requested run, after `cursor`, in a stable order. Whether a scheduled cell is due is decided
-   * by the caller.
+   * Up to `limit` live cells of workbooks that are not deleted, not paused, with a schedule, a
+   * requested run or a failing source, after `cursor`, in a stable order. When each one is due is
+   * decided by the caller.
    */
   listRunnableCells: async (
     limit: number,
@@ -79,12 +88,12 @@ export const createWorkerRepository = (db: Database) => ({
               ${cursor.cellId}::text)`;
     const rows = await db.query(sql`
       SELECT cs.workspace_id, cs.workbook_id, cs.table_id, cs.cell_id, cs.settings,
-        cs.last_run_at, cs.run_requested_at, w.revision
+        cs.last_run_at, cs.run_requested_at, cs.failure_count, w.revision
       FROM cell_schemas cs
       JOIN workbooks w ON w.workspace_id = cs.workspace_id AND w.id = cs.workbook_id
       WHERE w.deleted_at IS NULL
         AND (cs.settings IS NULL OR NOT cs.settings @> '{"paused": true}'::jsonb)
-        AND (cs.run_requested_at IS NOT NULL OR cs.settings ? 'schedule')
+        AND (cs.run_requested_at IS NOT NULL OR cs.settings ? 'schedule' OR cs.failure_count > 0)
         AND ${after}
       ORDER BY cs.workspace_id, cs.workbook_id, cs.table_id, cs.cell_id
       LIMIT ${limit}`);
@@ -98,6 +107,7 @@ export const createWorkerRepository = (db: Database) => ({
         settings: row.settings,
         lastRunAt: row.last_run_at,
         runRequestedAt: row.run_requested_at,
+        failureCount: row.failure_count,
         revision: row.revision,
       };
     });

@@ -40,8 +40,11 @@ export function TextField({
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly autoFocus?: boolean;
-  /** "email" brings the email keyboard on phones; "password" masks what is typed. */
-  readonly type?: 'text' | 'email' | 'password';
+  /**
+   * "email" brings the email keyboard on phones; "password" masks what is typed; "time" is a
+   * 24-hour or 12-hour time picker by the browser's locale (its value is always "HH:MM").
+   */
+  readonly type?: 'text' | 'email' | 'password' | 'time';
   /** What the browser may fill in, such as "email" or "name". */
   readonly autoComplete?: string;
 }) {

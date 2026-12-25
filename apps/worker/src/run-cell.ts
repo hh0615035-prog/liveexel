@@ -7,10 +7,15 @@
 //    and every new value is written into the workbook with a setCellValue operation (AGENTS.md
 //    invariant 16).
 // A failed request (upstream error or a limit) or a failed evaluation changes no value: the cell
-// keeps its last good value and records the error codes. Only httpGet requests are performed;
-// notify requests are not sent by this step. Pure apart from the injected fetch, clock and IDs.
+// keeps its last good value and records the error codes. A value that came from an external API
+// and changed by less than the cell's change threshold (changeThresholdPercent, by default
+// defaultChangeThresholdPercent) is not published: the cell keeps its value and no dependent is
+// recomputed (nor would a notification be sent). A paused cell does not run. Only httpGet
+// requests are performed; notify requests are not sent yet. Pure apart from the injected fetch,
+// clock and IDs.
 import {
   OperationId,
+  defaultChangeThresholdPercent,
   maxDepth,
   maxMillis,
   maxNodesPerSchema,
@@ -30,6 +35,7 @@ import {
   collectExternalRequests,
   evaluateSchema,
   initialEvaluationState,
+  isSignificantChange,
   linksOf,
   recomputeWorkbook,
   type EvaluationLimits,
@@ -52,6 +58,8 @@ export interface RunCellDeps {
 export type CellRunResult =
   /** The cell no longer exists, or has no schema: nothing to run. */
   | { readonly status: 'gone' }
+  /** The cell is paused: it keeps its value and does not run. */
+  | { readonly status: 'paused' }
   | {
       readonly status: 'ran';
       /** The workbook with the new values (the same object when no value changed). */
@@ -139,6 +147,7 @@ export const runCell = async (
   const place = places.get(cellId);
   const schema = place?.cell.schema;
   if (place === undefined || schema === undefined) return { status: 'gone' };
+  if (place.cell.settings?.paused === true) return { status: 'paused' };
 
   const ranAt = new Date(deps.now());
   const now = atClockPrecision(ranAt.getTime()).toISOString();
@@ -171,6 +180,24 @@ export const runCell = async (
     limits,
   });
   if (!result.ok) return failedRun([result.error.code], false);
+
+  // The change threshold: a small change of a value from an external API is not published.
+  const own = Object.hasOwn(result.cells, cellId) ? result.cells[cellId] : undefined;
+  const fromApi = Object.keys(fetched.external).length > 0;
+  if (fromApi && own !== undefined && own.errors.length === 0 && !own.pending) {
+    const threshold = place.cell.settings?.changeThresholdPercent ?? defaultChangeThresholdPercent;
+    if (!isSignificantChange(place.cell.value, own.value, threshold)) {
+      return {
+        status: 'ran',
+        workbook,
+        updates: [
+          { tableId: place.tableId, cellId, errors: [], run: { at: ranAt, sourceFailed: false } },
+        ],
+        errors: [],
+        sourceFailed: false,
+      };
+    }
+  }
 
   let next = workbook;
   const updates: CellRunUpdate[] = [];

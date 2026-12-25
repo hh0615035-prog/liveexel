@@ -298,3 +298,20 @@ export const securityLogRetentionDays = 365;
 
 /** How often an open workbook in the browser asks the server for changed values, in milliseconds. */
 export const valuesPollMillis = 5_000;
+
+// Schedules (P36): when the worker runs a live cell.
+
+/** Shortest time between two runs of the same cell by the worker, in milliseconds. */
+export const minCellRunIntervalMillis = 1_000;
+
+/**
+ * Change threshold of a value from an external API when the cell sets none, in percent: a
+ * smaller change is not published (no dependents recompute, no notification).
+ */
+export const defaultChangeThresholdPercent = 0.1;
+
+/** Wait before the first retry after a failed external source, in milliseconds (doubles each time). */
+export const failureBackoffBaseMillis = 60_000;
+
+/** Longest wait between retries of a failing external source, in milliseconds. */
+export const failureBackoffMaxMillis = 60 * 60_000;

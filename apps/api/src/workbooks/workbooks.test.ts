@@ -511,6 +511,88 @@ describe('GET /workbooks/:id/values', () => {
     expect(state?.runRequested).toBe(true);
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    'with triggerOnDependencyChange %s, a changed dependency requests a run: %s',
+    async (trigger, requested) => {
+      const ctx = await team();
+      const id = await createSeed(ctx);
+      const address = {
+        tableId: 'order',
+        cellId: 'order-quantity-2',
+        rowId: 'order-r2',
+        columnId: 'order-quantity',
+      };
+      // order-quantity-2 fetches a URL built from order-quantity-1.
+      const live = {
+        id: 'op-live',
+        at: AT,
+        kind: 'setCellSchema',
+        cell: address,
+        presence: 'existing',
+        from: null,
+        to: CellSchema.parse({
+          schemaVersion: CELL_SCHEMA_VERSION,
+          nodes: [
+            {
+              id: 'q',
+              kind: 'cellRef',
+              kindVersion: 1,
+              inputs: [],
+              outputs: [{ key: 'value', type: 'any' }],
+              config: { ref: { kind: 'cell', id: 'order-quantity-1', label: 'Q1' } },
+            },
+            {
+              id: 'fetch',
+              kind: 'httpGet',
+              kindVersion: 1,
+              inputs: [{ key: 'q', type: 'any' }],
+              outputs: [{ key: 'value', type: 'any' }],
+              config: { urlTemplate: 'https://api.example.com/items/{q}', cacheTtlSeconds: 60 },
+            },
+          ],
+          edges: [{ from: { nodeId: 'q', port: 'value' }, to: { nodeId: 'fetch', port: 'q' } }],
+        }),
+      };
+      const settings = {
+        id: 'op-settings',
+        at: AT,
+        kind: 'setCellSettings',
+        cell: address,
+        presence: 'existing',
+        from: null,
+        to: {
+          paused: false,
+          triggerOnDependencyChange: trigger,
+          webhookTrigger: false,
+          historyEnabled: false,
+        },
+      };
+      const first = await postOperations(ctx, id, {
+        baseRevision: 0,
+        operations: [live, settings],
+      });
+      expect(first.status).toBe(200);
+      const state = () =>
+        ctx.workbooks.peek(WorkbookId.parse(id))?.cells.get(CellId.parse('order-quantity-2'));
+      // Its own change always asks for a run; the worker then ran it.
+      expect(state()?.runRequested).toBe(true);
+      const ran = state();
+      if (ran !== undefined) ran.runRequested = false;
+
+      const res = await postOperations(
+        ctx,
+        id,
+        { baseRevision: 1, operations: [setQuantity1('2', '5')] },
+        'ops-key-00000000002',
+      );
+      expect(res.status).toBe(200);
+      expect(state()?.runRequested).toBe(requested);
+    },
+  );
+
   it('refuses a missing or malformed since and an invalid ID; IDOR: another workspace gets 404', async () => {
     const ctx = await team();
     const id = await createSeed(ctx);

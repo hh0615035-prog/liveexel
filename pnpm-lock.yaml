@@ -201,6 +201,9 @@ catalogs:
     '@tanstack/react-virtual':
       specifier: 3.15.4
       version: 3.15.4
+    '@types/luxon':
+      specifier: 3.7.6
+      version: 3.7.6
     '@types/node':
       specifier: 24.19.5
       version: 24.19.5
@@ -231,6 +234,9 @@ catalogs:
     hono:
       specifier: 5.0.4
       version: 5.0.4
+    luxon:
+      specifier: 3.7.2
+      version: 3.7.2
     node-pg-migrate:
       specifier: 9.0.1
       version: 9.0.1
@@ -415,6 +421,9 @@ importers:
       '@livetables/server-core':
         specifier: workspace:*
         version: link:../../packages/server-core
+      luxon:
+        specifier: 'catalog:'
+        version: 3.7.2
       pg-boss:
         specifier: 'catalog:'
         version: 12.43.0(@opentelemetry/api@1.10.0)
@@ -422,6 +431,9 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
+      '@types/luxon':
+        specifier: 'catalog:'
+        version: 3.7.6
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
@@ -1102,6 +1114,9 @@ packages:
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
+
+  '@types/luxon@3.7.6':
+    resolution: {integrity: sha512-6KSjliQAXK8ZLgFQO4B7iE4Rpf/B3rItzCFuXezBY/XIAGxOdLd7vRNK9/StRPwiS/yJsVbB7HKpW46B8tcEuQ==}
 
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
@@ -2797,6 +2812,8 @@ snapshots:
   '@types/estree@1.0.11': {}
 
   '@types/json-schema@7.0.15': {}
+
+  '@types/luxon@3.7.6': {}
 
   '@types/node@24.19.5':
     dependencies:

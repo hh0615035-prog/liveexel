@@ -1,12 +1,35 @@
-import { CellId, maxMillis, type CellValue } from '@livetables/contracts';
+import {
+  CellId,
+  maxMillis,
+  type CellSettings,
+  type CellValue,
+  type Workbook,
+} from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
 import type { FetchOutcome, HttpGetRequest } from './request-pool.js';
 import { runCell, type RunCellDeps } from './run-cell.js';
-import { RATE_URL, testWorkbook, valueOf } from './testing/workbook.js';
+import { RATE_URL, SETTINGS, testWorkbook, valueOf } from './testing/workbook.js';
 
 const NOW = new Date('2026-12-25T10:07:31.500Z').getTime();
 
 const json = (value: unknown): CellValue => ({ type: 'json', value }) as CellValue;
+const num = (value: string): CellValue => ({ type: 'number', value });
+
+/** The test workbook with rate-1 and its copy at `value`, and rate-1's settings changed. */
+const withRate = (value: CellValue, settings: Partial<CellSettings> = {}): Workbook => {
+  const workbook = testWorkbook();
+  return {
+    ...workbook,
+    tables: workbook.tables.map((table) => ({
+      ...table,
+      cells: table.cells.map((cell) => {
+        if (cell.id === 'copy-1') return { ...cell, value };
+        if (cell.id !== 'rate-1') return cell;
+        return { ...cell, value, settings: { ...SETTINGS, ...settings } };
+      }),
+    })),
+  };
+};
 
 /** Answers by URL; records every request. */
 const fetcher = (answers: Readonly<Record<string, FetchOutcome>>) => {
@@ -104,6 +127,74 @@ describe('runCell', () => {
     const run = await runCell(testWorkbook(), CellId.parse('fetch-1'), deps(fetch));
     expect(requests.map((request) => request.url)).toEqual(['https://api.example.com/items/7']);
     expect(run.status === 'ran' && valueOf(run.workbook, 'fetch-1')).toEqual(json(7));
+  });
+
+  describe('the change threshold', () => {
+    const answer = (value: CellValue) => fetcher({ [RATE_URL]: { ok: true, value } }).fetch;
+
+    it('does not publish a change below the default 0.1 %, nor recompute dependents', async () => {
+      const workbook = withRate(num('100'));
+      const run = await runCell(workbook, CellId.parse('rate-1'), deps(answer(num('100.05'))));
+      expect(run).toEqual({
+        status: 'ran',
+        workbook,
+        updates: [
+          {
+            tableId: 'rates',
+            cellId: 'rate-1',
+            errors: [],
+            run: { at: new Date(NOW), sourceFailed: false },
+          },
+        ],
+        errors: [],
+        sourceFailed: false,
+      });
+    });
+
+    it('publishes a change of at least the threshold and recomputes dependents', async () => {
+      const run = await runCell(
+        withRate(num('100')),
+        CellId.parse('rate-1'),
+        deps(answer(num('100.1'))),
+      );
+      if (run.status !== 'ran') throw new Error('expected a run');
+      expect(valueOf(run.workbook, 'rate-1')).toEqual(num('100.1'));
+      expect(valueOf(run.workbook, 'copy-1')).toEqual(num('100.1'));
+    });
+
+    it.each<[string, Partial<CellSettings>, string, boolean]>([
+      ['a 5 % threshold keeps a 4 % change', { changeThresholdPercent: 5 }, '104', false],
+      ['a 5 % threshold publishes a 6 % change', { changeThresholdPercent: 5 }, '94', true],
+      ['a threshold of 0 publishes any change', { changeThresholdPercent: 0 }, '100.0001', true],
+    ])('%s', async (_name, settings, next, published) => {
+      const run = await runCell(
+        withRate(num('100'), settings),
+        CellId.parse('rate-1'),
+        deps(answer(num(next))),
+      );
+      if (run.status !== 'ran') throw new Error('expected a run');
+      expect(valueOf(run.workbook, 'rate-1')).toEqual(num(published ? next : '100'));
+    });
+
+    it('always publishes a change of another kind of value', async () => {
+      const run = await runCell(
+        withRate(json({ rate: 1 })),
+        CellId.parse('rate-1'),
+        deps(answer(json({ rate: 1.0001 }))),
+      );
+      expect(run.status === 'ran' && valueOf(run.workbook, 'rate-1')).toEqual(
+        json({ rate: 1.0001 }),
+      );
+    });
+  });
+
+  it('does not run a paused cell', async () => {
+    const { fetch, requests } = fetcher({ [RATE_URL]: { ok: true, value: json(2) } });
+    const paused = withRate(json(1), { paused: true });
+    expect(await runCell(paused, CellId.parse('rate-1'), deps(fetch))).toEqual({
+      status: 'paused',
+    });
+    expect(requests).toEqual([]);
   });
 
   it('runs nothing for a cell that is gone or has no schema', async () => {

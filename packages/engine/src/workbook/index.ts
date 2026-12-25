@@ -6,6 +6,7 @@ export {
   type WorkbookGraphResult,
 } from './graph.js';
 export { initialEvaluationState, recomputeWorkbook } from './recompute.js';
+export { isSignificantChange } from './threshold.js';
 export type {
   CellError,
   CellLabel,

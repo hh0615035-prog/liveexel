@@ -21,10 +21,12 @@
     "@livetables/engine": "workspace:*",
     "@livetables/logger": "workspace:*",
     "@livetables/server-core": "workspace:*",
+    "luxon": "catalog:",
     "pg-boss": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@types/luxon": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",

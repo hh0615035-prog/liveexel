@@ -69,8 +69,8 @@ export type RunCellJobOutcome =
   | { readonly status: 'saved'; readonly valuesVersion: number; readonly errors: readonly string[] }
   /** The revision moved on: the result (if any) was dropped and a job for the new one queued. */
   | { readonly status: 'requeued'; readonly revision: number }
-  /** The workbook or the cell (or its schema) is gone, or the workspace has no admin. */
-  | { readonly status: 'skipped'; readonly reason: 'workbook' | 'cell' | 'actor' }
+  /** The workbook or the cell (or its schema) is gone, the cell is paused, or the workspace has no admin. */
+  | { readonly status: 'skipped'; readonly reason: 'workbook' | 'cell' | 'paused' | 'actor' }
   /** Values kept changing under the run maxValueWriteAttempts times: the job fails and retries. */
   | { readonly status: 'busy' };
 
@@ -97,6 +97,7 @@ export const handleRunCellJob = async (
       generateId: deps.generateId,
     });
     if (run.status === 'gone') return { status: 'skipped', reason: 'cell' };
+    if (run.status === 'paused') return { status: 'skipped', reason: 'paused' };
 
     const cells: CellRunUpdate[] = [...run.updates];
     const saved = await store.saveWorkbookParts(actor, state.workbook, run.workbook, {

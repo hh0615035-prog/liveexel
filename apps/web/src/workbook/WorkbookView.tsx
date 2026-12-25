@@ -11,6 +11,7 @@ import {
   type SchemaDrafts,
 } from '../schema-editor/drafts.js';
 import { WorkbookProvider } from './WorkbookProvider.js';
+import type { ServerCellsFeed } from './values-poll.js';
 import type { WorkbookStore } from './store.js';
 
 export interface WorkbookViewProps {
@@ -19,6 +20,8 @@ export interface WorkbookViewProps {
   /** Where unsaved schema drafts are kept (IndexedDB in the browser). Absent: in memory. */
   readonly draftStorage?: DraftStorage | undefined;
   readonly createWorker: WorkerFactory;
+  /** The server's state of live cells, for a workbook on the server. */
+  readonly serverFeed?: ServerCellsFeed | undefined;
   readonly children: ReactNode;
 }
 
@@ -27,6 +30,7 @@ export function WorkbookView({
   drafts,
   draftStorage,
   createWorker,
+  serverFeed,
   children,
 }: WorkbookViewProps) {
   // Reads the workbook's stored schema drafts, then keeps them a moment after each change.
@@ -63,7 +67,7 @@ export function WorkbookView({
   return (
     <WorkbookProvider store={store}>
       <SchemaDraftsProvider drafts={drafts}>
-        <EvaluationProvider store={store} createWorker={createWorker}>
+        <EvaluationProvider store={store} createWorker={createWorker} serverFeed={serverFeed}>
           {children}
         </EvaluationProvider>
       </SchemaDraftsProvider>

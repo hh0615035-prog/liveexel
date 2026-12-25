@@ -1,8 +1,10 @@
 import {
   ErrorDetails,
   IncomingWorkbook,
+  ValuesSinceParam,
   WorkbookId,
   WorkbookOperationsRequest,
+  maxValueWriteAttempts,
   maxWorkbookBytes,
   newId,
   secretRefsOfWorkbook,
@@ -14,14 +16,26 @@ import {
   type WorkbookDetail,
   type WorkbookList,
   type WorkbookOperationsResult,
+  type WorkbookValues,
 } from '@livetables/contracts';
-import { ADMIN_ROLES, ANY_ROLE, type Actor } from '@livetables/server-core';
+import {
+  ADMIN_ROLES,
+  ANY_ROLE,
+  type Actor,
+  type CellRunUpdate,
+  type SaveWorkbookResult,
+} from '@livetables/server-core';
 import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../app-env.js';
 import type { Guards } from '../auth/guards.js';
 import { limitBody } from '../middleware/body-limit.js';
 import { errorResponse, successResponse } from '../respond.js';
-import { applyBatch, prepareNewWorkbook, type WorkbookProblem } from './compute.js';
+import {
+  applyBatch,
+  prepareNewWorkbook,
+  type LiveCellRun,
+  type WorkbookProblem,
+} from './compute.js';
 import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
 import type { SecretStore } from '../secrets/store.js';
 import type { WorkbookStore } from './store.js';
@@ -42,6 +56,19 @@ const jsonDetails = (details: Readonly<Record<string, unknown>>): ErrorDetails =
   const copy: unknown = JSON.parse(JSON.stringify(details));
   return ErrorDetails.parse(copy);
 };
+
+/** The run state a save records for the live cells the server recomputed. */
+const runUpdates = (runs: readonly LiveCellRun[]): CellRunUpdate[] =>
+  runs.map((run) =>
+    run.errors === undefined
+      ? { tableId: run.tableId, cellId: run.cellId, requestRun: run.requestRun }
+      : {
+          tableId: run.tableId,
+          cellId: run.cellId,
+          errors: run.errors,
+          requestRun: run.requestRun,
+        },
+  );
 
 /** The error response for a refused change. */
 const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome => {
@@ -81,10 +108,14 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
  *   Its secretRefs are removed first (stripSecretRefs): a workbook from outside must never point
  *   at this workspace's secrets; an admin picks them again.
  * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role).
+ * - GET /workbooks/:id/values?since=N: the values and errors of the live cells that changed
+ *   after values version N (worker runs and server recomputes), with the current values version
+ *   to ask with next time (any role). No cells when nothing changed.
  * - DELETE /workbooks/:id: soft delete (admins only).
  * - POST /workbooks/:id/operations: applies a batch of Operations made on `baseRevision`, all or
  *   nothing; validates the result, recomputes the affected cells, stores the changed parts and
- *   increases the revision. Answers with the new revision and the server's values and errors.
+ *   increases the revision (the values version too, when a value changed). Answers with the new
+ *   revision and the server's values and errors. Recomputed httpGet cells are left to the worker.
  *   Another stored revision is a CONFLICT with `{ revision }`. A secretRef the batch adds must
  *   be a secret of the workspace, else VALIDATION `{ secretRefs }` (admins only; members will
  *   edit through drafts, viewers never write).
@@ -137,7 +168,11 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       });
       const prepared = prepareNewWorkbook(workbook, deps);
       if (!prepared.ok) return problemOutcome(c, prepared.problem);
-      const created = await store.createWorkbook(actor, prepared.workbook);
+      const created = await store.createWorkbook(
+        actor,
+        prepared.workbook,
+        runUpdates(prepared.runs),
+      );
       switch (created.status) {
         case 'created': {
           const data: CreatedWorkbook = { id: workbook.id, name: workbook.name, revision: 0 };
@@ -159,6 +194,19 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
     if (workbook === null) return errorResponse(c, 'NOT_FOUND', 'errors.workbook.notFound');
     const detail: WorkbookDetail = { workbook };
     return successResponse(c, detail);
+  });
+
+  app.get('/workbooks/:id/values', guards.requireRole(ANY_ROLE), async (c) => {
+    const id = workbookIdOf(c);
+    const since = ValuesSinceParam.safeParse(c.req.query('since') ?? '');
+    if (id === null || !since.success) return errorResponse(c, 'VALIDATION', 'errors.validation');
+    const values: WorkbookValues | null = await store.loadWorkbookValues(
+      c.get('actor'),
+      id,
+      since.data,
+    );
+    if (values === null) return errorResponse(c, 'NOT_FOUND', 'errors.workbook.notFound');
+    return successResponse(c, values);
   });
 
   app.delete('/workbooks/:id', guards.requireRole(ADMIN_ROLES), (c) =>
@@ -186,32 +234,50 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       const body = parseJsonBody(c, raw, WorkbookOperationsRequest);
       if (id === null || body === null) return failure(c, 'VALIDATION', 'errors.validation');
 
-      const loaded = await store.loadWorkbook(actor, id);
-      if (loaded === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
-      if (loaded.revision !== body.baseRevision) {
-        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
-          revision: loaded.revision,
-        });
-      }
+      // The worker may write values between the load and the save (keeping the revision): the
+      // save is then refused with values_changed, and the batch is applied again on them.
+      let saved: SaveWorkbookResult = { status: 'not_found' };
+      let report: WorkbookOperationsResult | null = null;
+      for (let attempt = 0; attempt < maxValueWriteAttempts; attempt += 1) {
+        const state = await store.loadWorkbookState(actor, id);
+        if (state === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+        const loaded = state.workbook;
+        if (loaded.revision !== body.baseRevision) {
+          return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+            revision: loaded.revision,
+          });
+        }
 
-      const computed = applyBatch(loaded, body.operations, deps);
-      if (!computed.ok) return problemOutcome(c, computed.problem);
-      const next: Workbook = { ...computed.workbook, revision: loaded.revision + 1 };
-      const unknown = await unknownSecretRefs(actor, loaded, next);
-      if (unknown.length > 0) {
-        return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
-          secretRefs: unknown,
+        const computed = applyBatch(loaded, body.operations, deps);
+        if (!computed.ok) return problemOutcome(c, computed.problem);
+        const next: Workbook = { ...computed.workbook, revision: loaded.revision + 1 };
+        const unknown = await unknownSecretRefs(actor, loaded, next);
+        if (unknown.length > 0) {
+          return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
+            secretRefs: unknown,
+          });
+        }
+        saved = await store.saveWorkbookParts(actor, loaded, next, {
+          valuesVersion: state.valuesVersion,
+          cells: runUpdates(computed.runs),
         });
+        report = { revision: next.revision, ...computed.report };
+        if (saved.status !== 'values_changed') break;
       }
-      const saved = await store.saveWorkbookParts(actor, loaded, next);
       switch (saved.status) {
         case 'saved': {
-          const data: WorkbookOperationsResult = { revision: saved.revision, ...computed.report };
+          if (report === null) throw new Error('saved without a report');
+          const data: WorkbookOperationsResult = { ...report, revision: saved.revision };
           return success(c, data);
         }
         case 'conflict':
           return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
             revision: saved.revision,
+          });
+        case 'values_changed':
+          // The worker kept writing values meanwhile: the client retries with the same key.
+          return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+            revision: body.baseRevision,
           });
         case 'forbidden':
           return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');

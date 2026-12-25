@@ -97,6 +97,11 @@ export interface WorkbookSync {
   readonly discard: () => Promise<void>;
   /** Waits until the queue storage has every change written. */
   readonly stored: () => Promise<void>;
+  /**
+   * Writes values the server reports (polled) into the store as server values, except into
+   * cells this user changed in a batch not confirmed yet: their server value is out of date.
+   */
+  readonly mergeServerValues: (values: WorkbookOperationsResult['values']) => void;
 }
 
 /** The message the API sends when the revision is not the stored one. */
@@ -227,13 +232,11 @@ export const createWorkbookSync = (options: SyncOptions): WorkbookSync => {
     }, millis);
   };
 
-  const applyServerValues = (result: WorkbookOperationsResult) => {
-    const operations = serverValueOperations(
-      store,
-      result.values,
-      cellsChangedBy(waiting),
-      identity,
-    );
+  const applyServerValues = (
+    values: WorkbookOperationsResult['values'],
+    skip: ReadonlySet<CellId>,
+  ) => {
+    const operations = serverValueOperations(store, values, skip, identity);
     if (operations.length === 0) return;
     if (store.applyExternal(operations).ok) return;
     // One value that no longer applies must not keep the others out.
@@ -251,7 +254,7 @@ export const createWorkbookSync = (options: SyncOptions): WorkbookSync => {
       revision = result.data.revision;
       sending = null;
       persist();
-      applyServerValues(result.data);
+      applyServerValues(result.data.values, cellsChangedBy(waiting));
       if (waiting.length > 0) {
         setStatus({ kind: 'saving' });
         schedule(0);
@@ -336,5 +339,9 @@ export const createWorkbookSync = (options: SyncOptions): WorkbookSync => {
       }
     },
     stored: () => writing ?? Promise.resolve(),
+    mergeServerValues: (values) => {
+      if (stopped) return;
+      applyServerValues(values, cellsChangedBy([...(sending?.operations ?? []), ...waiting]));
+    },
   };
 };

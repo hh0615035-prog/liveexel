@@ -13,7 +13,13 @@ import {
  */
 export type WorkbookStore = Pick<
   WorkbookRepository,
-  'listWorkbooks' | 'createWorkbook' | 'loadWorkbook' | 'saveWorkbookParts' | 'deleteWorkbook'
+  | 'listWorkbooks'
+  | 'createWorkbook'
+  | 'loadWorkbook'
+  | 'loadWorkbookState'
+  | 'loadWorkbookValues'
+  | 'saveWorkbookParts'
+  | 'deleteWorkbook'
 > &
   Pick<
     IdempotencyRepository,
@@ -27,6 +33,8 @@ export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
     listWorkbooks: workbooks.listWorkbooks,
     createWorkbook: workbooks.createWorkbook,
     loadWorkbook: workbooks.loadWorkbook,
+    loadWorkbookState: workbooks.loadWorkbookState,
+    loadWorkbookValues: workbooks.loadWorkbookValues,
     saveWorkbookParts: workbooks.saveWorkbookParts,
     deleteWorkbook: workbooks.deleteWorkbook,
     claimIdempotencyKey: idempotency.claimIdempotencyKey,

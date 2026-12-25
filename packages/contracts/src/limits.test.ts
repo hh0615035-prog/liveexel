@@ -81,6 +81,16 @@ describe('limits', () => {
         'maxProxyHeaderValueLength',
         'maxProxyUrlLength',
         'maxProxyPreviewBytes',
+        'workerPollSeconds',
+        'clockPrecisionMillis',
+        'failuresBeforeUnavailable',
+        'workerBatchSize',
+        'workerJobRetries',
+        'maxValueWriteAttempts',
+        'workerShutdownMillis',
+        'requestLogRetentionDays',
+        'securityLogRetentionDays',
+        'valuesPollMillis',
       ].sort(),
     );
   });
@@ -109,6 +119,14 @@ describe('limits', () => {
     expect(limits.maxNotifyMessageLength).toBe(200);
     expect(limits.maxUndoOperations).toBe(100);
     expect(limits.valueChunkRows).toBe(1000);
+    expect(limits.failuresBeforeUnavailable).toBe(3);
+    expect(limits.requestLogRetentionDays).toBe(30);
+    expect(limits.securityLogRetentionDays).toBe(365);
+    expect(limits.clockPrecisionMillis).toBe(60_000);
+  });
+
+  it('lets the worker look for due cells as often as the shortest schedule', () => {
+    expect(limits.workerPollSeconds).toBeLessThanOrEqual(limits.pollIntervalSeconds);
   });
 
   it('keeps each resize range in order', () => {

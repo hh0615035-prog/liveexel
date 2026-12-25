@@ -1,7 +1,8 @@
 // A workbook from the server: opened with this device's queued changes, autosaved while it is
-// open, with the "no connection" banner and the dialog for changes the server did not take.
+// open, with the "no connection" banner and the dialog for changes the server did not take. Its
+// values are polled while it is open (worker runs, other people's changes).
 import type { IdempotencyKey, WorkbookId } from '@livetables/contracts';
-import { browserSaveDelayMillis, syncRetryMillis } from '@livetables/contracts';
+import { browserSaveDelayMillis, syncRetryMillis, valuesPollMillis } from '@livetables/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import type { ApiFailure } from '../api/failure.js';
@@ -25,6 +26,7 @@ import { openServerWorkbook } from './open-workbook.js';
 import { saveStatusOf, type SaveStatus } from './save-status.js';
 import type { WorkbookStore } from './store.js';
 import type { SyncStatus, SyncTimers, WorkbookSync } from './sync.js';
+import { startValuesPoll, type ValuesPoll } from './values-poll.js';
 
 /** What the app needs to work with workbooks on the server. */
 export interface ServerWorkbooks {
@@ -87,6 +89,22 @@ function OpenedWorkbook({
   const status = useStore(sync, (state) => state.status);
   const [busy, setBusy] = useState(false);
   const [copyError, setCopyError] = useState<ApiFailure | undefined>(undefined);
+  const [poll, setPoll] = useState<ValuesPoll | undefined>(undefined);
+
+  // The server's values, every valuesPollMillis while the workbook is open.
+  useEffect(() => {
+    const started = startValuesPoll({
+      api: server.api,
+      workbookId,
+      sync,
+      timers: server.timers,
+      intervalMillis: valuesPollMillis,
+    });
+    setPoll(started);
+    return () => {
+      started.stop();
+    };
+  }, [server, workbookId, sync]);
 
   // Back online: send at once. Leaving the page: send what is waiting.
   useEffect(() => {
@@ -138,6 +156,7 @@ function OpenedWorkbook({
       drafts={drafts}
       draftStorage={draftStorage}
       createWorker={createWorker}
+      serverFeed={poll}
     >
       {renderShell(saveStatusOf(status))}
       {status.kind === 'offline' ? (

@@ -46,6 +46,7 @@ import {
   type Selection,
 } from './selection.js';
 import { CELL_STATE_LABELS } from '../evaluation/cell-state.js';
+import { clockTimeOf } from '../evaluation/view.js';
 import { StateIcon } from './StateIcon.js';
 import type {
   CellEdit,
@@ -189,9 +190,16 @@ export const markClassesOf = (mark: CellMark | undefined): string[] =>
       ].filter((name) => name !== '');
 
 /** What a cell's mark says in words (its tooltip and screen reader text); empty: nothing. */
-export const markTextOf = (mark: CellMark, t: Translate): string =>
+/** "Source unavailable since HH:MM", for a cell whose source keeps failing; else empty. */
+export const unavailableTextOf = (mark: CellMark, t: Translate, timeZone?: string): string =>
+  mark.unavailableSince === undefined
+    ? ''
+    : t('cellState.unavailableSince', { time: clockTimeOf(mark.unavailableSince, timeZone) });
+
+export const markTextOf = (mark: CellMark, t: Translate, timeZone?: string): string =>
   [
     mark.state === undefined ? '' : t(CELL_STATE_LABELS[mark.state]),
+    unavailableTextOf(mark, t, timeZone),
     mark.local ? t('cellState.local') : '',
     mark.server ? t('cellState.serverNote') : '',
   ]
@@ -200,9 +208,12 @@ export const markTextOf = (mark: CellMark, t: Translate): string =>
 
 /** The state icon and the server badge (decorative: the cell says them in words). */
 function CellMarks({ mark, t }: { readonly mark: CellMark; readonly t: Translate }) {
-  if (mark.state === undefined && !mark.server) return null;
+  if (mark.state === undefined && !mark.server && mark.unavailableSince === undefined) return null;
   return (
     <span className="grid__marks" aria-hidden="true">
+      {mark.unavailableSince === undefined ? null : (
+        <span className="grid__note">{unavailableTextOf(mark, t)}</span>
+      )}
       {mark.state === undefined ? null : <StateIcon state={mark.state} />}
       {mark.server ? <span className="grid__badge">{t('cellState.server')}</span> : null}
     </span>

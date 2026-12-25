@@ -79,8 +79,12 @@ export interface ApiClient {
  */
 export const NO_SESSION_CSRF_VALUE = 'none';
 
-/** A path on the API: starts with one "/", URL-safe characters only. */
-const API_PATH = /^\/(?!\/)[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*$/;
+/**
+ * A path on the API: starts with one "/", URL-safe characters only, optionally with a query
+ * string (no fragment).
+ */
+const API_PATH =
+  /^\/(?!\/)[A-Za-z0-9\-._~!$&'()*+,;=:@%/]*(?:\?[A-Za-z0-9\-._~!$&'()*+,;=:@%/?]*)?$/;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

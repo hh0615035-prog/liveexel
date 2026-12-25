@@ -210,6 +210,7 @@ export const es: Messages = {
   'cellState.local': 'Calculada en este navegador',
   'cellState.server': 'servidor',
   'cellState.serverNote': 'Su valor viene del servidor; este navegador no lo solicita',
+  'cellState.unavailableSince': 'Fuente no disponible desde las {time}',
 
   'cellError.BrokenReference': 'Lee una celda, fila o columna que se eliminó.',
   'cellError.InvalidEffectTarget': 'Envía un valor a una celda que calcula el suyo.',
@@ -225,6 +226,9 @@ export const es: Messages = {
   'cellError.UnknownBlock': 'Usa un bloque propio que este libro no tiene.',
   'cellError.RecursiveBlock': 'Un bloque propio se usa a sí mismo.',
   'cellError.InternalError': 'Algo falló en el motor.',
+  'cellError.ValueNotStored': 'Su nuevo valor no se pudo guardar en una celda combinada.',
+  'cellError.UPSTREAM_STATUS': 'La API externa respondió con un error.',
+  'cellError.INVALID_RESPONSE': 'La API externa envió datos que no se pueden leer.',
   'cellError.unknown': 'La ejecución falló.',
 
   'settings.title': 'Ajustes',

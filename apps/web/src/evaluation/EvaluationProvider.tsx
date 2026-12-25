@@ -1,9 +1,17 @@
 // Runs the engine for the open workbook in a Web Worker: the workbook goes to the worker after
-// every change, and each snapshot that comes back is the evaluation the page shows.
+// every change, and each snapshot that comes back is the evaluation the page shows. For a
+// workbook on the server, the errors the server reports for live cells are shown with it.
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { WorkbookStore } from '../workbook/store.js';
+import type { ServerCellsFeed } from '../workbook/values-poll.js';
 import { isWorkerReply, type EvaluationSnapshot, type WorkbookMessage } from './protocol.js';
-import { EMPTY_VIEW, withSnapshot, withoutFlash, type EvaluationView } from './view.js';
+import {
+  EMPTY_VIEW,
+  withServerCells,
+  withSnapshot,
+  withoutFlash,
+  type EvaluationView,
+} from './view.js';
 
 /** How long a changed cell's flash lasts: `--motion-recompute-duration` in tokens.css. */
 export const RECOMPUTE_FLASH_MS = 700;
@@ -72,6 +80,7 @@ export function EvaluationProvider({
   createWorker = browserWorker,
   now = systemNow,
   initialView = EMPTY_VIEW,
+  serverFeed,
   children,
 }: {
   readonly store: WorkbookStore;
@@ -80,6 +89,8 @@ export function EvaluationProvider({
   readonly now?: () => number;
   /** What to show before the worker answers (tests render a known evaluation). */
   readonly initialView?: EvaluationView;
+  /** The server's state of live cells (a workbook on the server). */
+  readonly serverFeed?: ServerCellsFeed | undefined;
   readonly children: ReactNode;
 }) {
   const [view, setView] = useState(initialView);
@@ -93,6 +104,14 @@ export function EvaluationProvider({
       setView((current) => withSnapshot(current, snapshot, now()));
     });
   }, [store, createWorker, now]);
+
+  // The server's errors and unavailable sources, as they are polled.
+  useEffect(() => {
+    if (serverFeed === undefined) return;
+    return serverFeed.subscribe((cells) => {
+      setView((current) => withServerCells(current, cells, now()));
+    });
+  }, [serverFeed, now]);
 
   // The flash ends after its animation, so cells drawn again later do not flash again.
   const { generation, flashing } = view;

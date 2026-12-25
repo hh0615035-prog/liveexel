@@ -1,5 +1,6 @@
 import {
   CELL_SCHEMA_VERSION,
+  CellId,
   CellSchema,
   CreatedWorkbook,
   DeletedWorkbook,
@@ -8,6 +9,8 @@ import {
   WorkbookId,
   WorkbookList,
   WorkbookOperationsResult,
+  WorkbookValues,
+  maxValueWriteAttempts,
   maxWorkbookBytes,
   successEnvelope,
   type Workbook,
@@ -24,6 +27,7 @@ const Detail = successEnvelope(WorkbookDetail);
 const List = successEnvelope(WorkbookList);
 const Deleted = successEnvelope(DeletedWorkbook);
 const Result = successEnvelope(WorkbookOperationsResult);
+const Values = successEnvelope(WorkbookValues);
 
 const AT = '2026-01-01T00:00:00Z';
 
@@ -427,5 +431,144 @@ describe('DELETE /workbooks/:id', () => {
     expect((await ctx.vic.request(`/workbooks/${id}`, jsonMutation('DELETE'))).status).toBe(403);
     expect((await ctx.bob.request(`/workbooks/${id}`, jsonMutation('DELETE'))).status).toBe(404);
     expect(ctx.workbooks.peek(WorkbookId.parse(id))?.deleted).toBe(false);
+  });
+});
+
+const valuesOf = async (
+  ctx: Team,
+  id: string,
+  since: number | string,
+  who: 'alice' | 'vic' = 'alice',
+) => {
+  const res = await ctx[who].request(`/workbooks/${id}/values?since=${String(since)}`);
+  expect(res.status).toBe(200);
+  return Values.parse(await res.json()).data;
+};
+
+/** An operation that turns order-quantity-1 into an httpGet cell (it waits for the worker). */
+const setHttpGetSchema = {
+  id: 'op-http',
+  at: AT,
+  kind: 'setCellSchema',
+  cell: {
+    tableId: 'order',
+    cellId: 'order-quantity-1',
+    rowId: 'order-r1',
+    columnId: 'order-quantity',
+  },
+  presence: 'existing',
+  from: null,
+  to: CellSchema.parse({
+    schemaVersion: CELL_SCHEMA_VERSION,
+    nodes: [
+      {
+        id: 'fetch',
+        kind: 'httpGet',
+        kindVersion: 1,
+        inputs: [],
+        outputs: [{ key: 'value', type: 'any' }],
+        config: { urlTemplate: 'https://api.example.com/rate', cacheTtlSeconds: 60 },
+      },
+    ],
+    edges: [],
+  }),
+};
+
+describe('GET /workbooks/:id/values', () => {
+  it('reports every live cell after version 0, then only what changed', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const first = await valuesOf(ctx, id, 0, 'vic');
+    expect(first.valuesVersion).toBe(1);
+    expect(first.revision).toBe(0);
+    expect(first.cells.map((c) => c.cellId)).toEqual([
+      'order-total-1',
+      'order-total-2',
+      'order-total-3',
+      'order-total-4',
+    ]);
+    expect(first.cells[0]).toMatchObject({ errors: [], unavailableSince: null });
+    expect(await valuesOf(ctx, id, 1)).toEqual({ valuesVersion: 1, revision: 0, cells: [] });
+
+    await postOperations(ctx, id, { baseRevision: 0, operations: [setQuantity1('2', '4')] });
+    const changed = await valuesOf(ctx, id, 1);
+    expect(changed.valuesVersion).toBe(2);
+    expect(changed.revision).toBe(1);
+    expect(changed.cells.map((c) => c.cellId)).toEqual(['order-total-1', 'order-total-4']);
+    const stored = await load(ctx, id);
+    expect(changed.cells[0]?.value).toEqual(cellValue(stored, 'order-total-1'));
+  });
+
+  it('asks the worker to run a recomputed httpGet cell, which keeps its value', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(ctx, id, { baseRevision: 0, operations: [setHttpGetSchema] });
+    expect(res.status).toBe(200);
+    expect(Result.parse(await res.json()).data.pending).toEqual(['order-quantity-1']);
+    const state = ctx.workbooks
+      .peek(WorkbookId.parse(id))
+      ?.cells.get(CellId.parse('order-quantity-1'));
+    expect(state?.runRequested).toBe(true);
+  });
+
+  it('refuses a missing or malformed since and an invalid ID; IDOR: another workspace gets 404', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    for (const query of ['', '?since=', '?since=-1', '?since=01', '?since=abc', '?since=1e3']) {
+      const res = await ctx.alice.request(`/workbooks/${id}/values${query}`);
+      expect(res.status).toBe(400);
+      expect((await errorOf(res)).code).toBe('VALIDATION');
+    }
+    expect((await ctx.alice.request('/workbooks/bad%20id/values?since=0')).status).toBe(400);
+    const other = await ctx.bob.request(`/workbooks/${id}/values?since=0`);
+    expect(other.status).toBe(404);
+    expect((await errorOf(other)).message).toBe('errors.workbook.notFound');
+  });
+});
+
+describe('POST /workbooks/:id/operations with worker writes', () => {
+  it('applies the batch again on values the worker wrote meanwhile, keeping them', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    let writes = 0;
+    ctx.workbooks.hooks.beforeSave = () => {
+      const stored = ctx.workbooks.peek(WorkbookId.parse(id));
+      if (stored === undefined || writes > 0) return;
+      writes += 1;
+      // The worker stores a new value of an unrelated cell, keeping the revision.
+      const table = stored.workbook.tables.find((t) => t.id === 'prices');
+      const cell = table?.cells[0];
+      if (cell === undefined) throw new Error('seed changed');
+      cell.value = { type: 'text', value: 'from the worker' };
+      stored.valuesVersion += 1;
+    };
+    const res = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4')],
+    });
+    expect(res.status).toBe(200);
+    expect(Result.parse(await res.json()).data.revision).toBe(1);
+    const stored = await load(ctx, id);
+    expect(stored.tables.find((t) => t.id === 'prices')?.cells[0]?.value).toEqual({
+      type: 'text',
+      value: 'from the worker',
+    });
+    expect(cellValue(stored, 'order-quantity-1')).toEqual({ type: 'number', value: '4' });
+  });
+
+  it(`gives up with a CONFLICT after ${String(maxValueWriteAttempts)} attempts`, async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    ctx.workbooks.hooks.beforeSave = () => {
+      const stored = ctx.workbooks.peek(WorkbookId.parse(id));
+      if (stored !== undefined) stored.valuesVersion += 1;
+    };
+    const res = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4')],
+    });
+    expect(res.status).toBe(409);
+    expect((await errorOf(res)).details).toEqual({ revision: 0 });
+    expect((await load(ctx, id)).revision).toBe(0);
   });
 });

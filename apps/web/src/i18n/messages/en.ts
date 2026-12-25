@@ -207,6 +207,7 @@ export const en = {
   'cellState.local': 'Computed in this browser',
   'cellState.server': 'server',
   'cellState.serverNote': 'Its value comes from the server, which this browser does not call',
+  'cellState.unavailableSince': 'Source unavailable since {time}',
 
   'cellError.BrokenReference': 'It reads a cell, row or column that was deleted.',
   'cellError.InvalidEffectTarget': 'It sends a value to a cell that computes its own.',
@@ -222,6 +223,9 @@ export const en = {
   'cellError.UnknownBlock': 'It uses a custom block this workbook does not have.',
   'cellError.RecursiveBlock': 'A custom block uses itself.',
   'cellError.InternalError': 'Something went wrong in the engine.',
+  'cellError.ValueNotStored': 'Its new value could not be stored in a merged cell.',
+  'cellError.UPSTREAM_STATUS': 'The external API answered with an error.',
+  'cellError.INVALID_RESPONSE': 'The external API sent data that cannot be read.',
   'cellError.unknown': 'The run failed.',
 
   'settings.title': 'Settings',

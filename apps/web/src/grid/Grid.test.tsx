@@ -2,6 +2,7 @@ import type { CellValue } from '@livetables/contracts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n/I18nProvider.js';
+import { clockTimeOf } from '../evaluation/view.js';
 import { translate, type Locale } from '../i18n/translate.js';
 import { ExternalLink } from '../ui/ExternalLink.js';
 import {
@@ -377,6 +378,18 @@ describe('Grid cell marks (docs/cell-states.md)', () => {
     const html = marked({ state: 'live', local: false, server: false });
     expect(cellOf(html, 1, 0)).not.toContain('grid__cell--');
     expect(render()).not.toContain('grid__marks');
+  });
+
+  it('says since when the source of a cell is unavailable, in the cell and in words', () => {
+    const since = '2026-12-25T09:05:00.000Z';
+    const cell = cellOf(
+      marked({ state: 'error', local: false, server: true, unavailableSince: since }),
+      0,
+      1,
+    );
+    const text = translate('en', 'cellState.unavailableSince', { time: clockTimeOf(since) });
+    expect(cell).toContain(`<span class="grid__note">${text}</span>`);
+    expect(cell).toContain(`${translate('en', 'cellState.error')}. ${text}`);
   });
 
   it('names the states in the chosen language', () => {

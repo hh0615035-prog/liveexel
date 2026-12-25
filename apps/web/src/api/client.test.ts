@@ -282,7 +282,17 @@ describe('API client: paths and error listeners', () => {
   it('builds absolute URLs for API paths only', () => {
     const api = client(fakeFetch().fetch);
     expect(api.url('/auth/login')).toBe(`${BASE}/auth/login`);
-    for (const path of ['//evil.example.com/x', 'https://evil.example.com', 'auth', '/a b', '']) {
+    expect(api.url('/workbooks/wb_1/values?since=3')).toBe(`${BASE}/workbooks/wb_1/values?since=3`);
+    for (const path of [
+      '//evil.example.com/x',
+      'https://evil.example.com',
+      'auth',
+      '/a b',
+      '',
+      '?since=1',
+      '/a?b c',
+      '/a#fragment',
+    ]) {
       expect(() => api.url(path)).toThrow(TypeError);
     }
   });

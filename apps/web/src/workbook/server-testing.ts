@@ -28,6 +28,7 @@ export type ApiCall =
   | { readonly method: 'create'; readonly name: string }
   | { readonly method: 'get'; readonly id: string }
   | { readonly method: 'remove'; readonly id: string }
+  | { readonly method: 'values'; readonly id: string; readonly since: number }
   | {
       readonly method: 'sendOperations';
       readonly id: string;
@@ -63,6 +64,10 @@ export const fakeWorkbooksApi = (handlers: Handlers = {}) => {
     sendOperations: (id, request, key) => {
       calls.push({ method: 'sendOperations', id, request: structuredClone(request), key });
       return handlers.sendOperations?.(id, request, key) ?? never();
+    },
+    values: (id, since) => {
+      calls.push({ method: 'values', id, since });
+      return handlers.values?.(id, since) ?? never();
     },
   };
   return {

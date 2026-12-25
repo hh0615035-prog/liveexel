@@ -76,6 +76,7 @@ describe('access guards', () => {
       'GET /secrets',
       'GET /workbooks',
       'GET /workbooks/:id',
+      'GET /workbooks/:id/values',
       'POST /auth/dev-login',
       'POST /auth/logout',
       'POST /members/:userId/block',
@@ -179,6 +180,7 @@ describe('access guards', () => {
     ['PUT', '/secrets/someone'],
     ['DELETE', '/secrets/someone'],
     ['POST', '/proxy/test'],
+    ['GET', '/workbooks/some-id/values?since=0'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });

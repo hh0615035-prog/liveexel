@@ -9,12 +9,15 @@ export { jsonb, sql, SqlQuery, type SqlParam } from './db/sql.js';
 export * from './migrate.js';
 export * from './repositories/auth.js';
 export * from './repositories/cell-history.js';
+export type { CellRunUpdate, StoredRunState } from './repositories/cell-runs.js';
 export * from './repositories/idempotency.js';
 export * from './repositories/request-log.js';
 export * from './repositories/secrets.js';
 export * from './repositories/security-log.js';
 export * from './repositories/workbooks.js';
 export * from './repositories/workspaces.js';
+// Across workspaces, for apps/worker only (see the file).
+export * from './repositories/worker.js';
 export * from './seed.js';
 // The secrets vault without its decryption: using a secret is @livetables/server-core/secret-access.
 export * from './vault/keyring.js';

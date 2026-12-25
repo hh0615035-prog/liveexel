@@ -4,9 +4,11 @@ import { WORKBOOK_SCHEMA_VERSION } from './workbook.js';
 import {
   CellErrorCode,
   IncomingWorkbook,
+  ValuesSinceParam,
   WorkbookOperationsRequest,
   WorkbookOperationsResult,
   WorkbookSummary,
+  WorkbookValues,
 } from './workbook-api.js';
 
 const workbook = {
@@ -101,5 +103,44 @@ describe('response shapes', () => {
 
   it.each(['', 'not a code', 'errors.x', '_x'])('refuses the error code %j', (code) => {
     expect(CellErrorCode.safeParse(code).success).toBe(false);
+  });
+});
+
+describe('GET /workbooks/:id/values', () => {
+  it.each([
+    ['0', 0],
+    ['7', 7],
+    ['2147483647', 2_147_483_647],
+  ])('reads since=%s', (text, version) => {
+    expect(ValuesSinceParam.parse(text)).toBe(version);
+  });
+
+  it.each([[''], ['-1'], ['01'], ['1.5'], ['1e3'], ['2147483648'], ['99999999999'], [' 1']])(
+    'refuses since=%j',
+    (text) => {
+      expect(ValuesSinceParam.safeParse(text).success).toBe(false);
+    },
+  );
+
+  it('carries changed values and errors, with when a source became unavailable', () => {
+    const data = {
+      valuesVersion: 12,
+      revision: 3,
+      cells: [
+        {
+          cellId: 'c1',
+          value: { type: 'number', value: '21.5' },
+          errors: ['TIMEOUT'],
+          unavailableSince: '2026-12-25T10:05:00Z',
+        },
+        { cellId: 'c2', value: { type: 'empty' }, errors: [], unavailableSince: null },
+      ],
+    };
+    expect(WorkbookValues.parse(data)).toEqual(data);
+    expect(
+      WorkbookValues.safeParse({ ...data, cells: [{ ...data.cells[1], errors: ['bad code!'] }] })
+        .success,
+    ).toBe(false);
+    expect(WorkbookValues.safeParse({ ...data, extra: 1 }).success).toBe(false);
   });
 });

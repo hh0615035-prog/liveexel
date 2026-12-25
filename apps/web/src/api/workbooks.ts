@@ -5,6 +5,7 @@ import {
   WorkbookDetail,
   WorkbookList,
   WorkbookOperationsResult,
+  WorkbookValues,
   type IdempotencyKey,
   type Workbook,
   type WorkbookId,
@@ -31,6 +32,11 @@ export interface WorkbooksApi {
     request: WorkbookOperationsRequest,
     key: IdempotencyKey,
   ) => Promise<ApiResult<WorkbookOperationsResult>>;
+  /**
+   * The values and errors of the live cells that changed after values version `since` (0: every
+   * live cell), with the values version to ask with next time.
+   */
+  readonly values: (id: WorkbookId, since: number) => Promise<ApiResult<WorkbookValues>>;
 }
 
 const path = (id: WorkbookId) => `/workbooks/${encodeURIComponent(id)}`;
@@ -45,4 +51,5 @@ export const workbooksApi = (client: ApiClient): WorkbooksApi => ({
       body: request,
       idempotencyKey: key,
     }),
+  values: (id, since) => client.get(`${path(id)}/values?since=${String(since)}`, WorkbookValues),
 });

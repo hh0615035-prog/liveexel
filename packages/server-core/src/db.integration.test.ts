@@ -27,6 +27,7 @@ import { createSecretRotationRepository } from './repositories/secret-rotation.j
 import { createSecretRepository } from './repositories/secrets.js';
 import { createSecurityLogRepository } from './repositories/security-log.js';
 import { createWorkbookRepository } from './repositories/workbooks.js';
+import { createWorkerRepository } from './repositories/worker.js';
 import { createWorkspaceRepository } from './repositories/workspaces.js';
 import { migrateScript, seedScript } from './scripts.js';
 import { SEED, SEED_ACTOR, SEED_WORKBOOK, seedDatabase } from './seed.js';
@@ -254,13 +255,19 @@ describe.skipIf(url === '')('PostgreSQL', () => {
 
       const saved = await createWorkbookRepository(spy).saveWorkbookParts(alice, previous, next);
 
+      // A new workbook has values version 1 (its values are new); a changed value makes it 2.
       expect(saved).toEqual({
         status: 'saved',
         revision: 1,
+        valuesVersion: 2,
         written: { header: false, tables: 0, chunks: 1, schemas: 0 },
       });
       const writes = statements.map((s) => /^\s*(\w+ \w+ \w+)/.exec(s.text)?.[1]);
-      expect(writes).toEqual(['UPDATE workbooks w', 'INSERT INTO value_chunks']);
+      expect(writes).toEqual([
+        'UPDATE workbooks w',
+        'INSERT INTO value_chunks',
+        'UPDATE workbooks w',
+      ]);
       expect(await workbooks().loadWorkbook(alice, next.id)).toEqual(inStoredOrder(next));
     });
 
@@ -307,9 +314,11 @@ describe.skipIf(url === '')('PostgreSQL', () => {
           .reverse(),
       };
       const saved = await workbooks().saveWorkbookParts(alice, previous, next);
+      // No value changed: the values version stays.
       expect(saved).toEqual({
         status: 'saved',
         revision: 1,
+        valuesVersion: 1,
         written: { header: true, tables: 2, chunks: 0, schemas: 2 },
       });
       expect(await workbooks().loadWorkbook(alice, next.id)).toEqual(inStoredOrder(next));
@@ -425,6 +434,226 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect(await workbooks().deleteWorkbook(carol, base.id)).toEqual({ status: 'forbidden' });
       expect(await workbooks().deleteWorkbook(dave, base.id)).toEqual({ status: 'forbidden' });
       expect(await workbooks().loadWorkbook(alice, base.id)).toEqual(inStoredOrder(base));
+    });
+  });
+
+  describe('values version, run state and the worker', () => {
+    const workbooks = () => createWorkbookRepository(db);
+    const worker = () => createWorkerRepository(db);
+    const order = TableId.parse('order');
+    const amount = (value: string): CellValue => ({
+      type: 'currency',
+      amount: value,
+      currency: 'USD',
+    });
+    const settings = {
+      paused: false,
+      triggerOnDependencyChange: true,
+      webhookTrigger: false,
+      historyEnabled: true,
+    };
+    const run = (cellId: string, sourceFailed: boolean, at: Date, errors: string[] = []) => ({
+      tableId: order,
+      cellId: CellId.parse(cellId),
+      errors: sourceFailed && errors.length === 0 ? ['UPSTREAM_STATUS'] : errors,
+      run: { at, sourceFailed },
+    });
+
+    it('starts at values version 1 and reports every live cell after version 0', async () => {
+      const base = freshWorkbook();
+      await workbooks().createWorkbook(alice, base);
+      expect((await workbooks().loadWorkbookState(alice, base.id))?.valuesVersion).toBe(1);
+      const all = await workbooks().loadWorkbookValues(carol, base.id, 0);
+      expect(all?.valuesVersion).toBe(1);
+      expect(all?.revision).toBe(0);
+      expect(all?.cells.map((c) => c.cellId)).toEqual([
+        'order-total-1',
+        'order-total-2',
+        'order-total-3',
+        'order-total-4',
+      ]);
+      expect(all?.cells[0]).toMatchObject({ errors: [], unavailableSince: null });
+      expect(await workbooks().loadWorkbookValues(alice, base.id, 1)).toEqual({
+        valuesVersion: 1,
+        revision: 0,
+        cells: [],
+      });
+    });
+
+    it('IDOR: another workspace or a forged one reads no values', async () => {
+      expect(await workbooks().loadWorkbookValues(bob, SEED_WORKBOOK.id, 0)).toBeNull();
+      expect(await workbooks().loadWorkbookValues(forged, SEED_WORKBOOK.id, 0)).toBeNull();
+      expect(await workbooks().loadWorkbookState(forged, SEED_WORKBOOK.id)).toBeNull();
+    });
+
+    it('a worker write keeps the revision, bumps the values version and reports changes', async () => {
+      const base = freshWorkbook();
+      await workbooks().createWorkbook(alice, base);
+      const next = withCellValue(base, 'order-total-1', amount('42'));
+      const at = new Date('2026-12-25T10:00:00.000Z');
+      expect(
+        await workbooks().saveWorkbookParts(alice, base, next, {
+          valuesVersion: 1,
+          cells: [run('order-total-1', false, at), run('order-total-2', true, at)],
+        }),
+      ).toMatchObject({ status: 'saved', revision: 0, valuesVersion: 2 });
+      const changed = await workbooks().loadWorkbookValues(alice, base.id, 1);
+      expect(changed?.cells).toEqual([
+        { cellId: 'order-total-1', value: amount('42'), errors: [], unavailableSince: null },
+        {
+          cellId: 'order-total-2',
+          value: base.tables.flatMap((t) => t.cells).find((c) => c.id === 'order-total-2')?.value,
+          errors: ['UPSTREAM_STATUS'],
+          unavailableSince: null,
+        },
+      ]);
+      // Values written meanwhile refuse a save based on the older values version.
+      expect(
+        await workbooks().saveWorkbookParts(
+          alice,
+          next,
+          { ...next, revision: 1 },
+          {
+            valuesVersion: 1,
+          },
+        ),
+      ).toEqual({ status: 'values_changed', valuesVersion: 2 });
+      // The revision still wins: a save based on another revision is a conflict.
+      expect(
+        await workbooks().saveWorkbookParts(
+          alice,
+          { ...next, revision: 5 },
+          { ...next, revision: 6 },
+          {
+            valuesVersion: 2,
+          },
+        ),
+      ).toEqual({ status: 'conflict', revision: 0 });
+    });
+
+    it('marks a source unavailable after 3 failed runs in a row, and a good run clears it', async () => {
+      const base = freshWorkbook();
+      await workbooks().createWorkbook(alice, base);
+      const first = new Date('2026-12-25T10:00:00.000Z');
+      const save = async (sourceFailed: boolean, minute: number) => {
+        const at = new Date(first.getTime() + minute * 60_000);
+        const saved = await workbooks().saveWorkbookParts(alice, base, base, {
+          cells: [run('order-total-3', sourceFailed, at)],
+        });
+        return saved.status === 'saved' ? saved.valuesVersion : -1;
+      };
+      expect(await save(true, 0)).toBe(2); // errors appear
+      expect(await save(true, 1)).toBe(2); // same errors, still available: nothing to report
+      expect(await save(true, 2)).toBe(3); // third failure: unavailable since the first
+      const failing = await workbooks().loadWorkbookValues(alice, base.id, 2);
+      expect(failing?.cells).toEqual([
+        expect.objectContaining({
+          cellId: 'order-total-3',
+          errors: ['UPSTREAM_STATUS'],
+          unavailableSince: first.toISOString(),
+        }),
+      ]);
+      expect(await save(false, 3)).toBe(4);
+      const recovered = await workbooks().loadWorkbookValues(alice, base.id, 3);
+      expect(recovered?.cells).toEqual([
+        expect.objectContaining({ cellId: 'order-total-3', errors: [], unavailableSince: null }),
+      ]);
+    });
+
+    it('writes history for changed values of cells with historyEnabled only', async () => {
+      const base = withCell(freshWorkbook(), 'order-total-1', (c) => ({ ...c, settings }));
+      await workbooks().createWorkbook(alice, base);
+      const address = {
+        workbookId: base.id,
+        tableId: order,
+        cellId: CellId.parse('order-total-1'),
+      };
+      const entries = () => createCellHistoryRepository(db).listCellHistory(alice, address);
+      expect(await entries()).toEqual([]); // a new cell is no change
+      const next = withCellValue(
+        withCellValue(base, 'order-total-1', amount('70')),
+        'order-total-2',
+        amount('8'),
+      );
+      await workbooks().saveWorkbookParts(alice, base, next);
+      await workbooks().saveWorkbookParts(alice, next, next);
+      expect((await entries()).map((e) => e.value)).toEqual([amount('70')]);
+      const [other] = await db.query(sql`
+        SELECT count(*)::int AS n FROM cell_history
+        WHERE workbook_id = ${base.id} AND cell_id = 'order-total-2'`);
+      expect(other).toEqual({ n: 0 });
+    });
+
+    it('lists cells with a schedule or a requested run, not paused, not deleted', async () => {
+      const scheduled = { ...settings, schedule: { type: 'interval' as const, seconds: 60 } };
+      const base = withCell(
+        withCell(freshWorkbook(), 'order-total-1', (c) => ({ ...c, settings: scheduled })),
+        'order-total-2',
+        (c) => ({ ...c, settings: { ...scheduled, paused: true } }),
+      );
+      await workbooks().createWorkbook(alice, base, [
+        { tableId: order, cellId: CellId.parse('order-total-3'), errors: [], requestRun: true },
+      ]);
+      const listed = async () => {
+        const cells = [];
+        let cursor = null;
+        for (;;) {
+          const page = await worker().listRunnableCells(2, cursor);
+          cells.push(...page);
+          const last = page.at(-1);
+          if (last === undefined) break;
+          cursor = last;
+        }
+        return cells.filter((c) => c.workbookId === base.id);
+      };
+      const found = await listed();
+      expect(found.map((c) => c.cellId)).toEqual(['order-total-1', 'order-total-3']);
+      expect(found[0]).toMatchObject({
+        workspaceId: aliceWs,
+        tableId: order,
+        settings: scheduled,
+        lastRunAt: null,
+        runRequestedAt: null,
+        revision: 0,
+      });
+      expect(found[1]?.runRequestedAt).toBeInstanceOf(Date);
+
+      // The run clears the request; the schedule stays.
+      const at = new Date('2026-12-25T11:00:00.000Z');
+      await workbooks().saveWorkbookParts(alice, base, base, {
+        cells: [run('order-total-3', false, at)],
+      });
+      expect((await listed()).map((c) => c.cellId)).toEqual(['order-total-1']);
+
+      await workbooks().deleteWorkbook(alice, base.id);
+      expect(await listed()).toEqual([]);
+    });
+
+    it('acts as the earliest unblocked admin of a workspace', async () => {
+      expect(await worker().actorForWorkspace(aliceWs)).toEqual(alice);
+      expect(await worker().actorForWorkspace(bob.workspaceId)).toEqual(bob);
+      expect(await worker().actorForWorkspace(WorkspaceId.parse('test-no-such-ws'))).toBeNull();
+    });
+
+    it('deletes request_log rows after 30 days and security_log rows after 365 days', async () => {
+      const now = new Date('2026-12-25T03:00:00.000Z');
+      const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+      await db.query(sql`
+        INSERT INTO request_log (workspace_id, method, host, path, created_at) VALUES
+          (${aliceWs}, 'GET', 'old.example', '/x', ${daysAgo(31)}),
+          (${aliceWs}, 'GET', 'new.example', '/x', ${daysAgo(29)})`);
+      await db.query(sql`
+        INSERT INTO security_log (workspace_id, event, created_at) VALUES
+          (${aliceWs}, 'test.old', ${daysAgo(366)}),
+          (${aliceWs}, 'test.new', ${daysAgo(364)})`);
+      const deleted = await worker().deleteExpiredLogs(now);
+      expect(deleted.requestLog).toBeGreaterThanOrEqual(1);
+      expect(deleted.securityLog).toBeGreaterThanOrEqual(1);
+      const hosts = await db.query(sql`SELECT host FROM request_log WHERE host LIKE '%.example'`);
+      expect(hosts.map((r) => (r as { host: string }).host)).toContain('new.example');
+      expect(hosts.map((r) => (r as { host: string }).host)).not.toContain('old.example');
+      const events = await db.query(sql`SELECT event FROM security_log WHERE event LIKE 'test.%'`);
+      expect(events.map((r) => (r as { event: string }).event)).toEqual(['test.new']);
     });
   });
 
@@ -1196,8 +1425,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(17);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(17);
+      expect(reverted).toHaveLength(18);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(18);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

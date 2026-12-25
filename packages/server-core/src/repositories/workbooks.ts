@@ -1,8 +1,23 @@
-import { applyMigrations, Workbook, WorkbookId } from '@livetables/contracts';
+import {
+  applyMigrations,
+  CellErrorCode,
+  Workbook,
+  WorkbookId,
+  type CellValue,
+  type ServerCellState,
+  type WorkbookValues,
+} from '@livetables/contracts';
 import { z } from 'zod';
 import { ADMIN_ROLES, ANY_ROLE, actorIsMember, hasRole, type Actor } from '../actor.js';
 import type { Database, Queryable } from '../db/database.js';
 import { jsonb, sql } from '../db/sql.js';
+import {
+  changedValues,
+  recordChangedHistory,
+  runStatesSince,
+  updateCellRuns,
+  type CellRunUpdate,
+} from './cell-runs.js';
 import {
   assembleWorkbook,
   diffParts,
@@ -37,13 +52,38 @@ export type CreateWorkbookResult =
   /** A workbook with this id exists already. */
   | { readonly status: 'id_taken' };
 
+/** A loaded workbook with its values version (how many times its values changed). */
+export interface WorkbookState {
+  readonly workbook: Workbook;
+  readonly valuesVersion: number;
+}
+
+/** Optional parts of a save besides the workbook itself. */
+export interface SaveOptions {
+  /**
+   * Refuse with `values_changed` unless the stored values version is still this one: values
+   * written meanwhile (by the worker) would otherwise be overwritten with older ones.
+   */
+  readonly valuesVersion?: number;
+  /** The run state of the live cells this save recomputed or ran. */
+  readonly cells?: readonly CellRunUpdate[];
+}
+
 export type SaveWorkbookResult =
-  | { readonly status: 'saved'; readonly revision: number; readonly written: WrittenParts }
+  | {
+      readonly status: 'saved';
+      readonly revision: number;
+      /** The values version after the save: one more when a value or a cell's state changed. */
+      readonly valuesVersion: number;
+      readonly written: WrittenParts;
+    }
   | { readonly status: 'forbidden' }
   /** No such workbook in the actor's workspace (or the actor is no longer a member). */
   | { readonly status: 'not_found' }
   /** Someone saved first: the stored revision is not `previous.revision`. Reload and retry. */
-  | { readonly status: 'conflict'; readonly revision: number };
+  | { readonly status: 'conflict'; readonly revision: number }
+  /** Same revision, but values changed after `options.valuesVersion`: load again and redo. */
+  | { readonly status: 'values_changed'; readonly valuesVersion: number };
 
 export type DeleteWorkbookResult =
   | { readonly status: 'deleted' }
@@ -59,6 +99,7 @@ const HeaderRow = z.object({
   schema_version: z.int(),
   revision: z.int(),
   custom_blocks: z.array(z.unknown()).nullable(),
+  values_version: z.int(),
 });
 const TableRow = z.object({
   id: z.string(),
@@ -87,8 +128,8 @@ const SummaryRow = z.object({
   revision: z.int(),
   updated_at: z.date(),
 });
-const RevisionRow = z.object({ revision: z.int() });
-const StoredVersionRow = z.object({ schema_version: z.int() });
+const RevisionRow = z.object({ revision: z.int(), values_version: z.int() });
+const SavedRow = z.object({ schema_version: z.int(), values_version: z.int() });
 const OkRow = z.object({ ok: z.boolean() });
 
 /**
@@ -209,6 +250,98 @@ const writeParts = async (
   };
 };
 
+/** Loads and assembles one workbook with its values version, inside the caller's transaction. */
+const loadState = async (
+  tx: Queryable,
+  actor: Actor,
+  id: WorkbookId,
+): Promise<WorkbookState | null> => {
+  const ws = actor.workspaceId;
+  const member = actorIsMember(actor, ANY_ROLE);
+  const [headerRaw] = await tx.query(sql`
+    SELECT w.id, w.workspace_id, w.name, w.schema_version, w.revision, w.custom_blocks,
+      w.values_version
+    FROM workbooks w
+    WHERE w.id = ${id} AND w.workspace_id = ${ws} AND w.deleted_at IS NULL AND ${member}`);
+  if (headerRaw === undefined) return null;
+  const header = HeaderRow.parse(headerRaw);
+
+  const tableRows = await tx.query(sql`
+    SELECT t.id, t.name, t.position, t.size, t.columns, t.rows, t.merges
+    FROM tables t
+    WHERE t.workspace_id = ${ws} AND t.workbook_id = ${id} AND ${member}
+    ORDER BY t.sort_order, t.id`);
+  const chunkRows = await tx.query(sql`
+    SELECT c.table_id, c.column_id, c.chunk_index, c.cells
+    FROM value_chunks c
+    WHERE c.workspace_id = ${ws} AND c.workbook_id = ${id} AND ${member}
+    ORDER BY c.table_id, c.column_id, c.chunk_index`);
+  const schemaRows = await tx.query(sql`
+    SELECT s.table_id, s.cell_id, s.schema, s.settings
+    FROM cell_schemas s
+    WHERE s.workspace_id = ${ws} AND s.workbook_id = ${id} AND ${member}`);
+
+  const stored = {
+    header: {
+      id: header.id,
+      workspaceId: header.workspace_id,
+      name: header.name,
+      schemaVersion: header.schema_version,
+      revision: header.revision,
+      customBlocks: header.custom_blocks,
+    },
+    tables: tableRows.map((raw): StoredTable => TableRow.parse(raw)),
+    chunks: chunkRows.map((raw): StoredChunk => {
+      const row = ChunkRow.parse(raw);
+      return {
+        tableId: row.table_id,
+        columnId: row.column_id,
+        chunkIndex: row.chunk_index,
+        cells: row.cells,
+      };
+    }),
+    schemas: schemaRows.map((raw): StoredSchema => {
+      const row = SchemaRow.parse(raw);
+      return {
+        tableId: row.table_id,
+        cellId: row.cell_id,
+        schema: row.schema,
+        settings: row.settings,
+      };
+    }),
+  };
+  const assembled = assembleWorkbook(stored);
+  const workbook = Workbook.parse(
+    applyMigrations({ ...assembled, schemaVersion: stored.header.schemaVersion }),
+  );
+  return { workbook, valuesVersion: header.values_version };
+};
+
+/**
+ * Records what a save did to values: run state of live cells, history (when `history`), and one
+ * more values version when anything a client shows changed. Returns the values version after the save.
+ */
+const recordValueChanges = async (
+  tx: Queryable,
+  actor: Actor,
+  previous: Workbook | null,
+  next: Workbook,
+  storedVersion: number,
+  cells: readonly CellRunUpdate[],
+  history: boolean,
+): Promise<number> => {
+  const changed = changedValues(previous, next);
+  const newVersion = storedVersion + 1;
+  const bumped = await updateCellRuns(tx, actor, next.id, cells, changed, newVersion);
+  if (history) await recordChangedHistory(tx, actor, next.id, changed);
+  if (changed.length === 0 && bumped === 0) return storedVersion;
+  await tx.query(sql`
+    UPDATE workbooks w SET values_version = ${newVersion}
+    WHERE w.id = ${next.id} AND w.workspace_id = ${actor.workspaceId}
+      AND ${actorIsMember(actor, ADMIN_ROLES)}`);
+  return newVersion;
+};
+
 /**
  * Workbook storage. Every method takes the acting user first and limits its queries to the
  * actor's workspace, checking membership (and the role, for writes) inside the query itself.
@@ -233,7 +366,11 @@ export const createWorkbookRepository = (db: Database) => ({
    * Stores a new workbook in the actor's workspace (whatever `workbook.workspaceId` says).
    * Admins only: members create through drafts, viewers never write.
    */
-  createWorkbook: async (actor: Actor, workbook: Workbook): Promise<CreateWorkbookResult> => {
+  createWorkbook: async (
+    actor: Actor,
+    workbook: Workbook,
+    cells: readonly CellRunUpdate[] = [],
+  ): Promise<CreateWorkbookResult> => {
     if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
     const parts = splitWorkbook(workbook);
     const blocks = parts.header.customBlocks;
@@ -250,6 +387,8 @@ export const createWorkbookRepository = (db: Database) => ({
         return OkRow.parse(raw).ok ? { status: 'id_taken' } : { status: 'forbidden' };
       }
       const written = await writeParts(tx, actor, workbook.id, diffParts(null, parts));
+      // A new cell is no value change: no history yet.
+      await recordValueChanges(tx, actor, null, workbook, 0, cells, false);
       return { status: 'created', written: { header: true, ...written } };
     });
   },
@@ -259,70 +398,63 @@ export const createWorkbookRepository = (db: Database) => ({
    * validated. Null when there is no such workbook in the actor's workspace, or it is deleted.
    */
   loadWorkbook: async (actor: Actor, id: WorkbookId): Promise<Workbook | null> => {
-    const ws = actor.workspaceId;
-    const member = actorIsMember(actor, ANY_ROLE);
-    const stored = await db.transaction(
-      async (tx) => {
-        const [headerRaw] = await tx.query(sql`
-          SELECT w.id, w.workspace_id, w.name, w.schema_version, w.revision, w.custom_blocks
-          FROM workbooks w
-          WHERE w.id = ${id} AND w.workspace_id = ${ws} AND w.deleted_at IS NULL AND ${member}`);
-        if (headerRaw === undefined) return null;
-        const header = HeaderRow.parse(headerRaw);
+    const state = await db.transaction((tx) => loadState(tx, actor, id), { readOnly: true });
+    return state?.workbook ?? null;
+  },
 
-        const tableRows = await tx.query(sql`
-          SELECT t.id, t.name, t.position, t.size, t.columns, t.rows, t.merges
-          FROM tables t
-          WHERE t.workspace_id = ${ws} AND t.workbook_id = ${id} AND ${member}
-          ORDER BY t.sort_order, t.id`);
-        const chunkRows = await tx.query(sql`
-          SELECT c.table_id, c.column_id, c.chunk_index, c.cells
-          FROM value_chunks c
-          WHERE c.workspace_id = ${ws} AND c.workbook_id = ${id} AND ${member}
-          ORDER BY c.table_id, c.column_id, c.chunk_index`);
-        const schemaRows = await tx.query(sql`
-          SELECT s.table_id, s.cell_id, s.schema, s.settings
-          FROM cell_schemas s
-          WHERE s.workspace_id = ${ws} AND s.workbook_id = ${id} AND ${member}`);
+  /** Like loadWorkbook, with the workbook's values version (read in the same transaction). */
+  loadWorkbookState: async (actor: Actor, id: WorkbookId): Promise<WorkbookState | null> =>
+    db.transaction((tx) => loadState(tx, actor, id), { readOnly: true }),
 
+  /**
+   * The values and errors of the live cells that changed after values version `since`, for a
+   * client that has `since` already. No cells when nothing changed since. Null when there is no
+   * such workbook in the actor's workspace, or it is deleted.
+   */
+  loadWorkbookValues: async (
+    actor: Actor,
+    id: WorkbookId,
+    since: number,
+  ): Promise<WorkbookValues | null> =>
+    db.transaction(
+      async (tx): Promise<WorkbookValues | null> => {
+        const [raw] = await tx.query(sql`
+          SELECT w.revision, w.values_version FROM workbooks w
+          WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId}
+            AND w.deleted_at IS NULL AND ${actorIsMember(actor, ANY_ROLE)}`);
+        if (raw === undefined) return null;
+        const header = RevisionRow.parse(raw);
+        if (header.values_version <= since) {
+          return { valuesVersion: header.values_version, revision: header.revision, cells: [] };
+        }
+        const states = await runStatesSince(tx, actor, id, since);
+        const state = await loadState(tx, actor, id);
+        if (state === null) return null;
+        const values = new Map<string, CellValue>();
+        for (const table of state.workbook.tables) {
+          for (const cell of table.cells) values.set(cell.id, cell.value);
+        }
+        const cells: ServerCellState[] = [];
+        for (const run of states) {
+          const value = values.get(run.cellId);
+          if (value === undefined) continue;
+          cells.push({
+            cellId: run.cellId,
+            value,
+            errors: run.errors.map((code) => CellErrorCode.parse(code)),
+            unavailableSince:
+              run.unavailableSince === null ? null : run.unavailableSince.toISOString(),
+          });
+        }
+        cells.sort((a, b) => (a.cellId < b.cellId ? -1 : a.cellId > b.cellId ? 1 : 0));
         return {
-          header: {
-            id: header.id,
-            workspaceId: header.workspace_id,
-            name: header.name,
-            schemaVersion: header.schema_version,
-            revision: header.revision,
-            customBlocks: header.custom_blocks,
-          },
-          tables: tableRows.map((raw): StoredTable => TableRow.parse(raw)),
-          chunks: chunkRows.map((raw): StoredChunk => {
-            const row = ChunkRow.parse(raw);
-            return {
-              tableId: row.table_id,
-              columnId: row.column_id,
-              chunkIndex: row.chunk_index,
-              cells: row.cells,
-            };
-          }),
-          schemas: schemaRows.map((raw): StoredSchema => {
-            const row = SchemaRow.parse(raw);
-            return {
-              tableId: row.table_id,
-              cellId: row.cell_id,
-              schema: row.schema,
-              settings: row.settings,
-            };
-          }),
+          valuesVersion: state.valuesVersion,
+          revision: state.workbook.revision,
+          cells,
         };
       },
       { readOnly: true },
-    );
-    if (stored === null) return null;
-    const assembled = assembleWorkbook(stored);
-    return Workbook.parse(
-      applyMigrations({ ...assembled, schemaVersion: stored.header.schemaVersion }),
-    );
-  },
+    ),
 
   /**
    * Saves `next` over `previous` (the version the change was made on), writing only the parts
@@ -338,6 +470,7 @@ export const createWorkbookRepository = (db: Database) => ({
     actor: Actor,
     previous: Workbook,
     next: Workbook,
+    options: SaveOptions = {},
   ): Promise<SaveWorkbookResult> => {
     if (previous.id !== next.id) throw new RangeError('previous and next are different workbooks');
     if (next.revision !== previous.revision && next.revision !== previous.revision + 1) {
@@ -349,11 +482,13 @@ export const createWorkbookRepository = (db: Database) => ({
     const diffed = diffParts(previousParts, nextParts);
     const id = next.id;
     const blocks = next.customBlocks ?? null;
+    const expected = options.valuesVersion ?? null;
 
     return db.transaction(async (tx): Promise<SaveWorkbookResult> => {
-      // Checks the revision, ownership and role, and locks the workbook row until commit. The
-      // header row is small, so it is always written; `stored` is the row as it was before this
-      // statement, which tells whether the stored data format was older.
+      // Checks the revision (and the values version, when given), ownership and role, and locks
+      // the workbook row until commit. The header row is small, so it is always written;
+      // `stored` is the row as it was before this statement, which tells whether the stored
+      // data format was older.
       const updated = await tx.query(sql`
         UPDATE workbooks w
         SET revision = ${next.revision}, updated_at = now(), name = ${next.name},
@@ -364,28 +499,44 @@ export const createWorkbookRepository = (db: Database) => ({
           WHERE o.id = ${id} AND o.workspace_id = ${actor.workspaceId}
         ) AS stored
         WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
-          AND w.revision = ${previous.revision} AND ${actorIsMember(actor, ADMIN_ROLES)}
-        RETURNING stored.schema_version`);
+          AND w.revision = ${previous.revision}
+          AND (${expected}::integer IS NULL OR w.values_version = ${expected}::integer)
+          AND ${actorIsMember(actor, ADMIN_ROLES)}
+        RETURNING stored.schema_version, w.values_version`);
       if (updated.length === 0) {
         const [raw] = await tx.query(sql`
-          SELECT w.revision FROM workbooks w
+          SELECT w.revision, w.values_version FROM workbooks w
           WHERE w.id = ${id} AND w.workspace_id = ${actor.workspaceId} AND w.deleted_at IS NULL
             AND ${actorIsMember(actor, ANY_ROLE)}`);
         if (raw === undefined) return { status: 'not_found' };
-        const { revision } = RevisionRow.parse(raw);
-        // Same revision but refused: the member's role in the database is no longer admin.
-        return revision === previous.revision
-          ? { status: 'forbidden' }
-          : { status: 'conflict', revision };
+        const stored = RevisionRow.parse(raw);
+        if (stored.revision !== previous.revision) {
+          return { status: 'conflict', revision: stored.revision };
+        }
+        if (expected !== null && stored.values_version !== expected) {
+          return { status: 'values_changed', valuesVersion: stored.values_version };
+        }
+        // Same versions but refused: the member's role in the database is no longer admin.
+        return { status: 'forbidden' };
       }
       const [row] = updated;
-      const storedVersion = StoredVersionRow.parse(row).schema_version;
+      const saved = SavedRow.parse(row);
       const changes =
-        storedVersion < next.schemaVersion ? rewriteParts(previousParts, nextParts) : diffed;
+        saved.schema_version < next.schemaVersion ? rewriteParts(previousParts, nextParts) : diffed;
       const written = await writeParts(tx, actor, id, changes);
+      const valuesVersion = await recordValueChanges(
+        tx,
+        actor,
+        previous,
+        next,
+        saved.values_version,
+        options.cells ?? [],
+        true,
+      );
       return {
         status: 'saved',
         revision: next.revision,
+        valuesVersion,
         written: { header: changes.header, ...written },
       };
     });

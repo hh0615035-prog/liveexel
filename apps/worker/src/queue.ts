@@ -1,0 +1,70 @@
+// The job queue, kept in PostgreSQL by pg-boss (its own schema, `pgboss`, which it creates and
+// migrates itself). The rest of the worker sees only this small interface, so it can be tested
+// without a database.
+import { workerBatchSize, workerJobRetries, workerShutdownMillis } from '@livetables/contracts';
+import { PgBoss, type Job } from 'pg-boss';
+import { RUN_CELL_QUEUE, runCellJobKey, type RunCellJob } from './jobs.js';
+
+export const CLEANUP_QUEUE = 'cleanup-logs';
+/** Every day at 03:00 UTC. */
+export const CLEANUP_CRON = '0 3 * * *';
+
+/** One handled job: its id, and whether it must be retried. */
+export interface HandledJob {
+  readonly id: string;
+  readonly failed: boolean;
+}
+
+export interface JobQueue {
+  /** Queues a run of one cell, unless the same job key is already queued. */
+  enqueueRunCell(job: RunCellJob): Promise<void>;
+  /** Handles run-cell jobs in batches of workerBatchSize; a failed job is retried. */
+  workRunCell(handler: (jobs: readonly Job<unknown>[]) => Promise<HandledJob[]>): Promise<void>;
+  /** Runs `handler` once a day (CLEANUP_CRON). */
+  workDailyCleanup(handler: () => Promise<void>): Promise<void>;
+  /** Stops taking jobs and waits up to workerShutdownMillis for those in progress. */
+  stop(): Promise<void>;
+}
+
+export const createPgBossQueue = async (
+  connectionString: string,
+  onError: (error: Error) => void,
+): Promise<JobQueue> => {
+  const boss = new PgBoss(connectionString);
+  boss.on('error', onError);
+  await boss.start();
+  // stately: at most one queued and one running job per key (cell and revision).
+  await boss.createQueue(RUN_CELL_QUEUE, {
+    policy: 'stately',
+    retryLimit: workerJobRetries,
+    retryBackoff: true,
+  });
+  await boss.createQueue(CLEANUP_QUEUE, { retryLimit: workerJobRetries, retryBackoff: true });
+
+  return {
+    enqueueRunCell: async (job) => {
+      await boss.send(RUN_CELL_QUEUE, job, { singletonKey: runCellJobKey(job) });
+    },
+    workRunCell: async (handler) => {
+      await boss.work<unknown>(
+        RUN_CELL_QUEUE,
+        // Jobs are fetched as soon as they are queued; workerPollSeconds paces the poller.
+        { batchSize: workerBatchSize, perJobResults: true },
+        async (jobs) => {
+          const handled = await handler(jobs);
+          return handled.map((job) => ({
+            id: job.id,
+            status: job.failed ? 'failed' : 'completed',
+          }));
+        },
+      );
+    },
+    workDailyCleanup: async (handler) => {
+      await boss.schedule(CLEANUP_QUEUE, CLEANUP_CRON, null, { tz: 'UTC' });
+      await boss.work(CLEANUP_QUEUE, async () => {
+        await handler();
+      });
+    },
+    stop: () => boss.stop({ graceful: true, timeout: workerShutdownMillis, close: true }),
+  };
+};

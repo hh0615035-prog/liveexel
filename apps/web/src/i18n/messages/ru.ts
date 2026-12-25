@@ -207,6 +207,7 @@ export const ru: Messages = {
   'cellState.local': 'Вычислено в этом браузере',
   'cellState.server': 'сервер',
   'cellState.serverNote': 'Значение приходит с сервера, этот браузер его не запрашивает',
+  'cellState.unavailableSince': 'Источник недоступен с {time}',
 
   'cellError.BrokenReference': 'Ячейка читает удалённую ячейку, строку или столбец.',
   'cellError.InvalidEffectTarget': 'Значение отправляется в ячейку, которая вычисляет своё.',
@@ -222,6 +223,9 @@ export const ru: Messages = {
   'cellError.UnknownBlock': 'Используется свой блок, которого нет в книге.',
   'cellError.RecursiveBlock': 'Свой блок использует сам себя.',
   'cellError.InternalError': 'Сбой в движке.',
+  'cellError.ValueNotStored': 'Новое значение не удалось сохранить в объединённой ячейке.',
+  'cellError.UPSTREAM_STATUS': 'Внешний API ответил ошибкой.',
+  'cellError.INVALID_RESPONSE': 'Внешний API прислал данные, которые не удаётся прочитать.',
   'cellError.unknown': 'Запуск не удался.',
 
   'settings.title': 'Настройки',

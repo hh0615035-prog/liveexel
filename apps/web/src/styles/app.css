@@ -1130,6 +1130,15 @@ body {
   width: var(--space-3);
   height: var(--space-3);
 }
+/* "Source unavailable since HH:MM": the source of a live cell keeps failing. */
+.grid__note {
+  overflow: hidden;
+  color: var(--color-status-error);
+  font-family: var(--font-ui);
+  font-size: var(--font-small-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .grid__badge {
   padding: 0 var(--space-1);
   border: 1px solid currentcolor;

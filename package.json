@@ -16,6 +16,7 @@
     "db:migrate": "pnpm --filter @livetables/server-core... build && pnpm --filter @livetables/server-core migrate",
     "db:seed": "pnpm --filter @livetables/server-core... build && pnpm --filter @livetables/server-core seed",
     "secrets:rotate": "pnpm --filter @livetables/server-core... build && pnpm --filter @livetables/server-core rotate-keys",
+    "worker:start": "pnpm --filter @livetables/worker... build && pnpm --filter @livetables/worker start",
     "prepare": "git config core.hooksPath .githooks",
     "ci": "pnpm install --frozen-lockfile && pnpm scan:secrets && pnpm typecheck && pnpm lint && pnpm test && pnpm audit --audit-level high"
   },

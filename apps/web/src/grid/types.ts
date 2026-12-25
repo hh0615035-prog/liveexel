@@ -47,6 +47,8 @@ export interface CellMark {
   readonly server: boolean;
   /** Set while the cell's recompute flash shows: a new number starts it again. */
   readonly flash?: number;
+  /** Its source failed several runs in a row since then (UTC ISO): the cell says so. */
+  readonly unavailableSince?: string;
 }
 
 /** Reads the mark of a cell; undefined: a plain cell. */

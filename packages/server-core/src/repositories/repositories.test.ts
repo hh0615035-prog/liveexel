@@ -69,6 +69,8 @@ const sealed = {
 const RETURNED = {
   id: 'returned',
   schema_version: 1,
+  values_version: 0,
+  bumped: 0,
   name: 'S',
   key_version: 1,
   created_at: new Date(0),
@@ -105,6 +107,8 @@ const callEveryMethod = async (who: Actor) => {
   await workbooks.listWorkbooks(who);
   await workbooks.createWorkbook(who, SEED_WORKBOOK);
   await workbooks.loadWorkbook(who, SEED_WORKBOOK.id);
+  await workbooks.loadWorkbookState(who, SEED_WORKBOOK.id);
+  await workbooks.loadWorkbookValues(who, SEED_WORKBOOK.id, 0);
   await workbooks.saveWorkbookParts(who, SEED_WORKBOOK, next).catch(() => undefined);
   await workbooks.deleteWorkbook(who, SEED_WORKBOOK.id);
   const workspaces = createWorkspaceRepository(db);
@@ -152,6 +156,7 @@ describe('every repository statement', () => {
         'DELETE FROM value_chunks',
         'DELETE FROM cell_schemas',
         'UPDATE workbooks w',
+        'WITH u AS',
       ]),
     );
     for (const statement of statements) {

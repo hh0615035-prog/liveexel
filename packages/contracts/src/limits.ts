@@ -263,3 +263,38 @@ export const maxProxyUrlLength = 2_048;
  * response is cut and cannot be saved as the block's recorded sample.
  */
 export const maxProxyPreviewBytes = 64 * 1024;
+
+// Worker (P35): scheduled runs of live cells, through a Postgres queue.
+
+/** How often the worker looks for due cells, in seconds (the same as the shortest schedule). */
+export const workerPollSeconds = pollIntervalSeconds;
+
+/** Precision of the clock input of server runs: the time a run sees is cut to the minute. */
+export const clockPrecisionMillis = 60_000;
+
+/** Consecutive failed runs of a cell's external source before it shows as unavailable. */
+export const failuresBeforeUnavailable = 3;
+
+/** Most cell jobs one worker runs at the same time (identical requests among them are pooled). */
+export const workerBatchSize = 20;
+
+/** Times a failed cell job is tried again by the queue before it is given up. */
+export const workerJobRetries = 3;
+
+/**
+ * Times the worker writes a run's result again when other values of the workbook changed first
+ * (the values are recomputed on the new state, without calling the APIs again).
+ */
+export const maxValueWriteAttempts = 3;
+
+/** How long a graceful shutdown waits for running jobs, in milliseconds. */
+export const workerShutdownMillis = 30_000;
+
+/** Request log rows older than this many days are deleted by the daily clean-up. */
+export const requestLogRetentionDays = 30;
+
+/** Security log rows older than this many days are deleted by the daily clean-up. */
+export const securityLogRetentionDays = 365;
+
+/** How often an open workbook in the browser asks the server for changed values, in milliseconds. */
+export const valuesPollMillis = 5_000;

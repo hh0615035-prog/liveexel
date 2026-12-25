@@ -87,3 +87,25 @@ describe('workbooks API', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'badResponse' } });
   });
 });
+
+describe('workbook values API', () => {
+  it('asks for the values changed since a values version', async () => {
+    const { api, calls } = answering({
+      valuesVersion: 7,
+      revision: 2,
+      cells: [
+        {
+          cellId: 'rate',
+          value: { type: 'number', value: '1.5' },
+          errors: ['TIMEOUT'],
+          unavailableSince: '2026-12-25T10:00:00.000Z',
+        },
+      ],
+    });
+    const result = await api.values(ID, 5);
+    expect(result).toMatchObject({ ok: true, data: { valuesVersion: 7, revision: 2 } });
+    expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+      ['GET', `${BASE}/workbooks/wb_1/values?since=5`],
+    ]);
+  });
+});

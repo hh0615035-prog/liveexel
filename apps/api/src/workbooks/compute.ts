@@ -53,12 +53,27 @@ export type WorkbookProblem =
 /** What the recompute reported about cells: the response data besides the revision. */
 export type CellReport = Omit<WorkbookOperationsResult, 'revision'>;
 
+/** What the recompute found about one recomputed live cell (a cell with a schema). */
+export interface LiveCellRun {
+  readonly tableId: TableId;
+  readonly cellId: CellId;
+  /**
+   * Its error codes, sorted (empty: it computed). Absent for a pending cell: it keeps the errors
+   * of its last run by the worker until the worker runs it again.
+   */
+  readonly errors?: readonly string[];
+  /** It waits for an external result (httpGet): the worker should run it. */
+  readonly requestRun: boolean;
+}
+
 export type ComputeResult =
   | {
       readonly ok: true;
       /** The workbook with the server's values; its revision is unchanged. */
       readonly workbook: Workbook;
       readonly report: CellReport;
+      /** Every recomputed live cell, sorted by cell ID. */
+      readonly runs: readonly LiveCellRun[];
     }
   | { readonly ok: false; readonly problem: WorkbookProblem };
 
@@ -126,6 +141,8 @@ export const recomputeAndStore = (
   const stored = cellsById(workbook);
   const errors: CellReport['errors'][number][] = [];
   const pending: CellId[] = [];
+  const runs: LiveCellRun[] = [];
+  const directlyChanged = new Set(changed);
   for (const id of result.order) {
     const outcome = Object.hasOwn(result.cells, id) ? result.cells[id] : undefined;
     const place = stored.get(id);
@@ -152,6 +169,16 @@ export const recomputeAndStore = (
       else codes.push(VALUE_NOT_STORED);
     }
     if (codes.length > 0) errors.push({ cellId: id, codes });
+    if (place.cell.schema !== undefined) {
+      // A pending cell runs when the change was its own or it follows its dependencies.
+      const follows =
+        directlyChanged.has(id) || place.cell.settings?.triggerOnDependencyChange !== false;
+      runs.push(
+        outcome.pending
+          ? { tableId: place.tableId, cellId: id, requestRun: follows }
+          : { tableId: place.tableId, cellId: id, errors: codes, requestRun: false },
+      );
+    }
   }
 
   const limit = limitProblem(next);
@@ -169,6 +196,7 @@ export const recomputeAndStore = (
     ok: true,
     workbook: next,
     report: { values, errors, pending: pending.sort(compareIds) },
+    runs: runs.sort((a, b) => compareIds(a.cellId, b.cellId)),
   };
 };
 

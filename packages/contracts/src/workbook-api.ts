@@ -96,3 +96,49 @@ export const WorkbookOperationsResult = z
   })
   .strict();
 export type WorkbookOperationsResult = z.infer<typeof WorkbookOperationsResult>;
+
+/** Most significant `since` of `GET /workbooks/:id/values` (values_version is a 32-bit integer). */
+const MAX_VALUES_VERSION = 2_147_483_647;
+
+/** A values version: how many times a workbook's values changed. */
+export const ValuesVersion = z.int().min(0).max(MAX_VALUES_VERSION);
+
+/**
+ * The `since` query parameter of `GET /workbooks/:id/values`: the values version the client has,
+ * as digits (0: it has none, so every live cell that ever changed comes back).
+ */
+export const ValuesSinceParam = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,9})$/)
+  .transform(Number)
+  .pipe(ValuesVersion);
+
+/** One live cell whose value or errors changed: what the server has for it now. */
+export const ServerCellState = z
+  .object({
+    cellId: CellId,
+    /** The server's value: the last good value when the cell has errors. */
+    value: CellValue,
+    /** Error codes of the cell's last run, sorted; empty when it did not fail. */
+    errors: z.array(CellErrorCode),
+    /**
+     * Since when the cell's external source fails, once it failed failuresBeforeUnavailable runs
+     * in a row; null otherwise. The cell shows "unavailable since HH:MM".
+     */
+    unavailableSince: UtcDateTime.nullable(),
+  })
+  .strict();
+export type ServerCellState = z.infer<typeof ServerCellState>;
+
+/** Response data of `GET /workbooks/:id/values?since=N`: changed values and errors only. */
+export const WorkbookValues = z
+  .object({
+    /** The workbook's values version now: ask with it next time. */
+    valuesVersion: ValuesVersion,
+    /** The workbook's revision now (user and structural changes). */
+    revision: z.int().min(0),
+    /** Live cells whose value or errors changed after `since`, sorted by cell ID. */
+    cells: z.array(ServerCellState),
+  })
+  .strict();
+export type WorkbookValues = z.infer<typeof WorkbookValues>;

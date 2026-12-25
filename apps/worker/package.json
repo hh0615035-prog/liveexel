@@ -13,11 +13,16 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "node --env-file-if-exists=../../.env dist/main.js"
   },
   "dependencies": {
     "@livetables/contracts": "workspace:*",
-    "@livetables/logger": "workspace:*"
+    "@livetables/engine": "workspace:*",
+    "@livetables/logger": "workspace:*",
+    "@livetables/server-core": "workspace:*",
+    "pg-boss": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

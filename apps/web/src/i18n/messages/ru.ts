@@ -224,6 +224,44 @@ export const ru: Messages = {
   'error.copyRequestId': 'Копировать ID запроса',
   'error.copied': 'ID запроса скопирован.',
   'error.copyFailed': 'Не удалось скопировать. Выделите ID и скопируйте его вручную.',
+  'error.network.message': 'Не удалось связаться с сервером.',
+  'error.network.action':
+    'Проверьте подключение к интернету и попробуйте ещё раз. Если ошибка повторяется, возможно, сервер недоступен.',
+  'error.badResponse.message': 'Сервер прислал ответ, который приложение не смогло прочитать.',
+  'error.badResponse.action':
+    'Перезагрузите страницу и попробуйте ещё раз. Если ошибка повторяется, напишите в поддержку и укажите ID запроса.',
+  'error.csrf.action': 'Перезагрузите страницу и попробуйте ещё раз.',
+  'error.emailTaken.action':
+    'Войдите в аккаунт, которому принадлежит этот адрес, или укажите другой адрес.',
+
+  // Messages the API sends (its error envelope's message keys).
+  'errors.auth.required': 'Вы не вошли в систему, или ваш сеанс закончился.',
+  'errors.auth.blocked': 'Ваш доступ к этому рабочему пространству заблокирован.',
+  'errors.auth.forbidden': 'Ваша роль не позволяет это сделать.',
+  'errors.auth.emailTaken': 'Этот адрес электронной почты уже принадлежит другому аккаунту.',
+  'errors.csrf.invalid': 'Запрос заблокирован в целях безопасности.',
+
+  'login.title': 'Вход',
+  'login.intro': 'Войдите, чтобы открыть своё рабочее пространство.',
+  'login.sso': 'Войти через единый вход (SSO)',
+  'login.twoFactor':
+    'Двухфакторная аутентификация, если её использует ваша организация, проходит на её странице входа.',
+  'login.dev.title': 'Вход для разработки',
+  'login.dev.warning':
+    'Только для локальной разработки: вход по адресу электронной почты, без пароля.',
+  'login.dev.email': 'Адрес электронной почты',
+  'login.dev.displayName': 'Отображаемое имя (необязательно)',
+  'login.dev.submit': 'Войти',
+  'login.dev.signingIn': 'Выполняется вход…',
+  'login.dev.emailInvalid': 'Введите правильный адрес электронной почты, например ada@example.com.',
+  'login.dev.nameTooLong': 'Не больше {max} символов.',
+  'session.checking': 'Проверяем ваш сеанс…',
+  'session.dismiss': 'Закрыть',
+  'menu.signOut': 'Выйти',
+  'role.admin': 'Администратор',
+  'role.member': 'Участник',
+  'role.viewer': 'Читатель',
+  'account.roleInWorkspace': '{role} в пространстве «{workspace}»',
 
   'grid.rowNumber': 'Строка',
   'grid.value.true': 'ИСТИНА',

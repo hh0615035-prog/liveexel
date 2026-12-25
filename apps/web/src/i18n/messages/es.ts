@@ -225,6 +225,43 @@ export const es: Messages = {
   'error.copyRequestId': 'Copiar ID de solicitud',
   'error.copied': 'ID de solicitud copiado.',
   'error.copyFailed': 'No se pudo copiar. Selecciona el ID y cópialo a mano.',
+  'error.network.message': 'No se pudo conectar con el servidor.',
+  'error.network.action':
+    'Comprueba tu conexión a internet e inténtalo de nuevo. Si sigue ocurriendo, puede que el servidor no esté disponible.',
+  'error.badResponse.message': 'El servidor envió una respuesta que la aplicación no pudo leer.',
+  'error.badResponse.action':
+    'Recarga la página e inténtalo de nuevo. Si sigue ocurriendo, contacta con soporte e indica el ID de solicitud.',
+  'error.csrf.action': 'Recarga la página e inténtalo de nuevo.',
+  'error.emailTaken.action': 'Inicia sesión con la cuenta que usa esta dirección, o usa otra.',
+
+  // Messages the API sends (its error envelope's message keys).
+  'errors.auth.required': 'No has iniciado sesión o tu sesión ha terminado.',
+  'errors.auth.blocked': 'Tu acceso a este espacio de trabajo está bloqueado.',
+  'errors.auth.forbidden': 'Tu rol no permite hacer esto.',
+  'errors.auth.emailTaken': 'Esta dirección de correo ya pertenece a otra cuenta.',
+  'errors.csrf.invalid': 'La solicitud se bloqueó por seguridad.',
+
+  'login.title': 'Iniciar sesión',
+  'login.intro': 'Inicia sesión para abrir tu espacio de trabajo.',
+  'login.sso': 'Iniciar sesión con inicio de sesión único',
+  'login.twoFactor':
+    'La autenticación en dos pasos, si tu organización la usa, se hace en su página de inicio de sesión.',
+  'login.dev.title': 'Inicio de sesión de desarrollo',
+  'login.dev.warning':
+    'Solo para desarrollo local: inicia sesión con una dirección de correo, sin contraseña.',
+  'login.dev.email': 'Dirección de correo',
+  'login.dev.displayName': 'Nombre visible (opcional)',
+  'login.dev.submit': 'Entrar',
+  'login.dev.signingIn': 'Iniciando sesión…',
+  'login.dev.emailInvalid': 'Escribe una dirección de correo válida, como ada@example.com.',
+  'login.dev.nameTooLong': 'Usa como máximo {max} caracteres.',
+  'session.checking': 'Comprobando tu sesión…',
+  'session.dismiss': 'Cerrar',
+  'menu.signOut': 'Cerrar sesión',
+  'role.admin': 'Administrador',
+  'role.member': 'Miembro',
+  'role.viewer': 'Lector',
+  'account.roleInWorkspace': '{role} en {workspace}',
 
   'grid.rowNumber': 'Fila',
   'grid.value.true': 'VERDADERO',

@@ -310,6 +310,39 @@ describe('parseWebEnv', () => {
     expect(error.message).not.toContain('sk_live_abc');
     expect(error.message).not.toContain('tok_123');
   });
+
+  it.each([
+    ['http://localhost:8787', 'http://localhost:8787'],
+    ['https://api.example.com/', 'https://api.example.com'],
+    ['https://example.com/api//', 'https://example.com/api'],
+  ])('reads the API URL %s as %s', (value, expected) => {
+    expect(parseWebEnv({ VITE_PUBLIC_API_URL: value }).VITE_PUBLIC_API_URL).toBe(expected);
+  });
+
+  it('leaves the API URL out when it is unset or empty', () => {
+    expect(parseWebEnv({}).VITE_PUBLIC_API_URL).toBeUndefined();
+    expect(parseWebEnv({ VITE_PUBLIC_API_URL: '' }).VITE_PUBLIC_API_URL).toBeUndefined();
+  });
+
+  it.each([
+    'api.example.com',
+    'ftp://api.example.com',
+    'javascript:alert(1)',
+    'https://user:pass@api.example.com',
+    'https://api.example.com/?x=1',
+    'https://api.example.com/?',
+    'https://api.example.com/#top',
+  ])('rejects the API URL %s without printing it', (value) => {
+    const error = envError(() => parseWebEnv({ VITE_PUBLIC_API_URL: value }));
+    expect(error.problems).toEqual([
+      {
+        name: 'VITE_PUBLIC_API_URL',
+        problem: 'invalid',
+        expected: 'an http(s) URL without user name, query or fragment',
+      },
+    ]);
+    expect(error.message).not.toContain(value);
+  });
 });
 
 describe('loadEnvOrExit', () => {

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { PUBLIC_CLIENT_ENV_PREFIX } from '../packages/contracts/src/env.js';
+import { PUBLIC_CLIENT_ENV_PREFIX, WebEnv } from '../packages/contracts/src/env.js';
 import { serverEnvNames } from '../packages/contracts/src/server-env.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -78,6 +78,11 @@ describe('.env.example', () => {
   it('lists every server variable exactly once', () => {
     const server = names.filter((name) => !name.startsWith(PUBLIC_CLIENT_ENV_PREFIX));
     expect([...server].sort()).toEqual([...serverEnvNames].sort());
+  });
+
+  it('lists every browser variable exactly once', () => {
+    const browser = names.filter((name) => name.startsWith(PUBLIC_CLIENT_ENV_PREFIX));
+    expect([...browser].sort()).toEqual(Object.keys(WebEnv.shape).sort());
   });
 
   it('has no VITE_ variable without the public prefix', () => {

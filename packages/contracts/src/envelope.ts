@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { RequestId } from './ids.js';
 import { maxMessageKeyLength } from './limits.js';
 
+/**
+ * Response header carrying the server-generated request ID of every API response, the same ID as
+ * the envelope's `requestId` (readable by allowed browser origins).
+ */
+export const REQUEST_ID_HEADER = 'X-Request-Id';
+
 /** Closed set of API error codes. Adding a code is a contract change. */
 export const ErrorCode = z.enum([
   'VALIDATION',

@@ -143,6 +143,12 @@ export const maxCanvasZoom = 4;
 export const browserSaveDelayMillis = 500;
 
 /**
+ * How long the browser waits for one API request (apps/web's API client) before reporting that
+ * the server cannot be reached, in milliseconds.
+ */
+export const apiRequestTimeoutMillis = 30_000;
+
+/**
  * Most flow arrows the canvas draws one by one. With more in view, it bundles them: the arrows
  * between the same two tables become one trunk with a count.
  */

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { FetchFunction } from '../api/client.js';
+import { createSessionSetup } from './setup.js';
+import { SESSION } from './testing.js';
+
+const recordingFetch = (body: unknown, status = 200) => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetch: FetchFunction = (url, init) => {
+    calls.push({ url, init });
+    return Promise.resolve(new Response(JSON.stringify(body), { status }));
+  };
+  return { fetch, calls };
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('createSessionSetup', () => {
+  it('has no sign-in without an API URL, and calls nothing', () => {
+    const { fetch, calls } = recordingFetch({});
+    expect(createSessionSetup({ apiUrl: undefined, fetch, devLogin: true })).toBeUndefined();
+    expect(calls).toEqual([]);
+  });
+
+  it('asks the API who is signed in at once', async () => {
+    const { fetch, calls } = recordingFetch({ data: SESSION, requestId: 'req_1' });
+    const setup = createSessionSetup({ apiUrl: 'http://localhost:8787', fetch, devLogin: false });
+    expect(setup?.loginUrl).toBe('http://localhost:8787/auth/login');
+    expect(setup?.devLogin).toBe(false);
+    expect(setup?.store.getState()).toEqual({ status: 'checking' });
+    expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+      ['GET', 'http://localhost:8787/auth/session'],
+    ]);
+    await settle();
+    expect(setup?.store.getState()).toMatchObject({
+      status: 'signedIn',
+      current: { role: 'admin' },
+    });
+  });
+
+  it('shows the login page when the API has no session', async () => {
+    const { fetch } = recordingFetch(
+      { error: { code: 'UNAUTHENTICATED', message: 'errors.auth.required', requestId: 'req_1' } },
+      401,
+    );
+    const setup = createSessionSetup({ apiUrl: 'http://localhost:8787', fetch, devLogin: true });
+    await settle();
+    expect(setup?.store.getState()).toEqual({ status: 'signedOut', pending: false });
+  });
+});

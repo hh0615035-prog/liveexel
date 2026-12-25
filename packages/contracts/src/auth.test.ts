@@ -4,6 +4,7 @@ import {
   ChangeRoleRequest,
   DevLoginRequest,
   EmailAddress,
+  LogoutResult,
   MemberInfo,
   MemberList,
   SessionInfo,
@@ -73,6 +74,12 @@ describe('auth request and response shapes', () => {
     expect(MemberInfo.parse(member)).toEqual(member);
     expect(MemberInfo.safeParse({ ...member, email: 'bob@example.com' }).success).toBe(false);
     expect(MemberList.parse({ members: [member] })).toEqual({ members: [member] });
+  });
+
+  it('confirms a logout and nothing else', () => {
+    expect(LogoutResult.parse({ signedOut: true })).toEqual({ signedOut: true });
+    expect(LogoutResult.safeParse({ signedOut: false }).success).toBe(false);
+    expect(LogoutResult.safeParse({ signedOut: true, extra: 1 }).success).toBe(false);
   });
 });
 

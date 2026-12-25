@@ -35,6 +35,40 @@ describe('describeError', () => {
     expect(describeError(apiError('CONFLICT')).message).toBe('error.conflict.message');
   });
 
+  it.each([
+    ['UNAUTHENTICATED', 'errors.auth.required', 'error.unauthenticated.action'],
+    ['FORBIDDEN', 'errors.auth.blocked', 'error.forbidden.action'],
+    ['FORBIDDEN', 'errors.auth.forbidden', 'error.forbidden.action'],
+    ['FORBIDDEN', 'errors.csrf.invalid', 'error.csrf.action'],
+    ['CONFLICT', 'errors.auth.emailTaken', 'error.emailTaken.action'],
+  ])('describes the sign-in error %s %s with its own text', (code, message, action) => {
+    expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
+      code,
+      message,
+      action,
+    });
+  });
+
+  it('describes a request that got no answer', () => {
+    expect(describeError({ kind: 'network' })).toEqual({
+      code: 'NETWORK',
+      message: 'error.network.message',
+      action: 'error.network.action',
+      params: {},
+    });
+  });
+
+  it('describes an answer without an envelope, keeping only the request ID', () => {
+    expect(describeError({ kind: 'badResponse', status: 502, requestId: 'req_9' })).toEqual({
+      code: 'BAD_RESPONSE',
+      message: 'error.badResponse.message',
+      action: 'error.badResponse.action',
+      params: {},
+      requestId: 'req_9',
+    });
+    expect(describeError({ kind: 'badResponse', status: 200 })).not.toHaveProperty('requestId');
+  });
+
   it('keeps only scalar details, as placeholder values', () => {
     const described = describeError(
       apiError('VALIDATION', {
@@ -64,6 +98,15 @@ describe('describeError', () => {
     ['a raw-text message', apiError('INTERNAL', { message: 'Database exploded at row 12' })],
     ['extra fields', apiError('INTERNAL', { stack: 'at db.ts:1' })],
     ['a success envelope', { data: { ok: true }, requestId: 'req_1' }],
+    ['a network failure with extra fields', { kind: 'network', detail: 'ECONNREFUSED' }],
+    ['a bad response without a status', { kind: 'badResponse' }],
+    ['a bad response with a fractional status', { kind: 'badResponse', status: 1.5 }],
+    [
+      'a bad response with a bad request ID',
+      { kind: 'badResponse', status: 502, requestId: '<b>' },
+    ],
+    ['a bad response with its body', { kind: 'badResponse', status: 502, body: '<html>' }],
+    ['an unknown failure kind', { kind: 'timeout' }],
   ])('describes %s as UNKNOWN, with nothing from it', (_name, failure) => {
     expect(describeError(failure)).toEqual({
       code: 'UNKNOWN',
@@ -75,9 +118,14 @@ describe('describeError', () => {
 });
 
 describe('error texts', () => {
-  it('cover every contract error code, plus UNKNOWN', () => {
+  it('cover every contract error code, the client failures, plus UNKNOWN', () => {
     expect(Object.keys(ERROR_TEXT).sort()).toEqual([...DISPLAY_ERROR_CODES].sort());
-    expect(DISPLAY_ERROR_CODES).toEqual([...ErrorCode.options, 'UNKNOWN']);
+    expect(DISPLAY_ERROR_CODES).toEqual([
+      ...ErrorCode.options,
+      'NETWORK',
+      'BAD_RESPONSE',
+      'UNKNOWN',
+    ]);
   });
 
   it('give each code its own message and action', () => {
@@ -96,8 +144,9 @@ describe('error texts', () => {
     }
   });
 
-  it('point to support with the request ID for internal errors', () => {
+  it('point to support with the request ID for internal errors and bad answers', () => {
     expect(translate('en', ERROR_TEXT.INTERNAL.action)).toContain('request ID');
+    expect(translate('en', ERROR_TEXT.BAD_RESPONSE.action)).toContain('request ID');
   });
 });
 

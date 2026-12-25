@@ -1753,3 +1753,91 @@ kbd {
   -webkit-line-clamp: 8;
   line-clamp: 8;
 }
+
+/* ---- Sign-in ------------------------------------------------------------------------------ */
+
+/* The login page, and the session check and its error, fill the whole app (all grid rows). */
+.session-screen {
+  display: grid;
+  grid-row: 1 / -1;
+  place-items: center;
+  min-height: 100%;
+  padding: var(--space-6);
+  overflow: auto;
+}
+.login__panel {
+  display: grid;
+  gap: var(--space-3);
+  width: min(400px, 100%);
+  padding: var(--space-8);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-raised);
+}
+.login__panel p {
+  margin: 0;
+}
+.login__brand {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+.login__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.login__intro,
+.login__note {
+  color: var(--color-text-muted);
+}
+.login__sso {
+  text-decoration: none;
+}
+.login__dev {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+.login__dev-title {
+  margin: 0;
+  font-size: var(--font-ui-size);
+}
+/* A warning in words and weight, not color alone. */
+.login__warning {
+  color: var(--color-status-warn);
+  font-weight: 600;
+}
+
+/* Who is signed in, beside the top bar's buttons. */
+.top-bar__account {
+  display: grid;
+  margin: 0;
+  text-align: right;
+  line-height: 1.2;
+}
+.top-bar__user {
+  font-weight: 600;
+}
+.top-bar__role {
+  color: var(--color-text-muted);
+  font-size: var(--font-small-size);
+}
+
+/* A failed sign-out: over the app, without moving its layout. */
+.session-alert {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 20;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: min(360px, calc(100vw - var(--space-8)));
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-status-error);
+  border-radius: var(--radius-large);
+  box-shadow: var(--shadow-raised);
+}

@@ -27,6 +27,7 @@ describe('limits', () => {
         'minCanvasZoom',
         'maxCanvasZoom',
         'browserSaveDelayMillis',
+        'apiRequestTimeoutMillis',
         'maxOpenFlowArrows',
         'maxTerminalEntries',
         'maxCpuCoresWithoutAnimations',
@@ -122,5 +123,10 @@ describe('limits', () => {
     expect(limits.oidcRequestTimeoutMillis).toBeLessThan(limits.loginFlowLifetimeSeconds * 1000);
     // 32 characters of a random base64 secret carry far more than 128 bits.
     expect(limits.minSessionSecretLength).toBeGreaterThanOrEqual(32);
+  });
+
+  it('lets a browser API request wait longer than the API waits for the identity provider', () => {
+    expect(Number.isSafeInteger(limits.apiRequestTimeoutMillis)).toBe(true);
+    expect(limits.apiRequestTimeoutMillis).toBeGreaterThan(limits.oidcRequestTimeoutMillis);
   });
 });

@@ -1,0 +1,44 @@
+import { createContext, useContext, type ReactNode } from 'react';
+import { useStore } from 'zustand';
+import { CHECKING, type SessionState, type SessionStore } from './session-store.js';
+
+/** Sign-in as the app uses it: the session store and how the login page can sign in. */
+export interface SessionSetup {
+  readonly store: SessionStore;
+  /** The API's single sign-on start (GET /auth/login), followed as a plain link. */
+  readonly loginUrl: string;
+  /** Offers the development login (development builds only). */
+  readonly devLogin: boolean;
+}
+
+const SessionContext = createContext<SessionSetup | undefined>(undefined);
+
+/** Makes sign-in available to the components inside. */
+export function SessionProvider({
+  setup,
+  children,
+}: {
+  readonly setup: SessionSetup;
+  readonly children: ReactNode;
+}) {
+  return <SessionContext.Provider value={setup}>{children}</SessionContext.Provider>;
+}
+
+/** Sign-in, or undefined when the app runs without an API (no sign-in at all). */
+export const useOptionalSession = (): SessionSetup | undefined => useContext(SessionContext);
+
+type ReadableSessionStore = Pick<SessionStore, 'getState' | 'getInitialState' | 'subscribe'>;
+
+/** Read when there is no session store, so the hooks run in the same order either way. */
+const NO_STORE: ReadableSessionStore = {
+  getState: () => CHECKING,
+  getInitialState: () => CHECKING,
+  subscribe: () => () => undefined,
+};
+
+/** The session state, or undefined without sign-in; re-renders when it changes. */
+export const useSessionState = (): SessionState | undefined => {
+  const store: ReadableSessionStore | undefined = useOptionalSession()?.store;
+  const state = useStore(store ?? NO_STORE);
+  return store === undefined ? undefined : state;
+};

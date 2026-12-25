@@ -1,8 +1,8 @@
-import { RequestId, newId, type IdGenerator } from '@livetables/contracts';
+import { REQUEST_ID_HEADER, RequestId, newId, type IdGenerator } from '@livetables/contracts';
 import { createMiddleware } from 'hono/factory';
 import type { AppEnv } from '../app-env.js';
 
-export const REQUEST_ID_HEADER = 'X-Request-Id';
+export { REQUEST_ID_HEADER };
 
 /**
  * Gives every request a fresh server-generated ID (a client-sent X-Request-Id is ignored, so it

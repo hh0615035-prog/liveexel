@@ -4,6 +4,7 @@ import {
   ErrorCode,
   ErrorEnvelope,
   MessageKey,
+  REQUEST_ID_HEADER,
   httpStatusByErrorCode,
   makeError,
   makeSuccess,
@@ -15,6 +16,12 @@ import { maxMessageKeyLength } from './limits.js';
 
 const requestId = RequestId.parse('req_1');
 const Item = z.object({ id: z.string(), count: z.int() }).strict();
+
+describe('REQUEST_ID_HEADER', () => {
+  it('names the response header that carries the request ID', () => {
+    expect(REQUEST_ID_HEADER).toBe('X-Request-Id');
+  });
+});
 
 describe('ErrorCode', () => {
   it('is the closed set from the spec', () => {

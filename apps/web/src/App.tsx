@@ -12,6 +12,8 @@ import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf } from './routes.js';
 import { SchemaDraftsProvider } from './schema-editor/context.js';
+import { SessionGate } from './session/SessionGate.js';
+import { SessionProvider, type SessionSetup } from './session/SessionProvider.js';
 import {
   createSchemaDrafts,
   keepDrafts,
@@ -54,6 +56,11 @@ export interface AppProps {
   readonly newId?: IdGenerator;
   /** Starts the engine's worker (a Web Worker in the browser; none on the server). */
   readonly createWorker?: WorkerFactory;
+  /**
+   * Sign-in through the API: every page then needs a session, and the login page shows without
+   * one. Absent (no API configured): no sign-in.
+   */
+  readonly session?: SessionSetup | undefined;
 }
 
 /** The open workbook's store and schema drafts, and whether it is already in storage. */
@@ -75,6 +82,7 @@ export function App({
   identity = browserIdentity,
   newId = browserIds,
   createWorker = browserWorker,
+  session,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [maker] = useState(() => ({ identity, newId }));
@@ -170,6 +178,20 @@ export function App({
       motion={motion}
     />
   );
+  const page =
+    route === 'design' ? (
+      <DesignPage preferences={preferences} />
+    ) : open === undefined ? (
+      shell
+    ) : (
+      <WorkbookProvider store={open.store}>
+        <SchemaDraftsProvider drafts={open.drafts}>
+          <EvaluationProvider store={open.store} createWorker={createWorker}>
+            {shell}
+          </EvaluationProvider>
+        </SchemaDraftsProvider>
+      </WorkbookProvider>
+    );
   return (
     <I18nProvider locale={locale}>
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
@@ -178,18 +200,12 @@ export function App({
           {...preferenceAttributes(preferences)}
           data-animations={motion.animate ? 'on' : 'off'}
         >
-          {route === 'design' ? (
-            <DesignPage preferences={preferences} />
-          ) : open === undefined ? (
-            shell
+          {session === undefined ? (
+            page
           ) : (
-            <WorkbookProvider store={open.store}>
-              <SchemaDraftsProvider drafts={open.drafts}>
-                <EvaluationProvider store={open.store} createWorker={createWorker}>
-                  {shell}
-                </EvaluationProvider>
-              </SchemaDraftsProvider>
-            </WorkbookProvider>
+            <SessionProvider setup={session}>
+              <SessionGate>{page}</SessionGate>
+            </SessionProvider>
           )}
         </div>
       </TooltipProvider>

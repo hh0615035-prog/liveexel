@@ -221,6 +221,43 @@ export const en = {
   'error.copyRequestId': 'Copy request ID',
   'error.copied': 'Request ID copied.',
   'error.copyFailed': 'Could not copy. Select the ID and copy it by hand.',
+  'error.network.message': 'Could not reach the server.',
+  'error.network.action':
+    'Check your internet connection, then try again. If it keeps happening, the server may be down.',
+  'error.badResponse.message': 'The server sent an answer the app could not read.',
+  'error.badResponse.action':
+    'Reload the page and try again. If it keeps happening, contact support with the request ID.',
+  'error.csrf.action': 'Reload the page, then try again.',
+  'error.emailTaken.action': 'Sign in with the account that uses this address, or use another one.',
+
+  // Messages the API sends (its error envelope's message keys).
+  'errors.auth.required': 'You are not signed in, or your session has ended.',
+  'errors.auth.blocked': 'Your access to this workspace is blocked.',
+  'errors.auth.forbidden': 'Your role does not allow this.',
+  'errors.auth.emailTaken': 'This email address already belongs to another account.',
+  'errors.csrf.invalid': 'The request was blocked as a safety measure.',
+
+  'login.title': 'Sign in',
+  'login.intro': 'Sign in to open your workspace.',
+  'login.sso': 'Sign in with single sign-on',
+  'login.twoFactor':
+    'Two-factor authentication, if your organization uses it, happens on its sign-in page.',
+  'login.dev.title': 'Development login',
+  'login.dev.warning':
+    'For local development only: signs you in with an email address, without a password.',
+  'login.dev.email': 'Email address',
+  'login.dev.displayName': 'Display name (optional)',
+  'login.dev.submit': 'Sign in',
+  'login.dev.signingIn': 'Signing in…',
+  'login.dev.emailInvalid': 'Enter a valid email address, such as ada@example.com.',
+  'login.dev.nameTooLong': 'Use at most {max} characters.',
+  'session.checking': 'Checking your session…',
+  'session.dismiss': 'Dismiss',
+  'menu.signOut': 'Sign out',
+  'role.admin': 'Admin',
+  'role.member': 'Member',
+  'role.viewer': 'Viewer',
+  'account.roleInWorkspace': '{role} in {workspace}',
 
   'grid.rowNumber': 'Row',
   'grid.value.true': 'TRUE',

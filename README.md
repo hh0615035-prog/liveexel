@@ -73,7 +73,8 @@ Then, from the repository root:
    pnpm --filter @livetables/web dev
    ```
 
-   The web app does not talk to the server yet: it keeps the workbook in the browser.
+   The workbook is still kept in the browser. Sign-in is off unless `VITE_PUBLIC_API_URL` is
+   set (see "Signing in" below).
 
 ## Signing in
 
@@ -96,6 +97,17 @@ Sessions are stored in PostgreSQL (`sessions` table, only a keyed hash of the to
 an HttpOnly, Secure, SameSite=Lax cookie. Every request checks the session, the member's
 current role and whether they are blocked. Logins, logouts, role changes and blocks are written
 to `security_log`. The API has no HTTP server entry point yet, so it is exercised by its tests.
+
+### In the web app
+
+The web app signs in through the API when `VITE_PUBLIC_API_URL` is set (in `apps/web/.env`
+or the shell, not the root `.env`, for example `VITE_PUBLIC_API_URL=http://localhost:8787`).
+It then asks the API for the session at start and shows the login page without one: a
+"Sign in with single sign-on" link and, in development builds only, the development login
+form. The top bar shows the user, their role and workspace; "Sign out" is in the main menu.
+The API must be on the same site as the app (for example both on `localhost`, or
+`app.example.com` and `api.example.com`) and list the app's origin in `CORS_ALLOWED_ORIGINS`.
+Without `VITE_PUBLIC_API_URL` the app runs without sign-in, as before.
 
 ## Checks
 

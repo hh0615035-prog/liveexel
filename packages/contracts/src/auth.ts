@@ -26,6 +26,10 @@ export const DevLoginRequest = z
   .strict();
 export type DevLoginRequest = z.infer<typeof DevLoginRequest>;
 
+/** Response data of `POST /auth/logout`. */
+export const LogoutResult = z.object({ signedOut: z.literal(true) }).strict();
+export type LogoutResult = z.infer<typeof LogoutResult>;
+
 /** Response data of `GET /auth/session` and of a development login. */
 export const SessionInfo = z
   .object({

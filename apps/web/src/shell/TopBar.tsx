@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
 import { DESIGN_PATH } from '../routes.js';
+import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
+import { ROLE_LABELS, userLabel } from '../session/account.js';
+import type { CurrentUser } from '../session/session-store.js';
 import { FormDialog } from '../ui/FormDialog.js';
 import { IconButton } from '../ui/IconButton.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
@@ -44,6 +47,45 @@ function LoadedWorkbookName() {
   return <span className="top-bar__workbook">{name}</span>;
 }
 
+/** Who is signed in, and their role in which workspace (names are user data, shown as typed). */
+function Account({ current }: { readonly current: CurrentUser }) {
+  const { t } = useI18n();
+  return (
+    <p className="top-bar__account">
+      <span className="top-bar__user">{userLabel(current)}</span>
+      <span className="top-bar__role">
+        {t('account.roleInWorkspace', {
+          role: t(ROLE_LABELS[current.role]),
+          workspace: current.workspace.name,
+        })}
+      </span>
+    </p>
+  );
+}
+
+export interface MainMenuActions {
+  /** Asks whether to replace the workbook with a new one. Absent: no such entry. */
+  readonly onNewWorkbook?: (() => void) | undefined;
+  readonly onOpenSettings: () => void;
+  /** Ends the session. Absent (not signed in): no such entry. */
+  readonly onSignOut?: (() => void) | undefined;
+}
+
+/** The main menu's entries, in order. */
+export const mainMenuItems = (
+  t: Translate,
+  { onNewWorkbook, onOpenSettings, onSignOut }: MainMenuActions,
+): MenuItem[] => [
+  ...(onNewWorkbook === undefined
+    ? []
+    : [{ id: 'new-workbook', label: t('menu.newWorkbook'), onSelect: onNewWorkbook }]),
+  { id: 'settings', label: t('menu.settings'), onSelect: onOpenSettings },
+  { id: 'design', label: t('menu.designSystem'), href: DESIGN_PATH },
+  ...(onSignOut === undefined
+    ? []
+    : [{ id: 'sign-out', label: t('menu.signOut'), onSelect: onSignOut }]),
+];
+
 export interface TopBarProps {
   readonly onOpenSettings: () => void;
   /** Replaces the workbook with a new, empty one; the menu asks first. */
@@ -54,22 +96,25 @@ export interface TopBarProps {
 export function TopBar({ onOpenSettings, onNewWorkbook, saveStatus }: TopBarProps) {
   const { t } = useI18n();
   const store = useOptionalWorkbookStore();
+  const session = useOptionalSession();
+  const sessionState = useSessionState();
+  const signedIn = sessionState?.status === 'signedIn' ? sessionState : undefined;
   const [confirmNew, setConfirmNew] = useState(false);
-  const items: MenuItem[] = [
-    ...(onNewWorkbook === undefined
-      ? []
-      : [
-          {
-            id: 'new-workbook',
-            label: t('menu.newWorkbook'),
-            onSelect: () => {
-              setConfirmNew(true);
-            },
+  const items = mainMenuItems(t, {
+    onNewWorkbook:
+      onNewWorkbook === undefined
+        ? undefined
+        : () => {
+            setConfirmNew(true);
           },
-        ]),
-    { id: 'settings', label: t('menu.settings'), onSelect: onOpenSettings },
-    { id: 'design', label: t('menu.designSystem'), href: DESIGN_PATH },
-  ];
+    onOpenSettings,
+    onSignOut:
+      session === undefined || signedIn === undefined
+        ? undefined
+        : () => {
+            void session.store.logout();
+          },
+  });
   const status = saveStatus === undefined ? '' : saveStatusText(saveStatus, t);
   return (
     <header className="top-bar">
@@ -90,6 +135,7 @@ export function TopBar({ onOpenSettings, onNewWorkbook, saveStatus }: TopBarProp
         {status}
       </p>
       <div className="top-bar__actions">
+        {signedIn === undefined ? null : <Account current={signedIn.current} />}
         <IconButton label={t('topBar.settings')} icon={<SettingsIcon />} onClick={onOpenSettings} />
         <Menu trigger={<IconButton label={t('topBar.menu')} icon={<MenuIcon />} />} items={items} />
       </div>

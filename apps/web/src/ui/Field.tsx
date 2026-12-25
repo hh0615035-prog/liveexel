@@ -32,21 +32,28 @@ export function TextField({
   onChange,
   error,
   autoFocus = false,
+  type = 'text',
+  autoComplete,
 }: {
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly autoFocus?: boolean;
+  /** "email" brings the email keyboard on phones. */
+  readonly type?: 'text' | 'email';
+  /** What the browser may fill in, such as "email" or "name". */
+  readonly autoComplete?: string;
 }) {
   const id = useId();
   return (
     <FieldFrame id={id} label={label} error={error}>
       <input
         id={id}
-        type="text"
+        type={type}
         value={value}
         autoFocus={autoFocus}
+        {...(autoComplete === undefined ? {} : { autoComplete })}
         onChange={(event) => {
           onChange(event.target.value);
         }}

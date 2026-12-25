@@ -1,7 +1,8 @@
 // Turns whatever a failed request produced into something a person can read: a message and a
 // "what to do" line, both translation keys, plus the request ID for support. Only data that
-// passes the contracts envelope schema is used; anything else (raw JSON, HTML error pages,
-// thrown exceptions) becomes a generic message, so nothing raw ever reaches the screen.
+// passes the contracts envelope schema (or is exactly one of the API client's own failures) is
+// used; anything else (raw JSON, HTML error pages, thrown exceptions) becomes a generic message,
+// so nothing raw ever reaches the screen.
 import {
   ApiError,
   ErrorCode,
@@ -9,10 +10,14 @@ import {
   type ErrorDetails,
   type RequestId,
 } from '@livetables/contracts';
+import { isClientFailure, type ClientFailure } from '../api/failure.js';
 import { isMessageKey, type MessageKey, type MessageParams } from '../i18n/translate.js';
 
-/** An API error code, or UNKNOWN when there was no valid error envelope at all. */
-export type DisplayErrorCode = ErrorCode | 'UNKNOWN';
+/**
+ * An API error code; NETWORK or BAD_RESPONSE when the API client got no answer or no envelope;
+ * UNKNOWN for anything else.
+ */
+export type DisplayErrorCode = ErrorCode | 'NETWORK' | 'BAD_RESPONSE' | 'UNKNOWN';
 
 export interface DescribedError {
   readonly code: DisplayErrorCode;
@@ -48,6 +53,8 @@ export const ERROR_TEXT: Readonly<
     action: 'error.upstreamFailed.action',
   },
   INTERNAL: { message: 'error.internal.message', action: 'error.internal.action' },
+  NETWORK: { message: 'error.network.message', action: 'error.network.action' },
+  BAD_RESPONSE: { message: 'error.badResponse.message', action: 'error.badResponse.action' },
   UNKNOWN: { message: 'error.unknown.message', action: 'error.unknown.action' },
 };
 
@@ -60,29 +67,54 @@ const paramsOf = (details: ErrorDetails | undefined): MessageParams => {
   return params;
 };
 
+/** "What to do" lines for server messages whose code's general line would mislead. */
+export const SERVER_MESSAGE_ACTIONS: Readonly<Partial<Record<MessageKey, MessageKey>>> = {
+  'errors.csrf.invalid': 'error.csrf.action',
+  'errors.auth.emailTaken': 'error.emailTaken.action',
+};
+
 const fromApiError = (error: ApiError): DescribedError => {
   const text = ERROR_TEXT[error.code];
+  // The server's message key is used when the app knows it; otherwise the code's message.
+  const message = isMessageKey(error.message) ? error.message : text.message;
   return {
     code: error.code,
-    // The server's message key is used when the app knows it; otherwise the code's message.
-    message: isMessageKey(error.message) ? error.message : text.message,
-    action: text.action,
+    message,
+    action: SERVER_MESSAGE_ACTIONS[message] ?? text.action,
     params: paramsOf(error.details),
     requestId: error.requestId,
   };
 };
 
+const fromClientFailure = (failure: ClientFailure): DescribedError => {
+  if (failure.kind === 'network') return { code: 'NETWORK', ...ERROR_TEXT.NETWORK, params: {} };
+  const described: DescribedError = {
+    code: 'BAD_RESPONSE',
+    ...ERROR_TEXT.BAD_RESPONSE,
+    params: {},
+  };
+  return failure.requestId === undefined
+    ? described
+    : { ...described, requestId: failure.requestId };
+};
+
 /**
- * Describes a failure: an ApiError, a whole error envelope `{ error }`, or anything else
- * (which is described as UNKNOWN, without showing any of it).
+ * Describes a failure: an ApiError, a whole error envelope `{ error }`, one of the API client's
+ * own failures, or anything else (which is described as UNKNOWN, without showing any of it).
  */
 export const describeError = (failure: unknown): DescribedError => {
   const envelope = ErrorEnvelope.safeParse(failure);
   if (envelope.success) return fromApiError(envelope.data.error);
   const error = ApiError.safeParse(failure);
   if (error.success) return fromApiError(error.data);
+  if (isClientFailure(failure)) return fromClientFailure(failure);
   return { code: 'UNKNOWN', ...ERROR_TEXT.UNKNOWN, params: {} };
 };
 
-/** Every code the app can describe (the contract's codes, then UNKNOWN). */
-export const DISPLAY_ERROR_CODES: readonly DisplayErrorCode[] = [...ErrorCode.options, 'UNKNOWN'];
+/** Every code the app can describe (the contract's codes, the client's own, then UNKNOWN). */
+export const DISPLAY_ERROR_CODES: readonly DisplayErrorCode[] = [
+  ...ErrorCode.options,
+  'NETWORK',
+  'BAD_RESPONSE',
+  'UNKNOWN',
+];

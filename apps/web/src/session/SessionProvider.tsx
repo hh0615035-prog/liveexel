@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import type { SecretsApi } from '../api/secrets.js';
 import type { WorkbooksApi } from '../api/workbooks.js';
 import { CHECKING, type SessionState, type SessionStore } from './session-store.js';
 
@@ -12,6 +13,8 @@ export interface SessionSetup {
   readonly devLogin: boolean;
   /** The API's workbook routes, with the session's CSRF token. Absent: no server workbooks. */
   readonly workbooks?: WorkbooksApi | undefined;
+  /** The API's secret routes, with the session's CSRF token. Absent with `workbooks`. */
+  readonly secrets?: SecretsApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

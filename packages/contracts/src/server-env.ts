@@ -45,6 +45,16 @@ const originList = z
  */
 const DatabaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
 
+/**
+ * A 256-bit key for the secrets vault (AES-256-GCM), base64 or base64url: 43 characters, or 44
+ * ending in "=". Generate one with
+ * node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"
+ */
+export const SecretKey = z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/);
+
+/** Names of the vault keys: SECRET_KEY_V1, SECRET_KEY_V2, … (the number is the key version). */
+export const SECRET_KEY_NAME = /^SECRET_KEY_V([1-9][0-9]{0,5})$/;
+
 /** Variables every server process needs. */
 export const ServerEnv = z.object({
   /** Public base URL of the web app, e.g. https://app.example.com (used for links). */
@@ -55,6 +65,11 @@ export const ServerEnv = z.object({
   FEATURE_AI: featureFlag,
   /** Enables webhook triggers. */
   FEATURE_WEBHOOKS: featureFlag,
+  /**
+   * Key version 1 of the secrets vault. Later versions are SECRET_KEY_V2, SECRET_KEY_V3, … (see
+   * parseSecretKeyring); at least one version must be set. A secret: never log or send it.
+   */
+  SECRET_KEY_V1: SecretKey.optional(),
 });
 export type ServerEnv = z.infer<typeof ServerEnv>;
 
@@ -96,6 +111,46 @@ export type DatabaseEnv = z.infer<typeof DatabaseEnv>;
 /** Names of all server-only variables. */
 export const serverEnvNames = Object.keys(ApiEnv.shape) as readonly (keyof ApiEnv)[];
 
+const SECRET_KEY_HINT =
+  'a 32-byte key in base64 (43 characters, or 44 ending in "="); at least one SECRET_KEY_V<n> is required';
+
+/** The vault keys by version, and which one encrypts new secrets. */
+export interface SecretKeyring {
+  /** The highest version set: new and re-encrypted secrets use it. */
+  readonly current: number;
+  /** Every key set, by version, as base64 text. Old versions decrypt secrets not rotated yet. */
+  readonly keys: ReadonlyMap<number, string>;
+}
+
+/** The vault keys in `vars` and the problems with them (no values). */
+const readSecretKeys = (
+  vars: Readonly<Record<string, string>>,
+): { readonly keys: Map<number, string>; readonly problems: EnvProblem[] } => {
+  const keys = new Map<number, string>();
+  const problems: EnvProblem[] = [];
+  for (const [name, value] of Object.entries(vars)) {
+    const match = SECRET_KEY_NAME.exec(name);
+    if (match === null) continue;
+    if (SecretKey.safeParse(value).success) keys.set(Number(match[1]), value);
+    else problems.push({ name, problem: 'invalid', expected: SECRET_KEY_HINT });
+  }
+  if (keys.size === 0 && problems.length === 0) {
+    problems.push({ name: 'SECRET_KEY_V1', problem: 'missing', expected: SECRET_KEY_HINT });
+  }
+  return { keys, problems };
+};
+
+/**
+ * The secrets vault keys: every SECRET_KEY_V<n> that is set. The highest version encrypts; the
+ * others only decrypt secrets that the rotation command has not re-encrypted yet.
+ * @throws EnvValidationError when none is set or one is not a 32-byte base64 key.
+ */
+export const parseSecretKeyring = (source: EnvSource): SecretKeyring => {
+  const { keys, problems } = readSecretKeys(presentStrings(source));
+  if (problems.length > 0) throw new EnvValidationError(problems);
+  return { current: Math.max(...keys.keys()), keys };
+};
+
 /** What each server variable must look like, for error messages. Never includes values. */
 const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   PUBLIC_APP_URL: 'an http(s) URL',
@@ -112,21 +167,38 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   OIDC_REDIRECT_URI:
     'the http(s) URL of the API route /auth/callback (required unless NODE_ENV=development)',
   SESSION_SECRET: `at least ${String(minSessionSecretLength)} random characters`,
+  SECRET_KEY_V1: SECRET_KEY_HINT,
 };
 
+const byName = (a: EnvProblem, b: EnvProblem) => (a.name < b.name ? -1 : 1);
+
+/** Problems of the vault keys not reported by the schema already (SECRET_KEY_V1 is in it). */
+const extraKeyProblems = (
+  vars: Readonly<Record<string, string>>,
+  reported: readonly EnvProblem[],
+): EnvProblem[] =>
+  readSecretKeys(vars).problems.filter(
+    (problem) => !reported.some((other) => other.name === problem.name),
+  );
+
 const parseWith =
-  <S extends z.ZodObject>(schema: S) =>
+  <S extends z.ZodObject>(schema: S, withKeys: boolean) =>
   (source: EnvSource): z.output<S> => {
-    const { data, problems } = validateEnv(schema, presentStrings(source), serverEnvHints);
-    if (data === undefined || problems.length > 0) throw new EnvValidationError(problems);
+    const vars = presentStrings(source);
+    const { data, problems } = validateEnv(schema, vars, serverEnvHints);
+    const all = withKeys
+      ? [...problems, ...extraKeyProblems(vars, problems)].sort(byName)
+      : problems;
+    if (data === undefined || all.length > 0) throw new EnvValidationError(all);
     return data;
   };
 
 /**
- * Validates the variables every server process needs (apps/worker).
+ * Validates the variables every server process needs (apps/worker), the vault keys included
+ * (at least one SECRET_KEY_V<n>, each a 32-byte base64 key).
  * @throws EnvValidationError listing every missing or invalid variable.
  */
-export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(ServerEnv);
+export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(ServerEnv, true);
 
 /**
  * Validates the variables of apps/api. Single sign-on (the OIDC variables) is required unless
@@ -143,7 +215,7 @@ export const parseApiEnv = (source: EnvSource): ApiEnv => {
         .filter((name) => vars[name] === undefined)
         .map((name): EnvProblem => ({ name, problem: 'missing', expected: serverEnvHints[name] }))
     : [];
-  const all = [...problems, ...missing].sort((a, b) => (a.name < b.name ? -1 : 1));
+  const all = [...problems, ...missing, ...extraKeyProblems(vars, problems)].sort(byName);
   if (data === undefined || all.length > 0) throw new EnvValidationError(all);
   return data;
 };
@@ -152,7 +224,7 @@ export const parseApiEnv = (source: EnvSource): ApiEnv => {
  * Validates the variables of the database scripts (DATABASE_URL only).
  * @throws EnvValidationError when DATABASE_URL is missing or invalid.
  */
-export const parseDatabaseEnv: (source: EnvSource) => DatabaseEnv = parseWith(DatabaseEnv);
+export const parseDatabaseEnv: (source: EnvSource) => DatabaseEnv = parseWith(DatabaseEnv, false);
 
 /** How a process reports a fatal startup error. Injected so it can be tested. */
 export interface StartupIo {

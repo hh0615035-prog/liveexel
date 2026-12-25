@@ -8,6 +8,7 @@ const base = {
   DATABASE_URL: 'postgres://localhost:5432/livetables',
   CORS_ALLOWED_ORIGINS: 'https://app.example.com',
   SESSION_SECRET: 's'.repeat(40),
+  SECRET_KEY_V1: 'k'.repeat(43),
 };
 const oidc = {
   OIDC_ISSUER: 'https://id.example.com',

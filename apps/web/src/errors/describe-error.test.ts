@@ -60,6 +60,11 @@ describe('describeError', () => {
     ['VALIDATION', 'errors.idempotencyKey.required', 'error.validation.action'],
     ['CONFLICT', 'errors.idempotencyKey.reused', 'error.conflict.action'],
     ['CONFLICT', 'errors.idempotencyKey.inProgress', 'error.conflict.action'],
+    ['VALIDATION', 'errors.workbook.unknownSecretRef', 'error.validation.action'],
+    ['VALIDATION', 'errors.secret.invalid', 'error.validation.action'],
+    ['VALIDATION', 'errors.secret.tooLarge', 'error.validation.action'],
+    ['CONFLICT', 'errors.secret.nameTaken', 'error.conflict.action'],
+    ['NOT_FOUND', 'errors.secret.notFound', 'error.notFound.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,

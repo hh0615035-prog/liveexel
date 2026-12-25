@@ -11,6 +11,9 @@
  *   (pino) behind it: logging is server-side only and always goes through the redaction layer.
  * - server-core (database access, repositories) imports only contracts, engine and logger; only
  *   api and worker import it. web never imports a database library either.
+ * - Decrypting secrets: only apps/worker imports @livetables/server-core/secret-access, and inside
+ *   server-core only the vault (src/vault) and the proxy (src/proxy) import the decryption files
+ *   (vault/open, vault/secret-access). The API manages secrets but never decrypts one.
  * - Workspace members are imported by package name only, never by a relative path into
  *   another member's folder.
  */
@@ -35,6 +38,14 @@ export const ALLOWED_WORKSPACE_IMPORTS = {
  */
 export const SERVER_ONLY_ENTRY_POINTS = [`${WORKSPACE_SCOPE}/contracts/server-env`];
 const SERVER_ONLY_IMPORTERS = new Set(['apps/api', 'apps/worker', 'packages/server-core']);
+
+/** The vault's decryption entry point (AGENTS.md invariant 3): proxy and worker code paths only. */
+export const SECRET_ACCESS_ENTRY_POINT = `${WORKSPACE_SCOPE}/server-core/secret-access`; // secret-scan:allow a module path, not a secret
+const SECRET_ACCESS_IMPORTERS = new Set(['apps/worker']);
+/** server-core folders that may decrypt: the vault itself and the outbound proxy. */
+export const SERVER_CORE_DECRYPTING_FOLDERS = ['src/vault', 'src/proxy'];
+/** The server-core files that decrypt secrets, as a relative import path ends. */
+const DECRYPTION_FILES_REGEX = '(^|/)vault/(open|secret-access)(\\.(js|ts))?$';
 
 /** Logging libraries behind @livetables/logger. */
 export const LOGGING_LIBRARIES = ['pino'];
@@ -107,9 +118,11 @@ const crossMemberRelativePatterns = [
 
 /**
  * @param {string} member folder of the workspace member, e.g. "packages/engine"
+ * @param {{ readonly decrypts?: boolean }} [options] decrypts: files of server-core that may
+ *   import the vault's decryption files
  * @returns {import('eslint').Linter.RuleEntry}
  */
-const restrictedImportsFor = (member) => {
+const restrictedImportsFor = (member, options = {}) => {
   const allowed = ALLOWED_WORKSPACE_IMPORTS[member] ?? [];
   const allowedGroup = allowed.map(escapeRegex).join('|');
   const workspaceRegex =
@@ -131,6 +144,20 @@ const restrictedImportsFor = (member) => {
     patterns.push({
       regex: `^(${SERVER_ONLY_ENTRY_POINTS.map(escapeRegex).join('|')})$`,
       message: `Server-only module: only ${[...SERVER_ONLY_IMPORTERS].join(' and ')} may import it.`,
+    });
+  }
+
+  if (!SECRET_ACCESS_IMPORTERS.has(member)) {
+    patterns.push({
+      regex: `^${escapeRegex(SECRET_ACCESS_ENTRY_POINT)}$`,
+      message: 'Decrypting secrets is for the proxy and the worker only (AGENTS.md invariant 3).',
+    });
+  }
+
+  if (member === 'packages/server-core' && options.decrypts !== true) {
+    patterns.push({
+      regex: DECRYPTION_FILES_REGEX,
+      message: 'Only the vault (src/vault) and the proxy (src/proxy) may decrypt secrets.',
     });
   }
 
@@ -191,6 +218,15 @@ export const boundaryConfigs = [
     files: [`${member}/**/*.{ts,tsx,js,jsx,mts,cts}`],
     rules: { 'no-restricted-imports': restrictedImportsFor(member) },
   })),
+  {
+    name: 'livetables/boundaries/packages/server-core/decryption',
+    files: SERVER_CORE_DECRYPTING_FOLDERS.map(
+      (folder) => `packages/server-core/${folder}/**/*.{ts,tsx,js,jsx,mts,cts}`,
+    ),
+    rules: {
+      'no-restricted-imports': restrictedImportsFor('packages/server-core', { decrypts: true }),
+    },
+  },
   {
     name: 'livetables/boundaries/engine-globals',
     files: ['packages/engine/**/*.{ts,tsx,js,jsx,mts,cts}'],

@@ -16,4 +16,7 @@ export * from './repositories/security-log.js';
 export * from './repositories/workbooks.js';
 export * from './repositories/workspaces.js';
 export * from './seed.js';
+// The secrets vault without its decryption: using a secret is @livetables/server-core/secret-access.
+export * from './vault/keyring.js';
+export * from './vault/vault.js';
 export * from './workbook-parts.js';

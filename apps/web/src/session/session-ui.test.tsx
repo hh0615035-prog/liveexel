@@ -198,10 +198,16 @@ describe('main menu', () => {
     expect(mainMenuItems(t, actions).map((item) => item.id)).toEqual(['settings', 'design']);
   });
 
-  it('links back to the workbook list first when working with a server', () => {
+  it('links to the workbook list and the secrets first when working with a server', () => {
     const items = mainMenuItems(t, { ...actions, showWorkbookList: true });
-    expect(items.map((item) => item.id)).toEqual(['all-workbooks', 'settings', 'design']);
+    expect(items.map((item) => item.id)).toEqual([
+      'all-workbooks',
+      'secrets',
+      'settings',
+      'design',
+    ]);
     expect(items[0]).toEqual({ id: 'all-workbooks', label: t('menu.allWorkbooks'), href: '/' });
+    expect(items[1]).toEqual({ id: 'secrets', label: t('menu.secrets'), href: '/secrets' });
   });
 
   it('keeps "New workbook" first when there is one', () => {

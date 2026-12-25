@@ -56,6 +56,38 @@ export const es: Messages = {
     '«{name}» desaparece de la lista para todos en este espacio de trabajo.',
   'workbooks.delete.submit': 'Eliminar',
 
+  'menu.secrets': 'Secretos',
+  'secrets.title': 'Secretos',
+  'secrets.intro':
+    'Claves de API y contraseñas que usan los bloques para llamar a otros servicios. El valor se cifra en el servidor y no se vuelve a mostrar nunca, ni siquiera a los administradores.',
+  'secrets.adminsOnly': 'Solo los administradores pueden añadir, reemplazar o eliminar secretos.',
+  'secrets.loading': 'Cargando los secretos…',
+  'secrets.empty': 'Todavía no hay secretos.',
+  'secrets.emptyHint':
+    'Añade un secreto para que los bloques puedan llamar a servicios que necesitan una clave.',
+  'secrets.created': 'Añadido {date}',
+  'secrets.lastUsed': 'Último uso {date}',
+  'secrets.neverUsed': 'Nunca usado',
+  'secrets.create': 'Añadir secreto',
+  'secrets.create.description':
+    'El valor se cifra y se guarda en el servidor. Una vez guardado no se vuelve a mostrar, así que guarda tu propia copia si la necesitas.',
+  'secrets.create.submit': 'Guardar secreto',
+  'secrets.name': 'Nombre',
+  'secrets.value': 'Valor',
+  'secrets.nameRequired': 'Escribe un nombre.',
+  'secrets.valueRequired': 'Escribe el valor.',
+  'secrets.tooLong': 'Usa como máximo {max} caracteres.',
+  'secrets.replace': 'Reemplazar el valor de {name}',
+  'secrets.replace.title': '¿Reemplazar el valor?',
+  'secrets.replace.description':
+    'Escribe un valor nuevo para «{name}». Los bloques que lo usan reciben el valor nuevo y el anterior se descarta. El valor no se vuelve a mostrar nunca.',
+  'secrets.replace.submit': 'Reemplazar',
+  'secrets.delete': 'Eliminar {name}',
+  'secrets.delete.title': '¿Eliminar este secreto?',
+  'secrets.delete.description':
+    '«{name}» se elimina para siempre. Los bloques que lo usan dejan de funcionar hasta que alguien elija otro secreto.',
+  'secrets.delete.submit': 'Eliminar',
+
   'connection.offline':
     'Sin conexión. Tus cambios se guardan en este dispositivo y se envían cuando vuelva la conexión.',
   'connection.retry': 'Reintentar ahora',
@@ -285,6 +317,12 @@ export const es: Messages = {
   'errors.idempotencyKey.required': 'La solicitud estaba incompleta.',
   'errors.idempotencyKey.reused': 'La solicitud se envió de nuevo con otro contenido.',
   'errors.idempotencyKey.inProgress': 'La misma solicitud aún se está procesando.',
+  'errors.workbook.unknownSecretRef':
+    'Un bloque hace referencia a un secreto que no está en este espacio de trabajo.',
+  'errors.secret.invalid': 'Escribe un nombre y un valor.',
+  'errors.secret.nameTaken': 'Ya hay otro secreto con este nombre.',
+  'errors.secret.notFound': 'Este secreto no existe o se eliminó.',
+  'errors.secret.tooLarge': 'El valor es demasiado largo para guardarlo.',
 
   'login.title': 'Iniciar sesión',
   'login.intro': 'Inicia sesión para abrir tu espacio de trabajo.',

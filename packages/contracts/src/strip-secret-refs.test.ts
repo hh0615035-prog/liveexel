@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CELL_SCHEMA_VERSION, CellSchema } from './cell-schema.js';
-import { stripSecretRefs } from './strip-secret-refs.js';
+import {
+  secretRefsOfWorkbook,
+  stripSecretRefs,
+  stripWorkbookSecretRefs,
+} from './strip-secret-refs.js';
+import { WORKBOOK_SCHEMA_VERSION, Workbook } from './workbook.js';
 
 const httpGet = (id: string, secretRef?: string) => ({
   id,
@@ -83,5 +88,85 @@ describe('stripSecretRefs', () => {
   it('gives back a schema with no secrets unchanged', () => {
     const plain = schemaOf([httpGet('open')]);
     expect(stripSecretRefs(plain)).toEqual({ schema: plain, needsSecret: [] });
+  });
+});
+
+describe('secretRefsOfWorkbook and stripWorkbookSecretRefs', () => {
+  const nested = schemaOf([
+    {
+      id: 'loop',
+      kind: 'repeat',
+      kindVersion: 1,
+      inputs: [],
+      outputs: [],
+      config: {
+        iterations: 2,
+        body: {
+          schemaVersion: CELL_SCHEMA_VERSION,
+          nodes: [httpGet('deep', 'sec_deep')],
+          edges: [],
+        },
+      },
+    },
+  ]);
+  const cellWith = (id: string, schema: CellSchema) => ({
+    id,
+    rowId: 'r1',
+    columnId: 'col1',
+    value: { type: 'empty' },
+    schema,
+  });
+  const workbook = Workbook.parse({
+    id: 'wb1',
+    workspaceId: 'ws1',
+    name: 'Rates',
+    schemaVersion: WORKBOOK_SCHEMA_VERSION,
+    revision: 0,
+    tables: [
+      {
+        id: 't1',
+        name: 'Rates',
+        position: { x: 0, y: 0 },
+        size: { width: 100, height: 100 },
+        columns: [{ id: 'col1', name: 'Rate', type: 'json', width: 100 }],
+        rows: [{ id: 'r1' }, { id: 'r2' }],
+        cells: [
+          cellWith('c1', nested),
+          { ...cellWith('c2', schemaOf([httpGet('again', 'sec_weather')])), rowId: 'r2' },
+        ],
+      },
+    ],
+    customBlocks: [
+      {
+        id: 'blk_rate',
+        name: 'Rate',
+        versions: [
+          {
+            version: 1,
+            inputs: [],
+            outputs: [{ key: 'out', type: 'any', source: { nodeId: 'fetch', port: 'value' } }],
+            body: schemaOf([httpGet('fetch', 'sec_block')]),
+          },
+        ],
+      },
+    ],
+  });
+
+  it('collects every secretRef once, sorted: cells, bodies and custom blocks', () => {
+    expect(secretRefsOfWorkbook(workbook)).toEqual(['sec_block', 'sec_deep', 'sec_weather']);
+  });
+
+  it('takes every secretRef out and leaves a valid workbook', () => {
+    const stripped = stripWorkbookSecretRefs(workbook);
+    expect(secretRefsOfWorkbook(stripped)).toEqual([]);
+    expect(JSON.stringify(stripped)).not.toContain('secretRef');
+    expect(Workbook.safeParse(stripped).success).toBe(true);
+    expect(JSON.stringify(workbook)).toContain('sec_weather');
+  });
+
+  it('keeps a workbook without schemas or blocks as it is', () => {
+    const plain = Workbook.parse({ ...workbook, tables: [], customBlocks: undefined });
+    expect(stripWorkbookSecretRefs(plain)).toEqual(plain);
+    expect(secretRefsOfWorkbook(plain)).toEqual([]);
   });
 });

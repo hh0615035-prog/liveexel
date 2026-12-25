@@ -40,8 +40,8 @@ export function TextField({
   readonly onChange: (value: string) => void;
   readonly error?: string | undefined;
   readonly autoFocus?: boolean;
-  /** "email" brings the email keyboard on phones. */
-  readonly type?: 'text' | 'email';
+  /** "email" brings the email keyboard on phones; "password" masks what is typed. */
+  readonly type?: 'text' | 'email' | 'password';
   /** What the browser may fill in, such as "email" or "name". */
   readonly autoComplete?: string;
 }) {

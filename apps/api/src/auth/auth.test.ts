@@ -7,6 +7,7 @@ import type { AppEnv } from '../app-env.js';
 import { createApp } from '../app.js';
 import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
+import { createMemorySecretStore } from '../testing/memory-secret-store.js';
 import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
   ANONYMOUS_CSRF,
@@ -64,21 +65,25 @@ describe('access guards', () => {
       if (!first.has(key)) first.set(key, route.handler);
     }
     expect([...first.keys()].sort()).toEqual([
+      'DELETE /secrets/:id',
       'DELETE /workbooks/:id',
       'GET /auth/callback',
       'GET /auth/login',
       'GET /auth/session',
       'GET /health',
       'GET /members',
+      'GET /secrets',
       'GET /workbooks',
       'GET /workbooks/:id',
       'POST /auth/dev-login',
       'POST /auth/logout',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
+      'POST /secrets',
       'POST /workbooks',
       'POST /workbooks/:id/operations',
       'PUT /members/:userId/role',
+      'PUT /secrets/:id',
     ]);
     for (const handler of first.values()) expect(isAccessGuard(handler)).toBe(true);
   });
@@ -167,6 +172,10 @@ describe('access guards', () => {
     ['PUT', '/members/someone/role'],
     ['POST', '/members/someone/block'],
     ['POST', '/members/someone/unblock'],
+    ['GET', '/secrets'],
+    ['POST', '/secrets'],
+    ['PUT', '/secrets/someone'],
+    ['DELETE', '/secrets/someone'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -194,6 +203,7 @@ describe('access guards', () => {
         logger: createLogger({ name: 'api', level: 'silent' }),
         auth: { ...auth, sessionSecret: 'k'.repeat(31) },
         workbooks: { store: createMemoryWorkbookStore(() => 0).store, now: () => 0 },
+        secrets: { store: createMemorySecretStore(() => 0, auth.store).store },
       }),
     ).toThrow(RangeError);
   });

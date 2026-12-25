@@ -7,6 +7,8 @@ afterEach(() => {
 });
 
 const SESSION_KEY = 's'.repeat(40);
+/** A well-formed SECRET_KEY_V1 (43 base64 characters), not a real key. */
+const VAULT_KEY = 'k'.repeat(43);
 
 describe('api startup', () => {
   it('validates the environment once at startup', async () => {
@@ -16,6 +18,7 @@ describe('api startup', () => {
     vi.stubEnv('FEATURE_WEBHOOKS', '');
     vi.stubEnv('CORS_ALLOWED_ORIGINS', 'https://app.example.com');
     vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('SECRET_KEY_V1', VAULT_KEY);
     vi.stubEnv('OIDC_ISSUER', 'https://id.example.com');
     vi.stubEnv('OIDC_CLIENT_ID', 'live-tables');
     vi.stubEnv('OIDC_CLIENT_SECRET', 'x1-dummy');
@@ -34,6 +37,7 @@ describe('api startup', () => {
       OIDC_CLIENT_SECRET: 'x1-dummy',
       OIDC_REDIRECT_URI: 'https://api.example.com/auth/callback',
       SESSION_SECRET: SESSION_KEY,
+      SECRET_KEY_V1: VAULT_KEY,
     });
     expect(logger.bindings()).toEqual({ name: 'api' });
   });
@@ -44,6 +48,7 @@ describe('api startup', () => {
     vi.stubEnv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173');
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('SESSION_SECRET', SESSION_KEY);
+    vi.stubEnv('SECRET_KEY_V1', VAULT_KEY);
     for (const name of [
       'OIDC_ISSUER',
       'OIDC_CLIENT_ID',
@@ -66,6 +71,7 @@ describe('api startup', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('OIDC_ISSUER', '');
     vi.stubEnv('SESSION_SECRET', 'short');
+    vi.stubEnv('SECRET_KEY_V1', '');
     const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
       throw new Error(`exit ${String(code)}`);
     });
@@ -83,6 +89,7 @@ describe('api startup', () => {
     expect(message).toContain('CORS_ALLOWED_ORIGINS: missing');
     expect(message).toContain('OIDC_ISSUER: missing');
     expect(message).toContain('SESSION_SECRET: invalid');
+    expect(message).toContain('SECRET_KEY_V1: missing');
     expect(message).not.toContain('secret-xyz');
   });
 });

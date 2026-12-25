@@ -55,6 +55,38 @@ export const ru: Messages = {
   'workbooks.delete.description': '«{name}» исчезнет из списка у всех в этом рабочем пространстве.',
   'workbooks.delete.submit': 'Удалить',
 
+  'menu.secrets': 'Секреты',
+  'secrets.title': 'Секреты',
+  'secrets.intro':
+    'API-ключи и пароли, с которыми блоки обращаются к другим сервисам. Значение шифруется на сервере и больше никогда не показывается, даже администраторам.',
+  'secrets.adminsOnly': 'Добавлять, заменять и удалять секреты могут только администраторы.',
+  'secrets.loading': 'Загружаем секреты…',
+  'secrets.empty': 'Секретов пока нет.',
+  'secrets.emptyHint':
+    'Добавьте секрет, чтобы блоки могли обращаться к сервисам, которым нужен ключ.',
+  'secrets.created': 'Добавлен {date}',
+  'secrets.lastUsed': 'Последнее использование {date}',
+  'secrets.neverUsed': 'Ещё не использовался',
+  'secrets.create': 'Добавить секрет',
+  'secrets.create.description':
+    'Значение шифруется и хранится на сервере. После сохранения оно больше не показывается, поэтому сохраните свою копию, если она нужна.',
+  'secrets.create.submit': 'Сохранить секрет',
+  'secrets.name': 'Название',
+  'secrets.value': 'Значение',
+  'secrets.nameRequired': 'Введите название.',
+  'secrets.valueRequired': 'Введите значение.',
+  'secrets.tooLong': 'Не больше {max} символов.',
+  'secrets.replace': 'Заменить значение {name}',
+  'secrets.replace.title': 'Заменить значение?',
+  'secrets.replace.description':
+    'Введите новое значение для «{name}». Блоки получат новое значение, а старое будет удалено. Значение больше никогда не показывается.',
+  'secrets.replace.submit': 'Заменить',
+  'secrets.delete': 'Удалить {name}',
+  'secrets.delete.title': 'Удалить этот секрет?',
+  'secrets.delete.description':
+    '«{name}» будет удалён навсегда. Блоки, которые его используют, перестанут работать, пока кто-нибудь не выберет другой секрет.',
+  'secrets.delete.submit': 'Удалить',
+
   'connection.offline':
     'Нет соединения. Ваши изменения хранятся на этом устройстве и будут отправлены, когда соединение вернётся.',
   'connection.retry': 'Попробовать сейчас',
@@ -284,6 +316,12 @@ export const ru: Messages = {
   'errors.idempotencyKey.required': 'Запрос неполный.',
   'errors.idempotencyKey.reused': 'Запрос отправлен повторно с другим содержимым.',
   'errors.idempotencyKey.inProgress': 'Такой же запрос ещё обрабатывается.',
+  'errors.workbook.unknownSecretRef':
+    'Блок ссылается на секрет, которого нет в этом рабочем пространстве.',
+  'errors.secret.invalid': 'Введите название и значение.',
+  'errors.secret.nameTaken': 'Секрет с таким названием уже есть.',
+  'errors.secret.notFound': 'Этого секрета нет или он удалён.',
+  'errors.secret.tooLarge': 'Значение слишком длинное для хранения.',
 
   'login.title': 'Вход',
   'login.intro': 'Войдите, чтобы открыть своё рабочее пространство.',

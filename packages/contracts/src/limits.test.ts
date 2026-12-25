@@ -27,6 +27,8 @@ describe('limits', () => {
         'minCanvasZoom',
         'maxCanvasZoom',
         'browserSaveDelayMillis',
+        'maxSecretValueLength',
+        'secretRotationBatchSize',
         'apiRequestTimeoutMillis',
         'syncRetryMillis',
         'maxOpenFlowArrows',

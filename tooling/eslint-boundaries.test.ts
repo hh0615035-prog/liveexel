@@ -134,7 +134,45 @@ const cases: readonly Case[] = [
   ['packages/logger', '@livetables/contracts/server-env', false],
   ['apps/web', '@livetables/contracts/server-env', false],
   ['packages/engine', '@livetables/contracts/server-env', false],
+  // decrypting secrets: the worker only (the API manages secrets but never decrypts one)
+  ['apps/worker', '@livetables/server-core/secret-access', true],
+  ['apps/api', '@livetables/server-core/secret-access', false],
+  ['apps/api', '@livetables/server-core', true],
+  ['packages/server-core', './vault/open.js', false],
+  ['packages/server-core', './vault/secret-access.js', false],
+  ['packages/server-core', '../vault/open.js', false],
+  ['packages/server-core', './vault/vault.js', true],
+  ['packages/server-core', './vault/seal.js', true],
 ];
+
+describe('decryption inside server-core', () => {
+  const lint = async (file: string, specifier: string) => {
+    const [result] = await eslint.lintText(imp(specifier), {
+      filePath: `packages/server-core/src/${file}`,
+    });
+    return result?.messages.map((m) => m.ruleId) ?? [];
+  };
+
+  it.each([
+    ['vault/secret-access.ts', './open.js'],
+    ['vault/rotate.ts', './open.js'],
+    ['proxy/fetch.ts', '../vault/secret-access.js'],
+  ])('lets %s import %s', async (file, specifier) => {
+    expect(await lint(file, specifier)).toEqual([]);
+  });
+
+  it.each([
+    ['cli/rotate-keys.ts', '../vault/open.js'],
+    ['repositories/secrets.ts', '../vault/secret-access.js'],
+    ['index.ts', './vault/open.js'],
+  ])('refuses %s importing %s', async (file, specifier) => {
+    expect(await lint(file, specifier)).toEqual(['no-restricted-imports']);
+  });
+
+  it('keeps the other boundaries in the vault and proxy folders', async () => {
+    expect(await lint('vault/vault.ts', '@livetables/api')).toEqual(['no-restricted-imports']);
+  });
+});
 
 describe('import boundaries', () => {
   it.each(cases)('%s importing %s -> allowed: %s', async (member, specifier, allowed) => {

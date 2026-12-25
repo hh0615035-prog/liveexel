@@ -12,6 +12,7 @@ import {
   createFakeIdp,
 } from './fake-idp.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
+import { createMemorySecretStore } from './memory-secret-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
 
 export const APP_URL = 'https://app.example.com';
@@ -73,6 +74,7 @@ export const testApp = ({
     createInMemoryRateLimiter({ limit, windowMs: 60_000, maxKeys: 100, now });
   const handles = testAuth(authOptions);
   const workbooks = createMemoryWorkbookStore(() => handles.clock.ms);
+  const secrets = createMemorySecretStore(() => handles.clock.ms, handles.memory.store);
   const app = createApp({
     allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     generateId: () => `req${String((n += 1))}`,
@@ -89,8 +91,9 @@ export const testApp = ({
     }),
     auth: handles.auth,
     workbooks: { store: workbooks.store, now: () => handles.clock.ms },
+    secrets: { store: secrets.store },
   });
-  return { app, logLines, workbooks, ...handles };
+  return { app, logLines, workbooks, secrets, ...handles };
 };
 
 /** The value of the `__Host-<name>` cookie a response sets, if any. */

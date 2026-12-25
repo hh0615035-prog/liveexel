@@ -8,6 +8,11 @@
       "livetables-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./secret-access": {
+      "livetables-source": "./src/vault/secret-access.ts",
+      "types": "./dist/vault/secret-access.d.ts",
+      "default": "./dist/vault/secret-access.js"
     }
   },
   "scripts": {
@@ -16,7 +21,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "migrate": "node --env-file-if-exists=../../.env dist/cli/migrate.js",
-    "seed": "node --env-file-if-exists=../../.env dist/cli/seed.js"
+    "seed": "node --env-file-if-exists=../../.env dist/cli/seed.js",
+    "rotate-keys": "node --env-file-if-exists=../../.env dist/cli/rotate-keys.js"
   },
   "dependencies": {
     "@livetables/contracts": "workspace:*",

@@ -1906,6 +1906,73 @@ kbd {
   color: var(--color-text-muted);
 }
 
+/* The workspace's secrets: metadata only, the values are never shown. */
+.secret-list {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: min(800px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+  overflow: auto;
+}
+.secret-list__header {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.secret-list__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.secret-list__intro {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.secret-list__error {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.secret-list__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.secret-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.secret-list__item + .secret-list__item {
+  border-top: 1px solid var(--color-border);
+}
+.secret-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.secret-list__meta {
+  color: var(--color-text-muted);
+}
+.secret-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 /* "No connection": changes are kept on this device (said in words, not by color alone). */
 .connection-banner {
   position: fixed;

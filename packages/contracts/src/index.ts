@@ -15,6 +15,7 @@ export * from './operation.js';
 export * from './reference.js';
 export * from './role.js';
 export * from './schema-drafts.js';
+export * from './secrets.js';
 export * from './settings.js';
 export * from './strip-secret-refs.js';
 export * from './style.js';

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
-import { DESIGN_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
+import { DESIGN_PATH, SECRETS_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
 import { ROLE_LABELS, userLabel } from '../session/account.js';
 import type { CurrentUser } from '../session/session-store.js';
@@ -51,7 +51,7 @@ function Account({ current }: { readonly current: CurrentUser }) {
 }
 
 export interface MainMenuActions {
-  /** With a server: a link back to the workbook list. */
+  /** With a server: links to the workbook list and to the workspace's secrets. */
   readonly showWorkbookList?: boolean | undefined;
   /** Asks whether to replace the workbook with a new one. Absent: no such entry. */
   readonly onNewWorkbook?: (() => void) | undefined;
@@ -66,7 +66,10 @@ export const mainMenuItems = (
   { showWorkbookList, onNewWorkbook, onOpenSettings, onSignOut }: MainMenuActions,
 ): MenuItem[] => [
   ...(showWorkbookList === true
-    ? [{ id: 'all-workbooks', label: t('menu.allWorkbooks'), href: WORKBOOK_LIST_PATH }]
+    ? [
+        { id: 'all-workbooks', label: t('menu.allWorkbooks'), href: WORKBOOK_LIST_PATH },
+        { id: 'secrets', label: t('menu.secrets'), href: SECRETS_PATH },
+      ]
     : []),
   ...(onNewWorkbook === undefined
     ? []

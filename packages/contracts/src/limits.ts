@@ -206,3 +206,9 @@ export const maxDecimalExponent = 1_000;
 
 /** Deepest nesting of arrays and objects in a JSON value built from text (jsonParse). */
 export const maxJsonDepth = 100;
+
+/** Longest secret value (an API key or token) the vault stores, in characters. */
+export const maxSecretValueLength = 8_192;
+
+/** Most secrets the key rotation command re-encrypts per database round trip. */
+export const secretRotationBatchSize = 100;

@@ -23,6 +23,7 @@ import { createAuthRepository, type VerifiedIdentity } from './repositories/auth
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createIdempotencyRepository } from './repositories/idempotency.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
+import { createSecretRotationRepository } from './repositories/secret-rotation.js';
 import { createSecretRepository } from './repositories/secrets.js';
 import { createSecurityLogRepository } from './repositories/security-log.js';
 import { createWorkbookRepository } from './repositories/workbooks.js';
@@ -868,7 +869,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect([...(got?.authTag ?? [])]).toEqual([...sealed.authTag]);
       const listed = await secrets().listSecrets(carol);
       expect(listed.map((s) => Object.keys(s).sort())).toEqual([
-        ['id', 'keyVersion', 'name', 'updatedAt'],
+        ['createdAt', 'id', 'keyVersion', 'lastUsedAt', 'name', 'updatedAt'],
       ]);
     });
 
@@ -898,6 +899,101 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         status: 'saved',
       });
       expect((await secrets().listSecrets(alice)).map((s) => s.name)).toEqual(['API key']);
+    });
+
+    it('creates without overwriting, replaces the value and deletes', async () => {
+      const created = SecretRef.parse('test-secret-created');
+      const first = await secrets().createSecret(alice, { id: created, name: 'Created', sealed });
+      expect(first.status).toBe('created');
+      const other = { ...sealed, ciphertext: new Uint8Array([9, 9]) };
+      const again = await secrets().createSecret(alice, {
+        id: created,
+        name: 'Other',
+        sealed: other,
+      });
+      expect(again).toMatchObject({ status: 'id_taken', secret: { name: 'Created' } });
+      expect([...((await secrets().getSealedSecret(alice, created))?.ciphertext ?? [])]).toEqual([
+        1, 2, 3,
+      ]);
+      expect(
+        await secrets().createSecret(alice, {
+          id: SecretRef.parse('test-secret-dup'),
+          name: 'Created',
+          sealed,
+        }),
+      ).toEqual({ status: 'name_taken' });
+
+      const replaced = await secrets().replaceSecretValue(alice, created, {
+        ...other,
+        keyVersion: 2,
+      });
+      expect(replaced).toMatchObject({ status: 'replaced', secret: { keyVersion: 2 } });
+      expect([...((await secrets().getSealedSecret(alice, created))?.ciphertext ?? [])]).toEqual([
+        9, 9,
+      ]);
+      expect(await secrets().deleteSecret(alice, created)).toEqual({
+        status: 'deleted',
+        name: 'Created',
+      });
+      expect(await secrets().getSealedSecret(alice, created)).toBeNull();
+      expect(await secrets().deleteSecret(alice, created)).toEqual({ status: 'not_found' });
+      expect(await secrets().replaceSecretValue(alice, created, sealed)).toEqual({
+        status: 'not_found',
+      });
+    });
+
+    it('IDOR: another workspace and non-admins cannot replace, delete or mark it', async () => {
+      expect(await secrets().replaceSecretValue(forged, id, sealed)).toEqual({
+        status: 'not_found',
+      });
+      expect(await secrets().deleteSecret(forged, id)).toEqual({ status: 'not_found' });
+      expect(await secrets().replaceSecretValue(demoted, id, sealed)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await secrets().deleteSecret(demoted, id)).toEqual({ status: 'forbidden' });
+      expect(await secrets().markSecretUsed(forged, id)).toBe(false);
+      expect(await secrets().getSecretInfo(forged, id)).toBeNull();
+      expect((await secrets().getSecretInfo(alice, id))?.lastUsedAt).toBeNull();
+      expect(await secrets().getSealedSecret(alice, id)).not.toBeNull();
+    });
+
+    it('notes the last use', async () => {
+      expect(await secrets().markSecretUsed(carol, id)).toBe(true);
+      expect((await secrets().getSecretInfo(alice, id))?.lastUsedAt).toBeInstanceOf(Date);
+    });
+
+    it('finds the secretRefs that are not secrets of the workspace', async () => {
+      const unknown = SecretRef.parse('test-secret-unknown');
+      expect(await secrets().missingSecretRefs(alice, [id, unknown, id])).toEqual([unknown]);
+      expect(await secrets().missingSecretRefs(carol, [id])).toEqual([]);
+      // Bob has a secret with the same id, but Alice's workspace is not his: all missing.
+      expect(await secrets().missingSecretRefs(forged, [id])).toEqual([id]);
+      expect(await secrets().missingSecretRefs(alice, [])).toEqual([]);
+    });
+
+    it('rotation: lists outdated secrets across workspaces and reseals only unchanged ones', async () => {
+      const rotation = createSecretRotationRepository(db);
+      const outdated = await rotation.listOutdatedSecrets(99, 100, null);
+      const ours = outdated.filter((s) => s.id === id);
+      expect(ours.map((s) => s.workspaceId).sort()).toEqual([aliceWs, bob.workspaceId].sort());
+      const [first] = outdated;
+      if (first === undefined) throw new Error('expected an outdated secret');
+      const page = await rotation.listOutdatedSecrets(99, 100, first);
+      expect(page).toHaveLength(outdated.length - 1);
+
+      const target = { workspaceId: aliceWs, id };
+      const newer = { ...sealed, keyVersion: 99 };
+      expect(await rotation.resealSecret(target, 7, newer)).toBe(false);
+      expect(await rotation.resealSecret(target, 1, newer)).toBe(true);
+      expect(await rotation.resealSecret(target, 1, newer)).toBe(false);
+      expect((await secrets().getSealedSecret(alice, id))?.keyVersion).toBe(99);
+      expect((await rotation.countSecretsByKeyVersion()).get(99)).toBe(1);
+      const events = await createSecurityLogRepository(db).listSecurityEvents(alice);
+      expect(events.find((e) => e.event === 'secret.rotated')?.detail).toEqual({
+        ref: id,
+        fromVersion: 1,
+        toVersion: 99,
+      });
     });
   });
 
@@ -1071,8 +1167,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(15);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(15);
+      expect(reverted).toHaveLength(16);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(16);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

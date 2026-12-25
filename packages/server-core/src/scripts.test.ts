@@ -1,7 +1,7 @@
 import type { StartupIo } from '@livetables/contracts/server-env';
 import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
-import { migrateScript, seedScript, type ScriptContext } from './scripts.js';
+import { migrateScript, rotateKeysScript, seedScript, type ScriptContext } from './scripts.js';
 
 class Exit extends Error {
   constructor(readonly code: number) {
@@ -56,5 +56,30 @@ describe.each([
     await expect(script(ctx)).rejects.toThrow(new Exit(1));
     expect(ctx.output()).toContain('ECONNREFUSED');
     expect(ctx.output()).not.toContain('secret-db-password');
+  });
+});
+
+describe('rotate-keys script', () => {
+  const key = 'K'.repeat(43);
+
+  it('stops with exit code 1 when no vault key is set', async () => {
+    const ctx = context({ DATABASE_URL: unreachable });
+    await expect(rotateKeysScript(ctx)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('SECRET_KEY_V1: missing');
+  });
+
+  it('never prints a malformed key', async () => {
+    const ctx = context({ DATABASE_URL: unreachable, SECRET_KEY_V2: 'not-a-key-hunter2' }); // secret-scan:allow malformed on purpose
+    await expect(rotateKeysScript(ctx)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('SECRET_KEY_V2: invalid');
+    expect(ctx.output()).not.toContain('hunter2');
+  });
+
+  it('logs the failure without the password or the key when the database is unreachable', async () => {
+    const ctx = context({ DATABASE_URL: unreachable, SECRET_KEY_V1: key });
+    await expect(rotateKeysScript(ctx)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('ECONNREFUSED');
+    expect(ctx.output()).not.toContain('secret-db-password');
+    expect(ctx.output()).not.toContain(key);
   });
 });

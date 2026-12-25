@@ -65,9 +65,19 @@ const sealed = {
   ciphertext: new Uint8Array([1]),
   authTag: new Uint8Array(16),
 };
+/** What a successful write returns, with the columns any RETURNING clause asks for. */
+const RETURNED = {
+  id: 'returned',
+  schema_version: 1,
+  name: 'S',
+  key_version: 1,
+  created_at: new Date(0),
+  updated_at: new Date(0),
+  last_used_at: null,
+};
 /** Pretends every write succeeded (RETURNING gives a row); reads find nothing. */
 const writesSucceed = (statement: SqlQuery) =>
-  statement.text.includes('RETURNING') ? [{ id: 'returned', schema_version: 1 }] : [];
+  statement.text.includes('RETURNING') ? [RETURNED] : [];
 
 /** The seed workbook renamed, with one schema and one column of values removed. */
 const edited = {
@@ -110,6 +120,12 @@ const callEveryMethod = async (who: Actor) => {
   await secrets.putSecret(who, { id: SecretRef.parse('s'), name: 'S', sealed });
   await secrets.getSealedSecret(who, SecretRef.parse('s'));
   await secrets.listSecrets(who);
+  await secrets.createSecret(who, { id: SecretRef.parse('s2'), name: 'S2', sealed });
+  await secrets.replaceSecretValue(who, SecretRef.parse('s'), sealed);
+  await secrets.deleteSecret(who, SecretRef.parse('s2'));
+  await secrets.getSecretInfo(who, SecretRef.parse('s'));
+  await secrets.markSecretUsed(who, SecretRef.parse('s'));
+  await secrets.missingSecretRefs(who, [SecretRef.parse('s'), SecretRef.parse('gone')]);
   const requests = createRequestLogRepository(db);
   await requests.logRequest(who, { method: 'get', url: 'https://api.example.com/x?token=1' });
   await requests.listRequests(who);
@@ -195,6 +211,14 @@ describe('role checks before any query', () => {
         sealed,
       }),
     ).toEqual({ status: 'forbidden' });
+    const secrets = createSecretRepository(db);
+    const s = SecretRef.parse('s');
+    expect(await secrets.createSecret(viewer, { id: s, name: 'S', sealed })).toEqual({
+      status: 'forbidden',
+    });
+    expect(await secrets.replaceSecretValue(viewer, s, sealed)).toEqual({ status: 'forbidden' });
+    expect(await secrets.deleteSecret(actor('member'), s)).toEqual({ status: 'forbidden' });
+    expect(await secrets.missingSecretRefs(viewer, [])).toEqual([]);
     expect(statements).toEqual([]);
   });
 

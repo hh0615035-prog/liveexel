@@ -1,12 +1,14 @@
 import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
+import { createMemorySecretStore } from './testing/memory-secret-store.js';
 import { createMemoryWorkbookStore } from './testing/memory-workbook-store.js';
 import { testAuth } from './testing/test-app.js';
 
 const now = () => 0;
 const limiter = () => createInMemoryRateLimiter({ limit: 10, windowMs: 1000, maxKeys: 10, now });
 
+const { auth } = testAuth();
 const app = createApp({
   allowedOrigins: ['https://app.example.com'],
   generateId: () => 'req1',
@@ -18,8 +20,9 @@ const app = createApp({
     now,
   },
   logger: createLogger({ name: 'api', level: 'silent' }),
-  auth: testAuth().auth,
+  auth,
   workbooks: { store: createMemoryWorkbookStore(now).store, now },
+  secrets: { store: createMemorySecretStore(now, auth.store).store },
 });
 
 describe('GET /health', () => {

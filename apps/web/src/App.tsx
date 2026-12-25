@@ -13,6 +13,8 @@ import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf, serverPageOf } from './routes.js';
 import { SessionGate } from './session/SessionGate.js';
+import { SecretsPage } from './secrets/SecretsPage.js';
+import { createSecretListStore, type SecretListStore } from './secrets/secret-list.js';
 import { SessionProvider, type SessionSetup } from './session/SessionProvider.js';
 import {
   createSchemaDrafts,
@@ -88,30 +90,32 @@ interface LocalWorkbook {
   readonly drafts: SchemaDrafts;
 }
 
-/** The workbook list with the top bar (sign out, settings) and the settings dialog. */
-function WorkbookListScreen({
-  store,
-  navigate,
+/**
+ * A server page without a workbook (the workbook list, the secrets): the top bar (its menu leads
+ * to the list and the secrets, settings, sign out) and the settings dialog around `children`.
+ */
+function ServerScreen({
   preferences,
   onPreferencesChange,
   motion,
+  children,
 }: {
-  readonly store: WorkbookListStore;
-  readonly navigate: (path: string) => void;
   readonly preferences: Preferences;
   readonly onPreferencesChange: (preferences: Preferences) => void;
   readonly motion: Motion;
+  readonly children: ReactNode;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <>
       <TopBar
         showWorkbookName={false}
+        showWorkbookList
         onOpenSettings={() => {
           setSettingsOpen(true);
         }}
       />
-      <WorkbookListPage store={store} navigate={navigate} />
+      {children}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
@@ -157,6 +161,10 @@ export function App({
     server === undefined
       ? undefined
       : createWorkbookListStore({ api: server.api, queue: server.queue, newId }),
+  );
+  const secretsApi = session?.secrets;
+  const [secretsStore] = useState<SecretListStore | undefined>(() =>
+    secretsApi === undefined ? undefined : createSecretListStore({ api: secretsApi, newKey }),
   );
   // Without a server: the workbook's store, created once, and again only for a new workbook.
   const [local, setLocal] = useState<LocalWorkbook | undefined>(() =>
@@ -230,15 +238,17 @@ export function App({
         />
       );
     } else {
-      page = (
-        <WorkbookListScreen
-          store={listStore}
-          navigate={server.navigate}
-          preferences={preferences}
-          onPreferencesChange={setPreferences}
-          motion={motion}
-        />
-      );
+      const screen = { preferences, onPreferencesChange: setPreferences, motion };
+      page =
+        serverPage.kind === 'secrets' && secretsStore !== undefined ? (
+          <ServerScreen {...screen}>
+            <SecretsPage store={secretsStore} />
+          </ServerScreen>
+        ) : (
+          <ServerScreen {...screen}>
+            <WorkbookListPage store={listStore} navigate={server.navigate} />
+          </ServerScreen>
+        );
     }
   }
 

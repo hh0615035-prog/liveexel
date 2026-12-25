@@ -5,6 +5,8 @@
 import { createLogger } from '@livetables/logger';
 import {
   CreatedWorkbook,
+  SecretList,
+  SecretSummary,
   WorkbookDetail,
   WorkbookOperationsResult,
   successEnvelope,
@@ -15,8 +17,9 @@ import {
   runMigrations,
   sql,
   type Database,
+  vaultKeyringOf,
 } from '@livetables/server-core';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { hashSessionToken, deriveAuthKeys } from './auth/crypto.js';
@@ -24,6 +27,7 @@ import { devUserId, oidcUserId } from './auth/identity.js';
 import { createOidcClient } from './auth/oidc.js';
 import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
+import { createPostgresSecretStore } from './secrets/store.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
   IDP_CLIENT_CREDENTIAL,
@@ -39,6 +43,11 @@ const url = process.env['TEST_DATABASE_URL'] ?? '';
 const quietLog = { info: () => undefined, warn: () => undefined, error: () => undefined };
 /** Keeps this run's rows apart from earlier runs and other tests. */
 const run = randomUUID().slice(0, 8);
+/** A key made for this run only. */
+const keyring = vaultKeyringOf({
+  current: 1,
+  keys: new Map([[1, randomBytes(32).toString('base64')]]),
+});
 const email = (name: string) => `${name}-${run}@example.com`;
 
 describe('in CI', () => {
@@ -88,6 +97,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
         now: () => Date.now(),
       },
       workbooks: { store: createPostgresWorkbookStore(db), now: () => Date.now() },
+      secrets: { store: createPostgresSecretStore(db, keyring) },
     });
   };
   const events = async (userId: string) =>
@@ -299,5 +309,57 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       sql`SELECT deleted_at IS NOT NULL AS deleted FROM workbooks WHERE id = ${id}`,
     );
     expect(row).toEqual({ deleted: true });
+  });
+
+  it('secrets: stored encrypted, metadata only in responses, logged, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('sec-ada'));
+    const eve = await devSignIn(api, email('sec-eve'));
+    const value = `sk-live-${run}-plaintext`;
+    const created = await ada.request(
+      '/secrets',
+      jsonMutation('POST', { name: 'Weather API', value }, 'sec-create-000001'),
+    );
+    expect(created.status).toBe(200);
+    const createdText = await created.text();
+    expect(createdText).not.toContain(value);
+    const secret = successEnvelope(SecretSummary).parse(JSON.parse(createdText)).data;
+
+    const retry = await ada.request(
+      '/secrets',
+      jsonMutation('POST', { name: 'Weather API', value }, 'sec-create-000001'),
+    );
+    expect(successEnvelope(SecretSummary).parse(await retry.json()).data).toEqual(secret);
+
+    const [stored] = await db.query(sql`
+      SELECT key_version, encode(ciphertext, 'escape') AS text FROM secrets WHERE id = ${secret.id}`);
+    expect(stored).toMatchObject({ key_version: 1 });
+    expect(JSON.stringify(stored)).not.toContain(value);
+
+    const listed = await ada.request('/secrets');
+    const listText = await listed.text();
+    expect(listText).not.toContain(value);
+    expect(successEnvelope(SecretList).parse(JSON.parse(listText)).data.secrets).toEqual([secret]);
+    expect(
+      successEnvelope(SecretList).parse(await (await eve.request('/secrets')).json()).data,
+    ).toEqual({ secrets: [] });
+
+    const replace = (who: typeof ada, key: string) =>
+      who.request(`/secrets/${secret.id}`, jsonMutation('PUT', { value: 'next' }, key));
+    expect((await replace(eve, 'sec-replace-eve-01')).status).toBe(404);
+    expect((await replace(ada, 'sec-replace-00001')).status).toBe(200);
+    const remove = (who: typeof ada, key: string) =>
+      who.request(`/secrets/${secret.id}`, jsonMutation('DELETE', undefined, key));
+    expect((await remove(eve, 'sec-delete-eve-001')).status).toBe(404);
+    expect((await remove(ada, 'sec-delete-000001')).status).toBe(200);
+    expect(await db.query(sql`SELECT id FROM secrets WHERE id = ${secret.id}`)).toEqual([]);
+
+    const logged = await db.query(sql`
+      SELECT event, detail FROM security_log WHERE detail ->> 'ref' = ${secret.id} ORDER BY id`);
+    expect(logged).toEqual([
+      { event: 'secret.created', detail: { ref: secret.id, name: 'Weather API' } },
+      { event: 'secret.replaced', detail: { ref: secret.id, name: 'Weather API' } },
+      { event: 'secret.deleted', detail: { ref: secret.id, name: 'Weather API' } },
+    ]);
   });
 });

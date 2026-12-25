@@ -5,6 +5,8 @@ import {
   WorkbookOperationsRequest,
   maxWorkbookBytes,
   newId,
+  secretRefsOfWorkbook,
+  stripWorkbookSecretRefs,
   type CreatedWorkbook,
   type DeletedWorkbook,
   type IdGenerator,
@@ -13,7 +15,7 @@ import {
   type WorkbookList,
   type WorkbookOperationsResult,
 } from '@livetables/contracts';
-import { ADMIN_ROLES, ANY_ROLE } from '@livetables/server-core';
+import { ADMIN_ROLES, ANY_ROLE, type Actor } from '@livetables/server-core';
 import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../app-env.js';
 import type { Guards } from '../auth/guards.js';
@@ -21,6 +23,7 @@ import { limitBody } from '../middleware/body-limit.js';
 import { errorResponse, successResponse } from '../respond.js';
 import { applyBatch, prepareNewWorkbook, type WorkbookProblem } from './compute.js';
 import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import type { SecretStore } from '../secrets/store.js';
 import type { WorkbookStore } from './store.js';
 
 export interface WorkbookRouteDeps {
@@ -30,6 +33,8 @@ export interface WorkbookRouteDeps {
   readonly now: () => number;
   /** New workbook IDs and the IDs of the operations that store computed values. */
   readonly generateId: IdGenerator;
+  /** Which secretRefs are secrets of the workspace (checked on every save). */
+  readonly secrets: Pick<SecretStore, 'missingSecretRefs'>;
 }
 
 /** Plain JSON copy of engine data (typed errors, cycle paths) for an error envelope's details. */
@@ -73,13 +78,16 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
  * - POST /workbooks: stores a full workbook (also used by import) of any data format version up
  *   to the current one, at most maxWorkbookBytes. It gets a new ID, the signed-in workspace and
  *   revision 0, and every cell is computed by the server before it is stored (admins only).
+ *   Its secretRefs are removed first (stripSecretRefs): a workbook from outside must never point
+ *   at this workspace's secrets; an admin picks them again.
  * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role).
  * - DELETE /workbooks/:id: soft delete (admins only).
  * - POST /workbooks/:id/operations: applies a batch of Operations made on `baseRevision`, all or
  *   nothing; validates the result, recomputes the affected cells, stores the changed parts and
  *   increases the revision. Answers with the new revision and the server's values and errors.
- *   Another stored revision is a CONFLICT with `{ revision }` (admins only; members will edit
- *   through drafts, viewers never write).
+ *   Another stored revision is a CONFLICT with `{ revision }`. A secretRef the batch adds must
+ *   be a secret of the workspace, else VALIDATION `{ secretRefs }` (admins only; members will
+ *   edit through drafts, viewers never write).
  * Mutations need an Idempotency-Key header; a retry with the same key gets the stored response.
  */
 export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDeps) => {
@@ -90,6 +98,17 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
   const workbookIdOf = (c: Context<AppEnv>): WorkbookId | null => {
     const parsed = WorkbookId.safeParse(c.req.param('id'));
     return parsed.success ? parsed.data : null;
+  };
+
+  /**
+   * The secretRefs `next` adds to `loaded` that are not secrets of the actor's workspace. Refs
+   * already stored were checked when they were added; one whose secret was deleted since does
+   * not block other edits (the block reports it when it runs).
+   */
+  const unknownSecretRefs = async (actor: Actor, loaded: Workbook, next: Workbook) => {
+    const before = new Set(secretRefsOfWorkbook(loaded));
+    const added = secretRefsOfWorkbook(next).filter((ref) => !before.has(ref));
+    return added.length === 0 ? [] : deps.secrets.missingSecretRefs(actor, added);
   };
 
   app.get('/workbooks', guards.requireRole(ANY_ROLE), async (c) => {
@@ -110,12 +129,12 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       const actor = c.get('actor');
       const incoming = parseJsonBody(c, raw, IncomingWorkbook);
       if (incoming === null) return failure(c, 'VALIDATION', 'errors.workbook.invalid');
-      const workbook: Workbook = {
+      const workbook: Workbook = stripWorkbookSecretRefs({
         ...incoming,
         id: newId(WorkbookId, deps.generateId),
         workspaceId: actor.workspaceId,
         revision: 0,
-      };
+      });
       const prepared = prepareNewWorkbook(workbook, deps);
       if (!prepared.ok) return problemOutcome(c, prepared.problem);
       const created = await store.createWorkbook(actor, prepared.workbook);
@@ -178,6 +197,12 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       const computed = applyBatch(loaded, body.operations, deps);
       if (!computed.ok) return problemOutcome(c, computed.problem);
       const next: Workbook = { ...computed.workbook, revision: loaded.revision + 1 };
+      const unknown = await unknownSecretRefs(actor, loaded, next);
+      if (unknown.length > 0) {
+        return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
+          secretRefs: unknown,
+        });
+      }
       const saved = await store.saveWorkbookParts(actor, loaded, next);
       switch (saved.status) {
         case 'saved': {

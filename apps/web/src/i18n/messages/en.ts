@@ -56,6 +56,37 @@ export const en = {
     '“{name}” is removed from the list for everyone in this workspace.',
   'workbooks.delete.submit': 'Delete',
 
+  'menu.secrets': 'Secrets',
+  'secrets.title': 'Secrets',
+  'secrets.intro':
+    'API keys and passwords that blocks use to call other services. A value is encrypted on the server and never shown again, not even to admins.',
+  'secrets.adminsOnly': 'Only admins can add, replace or delete secrets.',
+  'secrets.loading': 'Loading the secrets…',
+  'secrets.empty': 'No secrets yet.',
+  'secrets.emptyHint': 'Add a secret so blocks can call services that need a key.',
+  'secrets.created': 'Added {date}',
+  'secrets.lastUsed': 'Last used {date}',
+  'secrets.neverUsed': 'Never used',
+  'secrets.create': 'Add secret',
+  'secrets.create.description':
+    'The value is encrypted and stored on the server. Once saved it is never shown again, so keep your own copy if you need one.',
+  'secrets.create.submit': 'Save secret',
+  'secrets.name': 'Name',
+  'secrets.value': 'Value',
+  'secrets.nameRequired': 'Enter a name.',
+  'secrets.valueRequired': 'Enter the value.',
+  'secrets.tooLong': 'Use at most {max} characters.',
+  'secrets.replace': 'Replace the value of {name}',
+  'secrets.replace.title': 'Replace the value?',
+  'secrets.replace.description':
+    'Enter a new value for “{name}”. Blocks that use it get the new value, and the old one is discarded. The value is never shown again.',
+  'secrets.replace.submit': 'Replace',
+  'secrets.delete': 'Delete {name}',
+  'secrets.delete.title': 'Delete this secret?',
+  'secrets.delete.description':
+    '“{name}” is deleted for good. Blocks that use it stop working until someone picks another secret.',
+  'secrets.delete.submit': 'Delete',
+
   'connection.offline':
     'No connection. Your changes are kept on this device and sent when the connection is back.',
   'connection.retry': 'Try now',
@@ -281,6 +312,11 @@ export const en = {
   'errors.idempotencyKey.required': 'The request was incomplete.',
   'errors.idempotencyKey.reused': 'The request was sent again with different content.',
   'errors.idempotencyKey.inProgress': 'The same request is still being handled.',
+  'errors.workbook.unknownSecretRef': 'A block refers to a secret that is not in this workspace.',
+  'errors.secret.invalid': 'Enter a name and a value.',
+  'errors.secret.nameTaken': 'Another secret already has this name.',
+  'errors.secret.notFound': 'This secret does not exist or was deleted.',
+  'errors.secret.tooLarge': 'The value is too long to store.',
 
   'login.title': 'Sign in',
   'login.intro': 'Sign in to open your workspace.',

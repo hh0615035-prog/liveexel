@@ -6,13 +6,16 @@ import {
   oidcEnvNames,
   parseApiEnv,
   parseDatabaseEnv,
+  parseSecretKeyring,
   parseServerEnv,
   serverEnvNames,
   type StartupIo,
 } from './server-env.js';
 
 const DATABASE_URL = 'postgres://livetables:local-only@localhost:5432/livetables';
-const valid = { PUBLIC_APP_URL: 'https://app.example.com', DATABASE_URL };
+/** A vault key for tests (43 base64url characters; not a real key). */
+const KEY_A = 'A'.repeat(43);
+const valid = { PUBLIC_APP_URL: 'https://app.example.com', DATABASE_URL, SECRET_KEY_V1: KEY_A };
 const oidc = {
   OIDC_ISSUER: 'https://id.example.com',
   OIDC_CLIENT_ID: 'live-tables',
@@ -45,6 +48,7 @@ describe('parseServerEnv', () => {
       DATABASE_URL,
       FEATURE_AI: false,
       FEATURE_WEBHOOKS: false,
+      SECRET_KEY_V1: KEY_A,
     });
   });
 
@@ -55,7 +59,7 @@ describe('parseServerEnv', () => {
 
   it('accepts http for local development', () => {
     expect(
-      parseServerEnv({ PUBLIC_APP_URL: 'http://localhost:5173', DATABASE_URL }).PUBLIC_APP_URL,
+      parseServerEnv({ ...valid, PUBLIC_APP_URL: 'http://localhost:5173' }).PUBLIC_APP_URL,
     ).toBe('http://localhost:5173');
   });
 
@@ -65,13 +69,15 @@ describe('parseServerEnv', () => {
 
   it('treats an empty value as unset', () => {
     expect(parseServerEnv({ ...valid, FEATURE_AI: '' }).FEATURE_AI).toBe(false);
-    expect(envError(() => parseServerEnv({ PUBLIC_APP_URL: '', DATABASE_URL })).problems).toEqual([
+    expect(envError(() => parseServerEnv({ ...valid, PUBLIC_APP_URL: '' })).problems).toEqual([
       { name: 'PUBLIC_APP_URL', problem: 'missing', expected: 'an http(s) URL' },
     ]);
   });
 
   it('lists every missing or invalid variable in one error', () => {
-    const error = envError(() => parseServerEnv({ FEATURE_AI: 'yes', FEATURE_WEBHOOKS: '1' }));
+    const error = envError(() =>
+      parseServerEnv({ FEATURE_AI: 'yes', FEATURE_WEBHOOKS: '1', SECRET_KEY_V1: KEY_A }),
+    );
     expect(error.problems).toEqual([
       { name: 'DATABASE_URL', problem: 'missing', expected: 'a postgres:// or postgresql:// URL' },
       { name: 'FEATURE_AI', problem: 'invalid', expected: '"true" or "false"' },
@@ -95,7 +101,7 @@ describe('parseServerEnv', () => {
     ['an ftp URL', 'ftp://files.example.com/private'],
   ])('rejects %s without printing the value', (_case, value) => {
     const error = envError(() =>
-      parseServerEnv({ PUBLIC_APP_URL: value, DATABASE_URL, FEATURE_AI: 'hunter2' }),
+      parseServerEnv({ ...valid, PUBLIC_APP_URL: value, FEATURE_AI: 'hunter2' }),
     );
     expect(error.problems.map((p) => p.name)).toEqual(['FEATURE_AI', 'PUBLIC_APP_URL']);
     expect(error.message).not.toContain(value);
@@ -115,6 +121,7 @@ describe('parseServerEnv', () => {
       'OIDC_ISSUER',
       'OIDC_REDIRECT_URI',
       'PUBLIC_APP_URL',
+      'SECRET_KEY_V1',
       'SESSION_SECRET',
     ]);
   });
@@ -380,5 +387,57 @@ describe('loadEnvOrExit', () => {
     expect(written[0]).toContain('FEATURE_AI: invalid');
     expect(written[0]).toContain('PUBLIC_APP_URL: missing');
     expect(written[0]).not.toContain('secret-xyz');
+  });
+});
+
+describe('secrets vault keys', () => {
+  const KEY_B = `${'B'.repeat(43)}=`;
+
+  it('reads every key version; the highest encrypts', () => {
+    const keyring = parseSecretKeyring({ ...valid, SECRET_KEY_V2: KEY_B, SECRET_KEY_V10: KEY_A });
+    expect(keyring.current).toBe(10);
+    expect([...keyring.keys.keys()].sort((a, b) => a - b)).toEqual([1, 2, 10]);
+    expect(keyring.keys.get(2)).toBe(KEY_B);
+  });
+
+  it('works without version 1 once the keys are rotated', () => {
+    const env = { ...valid, SECRET_KEY_V1: undefined, SECRET_KEY_V2: KEY_B };
+    expect(parseSecretKeyring(env).current).toBe(2);
+    expect(parseServerEnv(env).SECRET_KEY_V1).toBeUndefined();
+  });
+
+  it('requires at least one key, in the server and API environments', () => {
+    const rest = { ...valid, SECRET_KEY_V1: undefined };
+    for (const parse of [parseServerEnv, parseSecretKeyring]) {
+      expect(envError(() => parse(rest)).problems.map((p) => [p.name, p.problem])).toEqual([
+        ['SECRET_KEY_V1', 'missing'],
+      ]);
+    }
+    const api = { ...apiValid, SECRET_KEY_V1: undefined };
+    expect(envError(() => parseApiEnv(api)).problems.map((p) => p.name)).toEqual(['SECRET_KEY_V1']);
+  });
+
+  it.each([
+    ['too short', 'A'.repeat(42)],
+    ['too long', 'A'.repeat(45)],
+    ['not base64', `${'A'.repeat(42)}!`],
+  ])('rejects a key that is %s, without printing it', (_case, value) => {
+    const error = envError(() => parseServerEnv({ ...valid, SECRET_KEY_V3: value }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([['SECRET_KEY_V3', 'invalid']]);
+    expect(error.message).not.toContain(value);
+    expect(() => parseSecretKeyring({ ...valid, SECRET_KEY_V3: value })).toThrow(
+      EnvValidationError,
+    );
+    const v1 = envError(() => parseServerEnv({ ...valid, SECRET_KEY_V1: value }));
+    expect(v1.problems.map((p) => [p.name, p.problem])).toEqual([['SECRET_KEY_V1', 'invalid']]);
+  });
+
+  it('ignores names that are not a key version', () => {
+    const keyring = parseSecretKeyring({ ...valid, SECRET_KEY_V0: 'x', SECRET_KEY_VX: 'y' });
+    expect([...keyring.keys.keys()]).toEqual([1]);
+  });
+
+  it('does not need the keys for the database scripts', () => {
+    expect(() => parseDatabaseEnv({ DATABASE_URL })).not.toThrow();
   });
 });

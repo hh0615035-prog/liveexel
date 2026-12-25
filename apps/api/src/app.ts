@@ -12,6 +12,8 @@ import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
+import { registerSecretRoutes } from './secrets/routes.js';
+import type { SecretStore } from './secrets/store.js';
 import { registerWorkbookRoutes } from './workbooks/routes.js';
 import type { WorkbookStore } from './workbooks/store.js';
 
@@ -37,6 +39,14 @@ export interface WorkbookDeps {
   readonly now: () => number;
 }
 
+export interface SecretDeps {
+  /**
+   * The secrets vault (Postgres in production): encrypts values and lists metadata, and checks
+   * the secretRefs of workbook saves. It cannot decrypt.
+   */
+  readonly store: SecretStore;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -50,6 +60,7 @@ export interface AppDeps {
   readonly logger: Logger;
   readonly auth: AuthDeps;
   readonly workbooks: WorkbookDeps;
+  readonly secrets: SecretDeps;
 }
 
 /**
@@ -87,6 +98,12 @@ export const createApp = (deps: AppDeps) => {
     guards,
     now: deps.workbooks.now,
     generateId: deps.generateId,
+    secrets: deps.secrets.store,
+  });
+  registerSecretRoutes(app, {
+    store: deps.secrets.store,
+    guards,
+    idempotency: deps.workbooks.store,
   });
 
   app.notFound((c) =>

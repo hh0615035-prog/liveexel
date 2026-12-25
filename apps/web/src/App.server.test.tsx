@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
 import { MESSAGES, translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
+import { fakeSecretsApi } from './secrets/secrets-testing.js';
 import type { SessionSetup } from './session/SessionProvider.js';
 import { createSessionStore, type SessionState } from './session/session-store.js';
 import { CURRENT, fakeAuthApi } from './session/testing.js';
@@ -20,6 +21,7 @@ const setup = (state: SessionState): SessionSetup => ({
   loginUrl: 'https://api.example.com/auth/login',
   devLogin: false,
   workbooks: fakeWorkbooksApi().api,
+  secrets: fakeSecretsApi().api,
 });
 
 const render = (path: string, state: SessionState = signedIn()) =>
@@ -67,6 +69,23 @@ describe('App with a server', () => {
   it('shows the list for a path that is not a workbook ID', () => {
     expect(render('/workbooks/not%20an%20id')).toContain('class="workbook-list"');
     expect(render('/elsewhere')).toContain('class="workbook-list"');
+  });
+
+  it('shows the secrets at "/secrets", with the top bar, loading', () => {
+    const html = render('/secrets');
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain('<main class="secret-list" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'secrets.loading'));
+    expect(html).toContain(translate('en', 'secrets.create'));
+    expect(html).not.toContain('workbook-list');
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('offers adding secrets to admins only', () => {
+    const html = render('/secrets', signedIn('member'));
+    expect(html).not.toContain(translate('en', 'secrets.create'));
+    expect(html).toContain(translate('en', 'secrets.adminsOnly'));
   });
 
   it('keeps the design page', () => {

@@ -5,6 +5,7 @@
 import { SecretRef } from '@livetables/contracts';
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { Actor } from '../actor.js';
 import { createDatabase, type Database } from '../db/database.js';
 import { sql } from '../db/sql.js';
@@ -65,11 +66,14 @@ describe.skipIf(url === '')('secrets vault on PostgreSQL', () => {
     expect(created.status).toBe('created');
     expect(JSON.stringify(created)).not.toContain(PLAINTEXT);
 
-    const [row] = await db.query(sql`
-      SELECT key_version, convert_from(ciphertext, 'LATIN1') AS text FROM secrets
+    // The raw bytes, checked here: random ciphertext may hold any byte, 0x00 included, which
+    // no text encoding in SQL accepts.
+    const [raw] = await db.query(sql`
+      SELECT key_version, ciphertext FROM secrets
       WHERE workspace_id = ${alice.workspaceId} AND id = ${id}`);
-    expect(row).toMatchObject({ key_version: 1 });
-    expect(JSON.stringify(row)).not.toContain(PLAINTEXT);
+    const row = z.object({ key_version: z.int(), ciphertext: z.instanceof(Uint8Array) }).parse(raw);
+    expect(row.key_version).toBe(1);
+    expect(Buffer.from(row.ciphertext).toString('latin1')).not.toContain(PLAINTEXT);
 
     const access = createPostgresSecretAccess(db, v1);
     expect(await access.useSecret(alice, id)).toEqual({ status: 'ok', value: PLAINTEXT });

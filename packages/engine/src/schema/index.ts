@@ -16,6 +16,7 @@ export {
   type CustomBlockProblem,
 } from './custom-blocks.js';
 export { collectExternalRequests, defaultEvaluationLimits, evaluateSchema } from './evaluate.js';
+export { fillTemplate, placeholdersOf } from './templates.js';
 export type {
   BudgetLimit,
   BudgetUsed,

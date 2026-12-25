@@ -352,6 +352,9 @@ class Run {
           url,
           cacheTtlSeconds: node.config.cacheTtlSeconds,
           ...(node.config.secretRef === undefined ? {} : { secretRef: node.config.secretRef }),
+          ...(node.config.headers === undefined || node.config.headers.length === 0
+            ? {}
+            : { headers: node.config.headers }),
         });
         return { value: EMPTY };
       }

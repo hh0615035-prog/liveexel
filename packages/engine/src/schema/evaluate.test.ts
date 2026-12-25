@@ -671,6 +671,27 @@ describe('external blocks', () => {
     ]);
   });
 
+  it('passes the custom headers as written; the server fills in the secret', () => {
+    const withHeaders = schemaOf([
+      node('get', 'httpGet', {
+        urlTemplate: 'https://api.example.com/rates',
+        secretRef: 'sec_rates',
+        cacheTtlSeconds: 60,
+        headers: [{ name: 'X-Api-Key', value: '{secret}' }],
+      }),
+    ]);
+    expect(collectExternalRequests(withHeaders, inputsOf())).toEqual([
+      {
+        kind: 'httpGet',
+        nodeId: 'get',
+        url: 'https://api.example.com/rates',
+        cacheTtlSeconds: 60,
+        secretRef: 'sec_rates',
+        headers: [{ name: 'X-Api-Key', value: '{secret}' }],
+      },
+    ]);
+  });
+
   it('uses the result the host supplies on the next call', () => {
     const result = evaluate(
       weather,

@@ -1438,7 +1438,8 @@ body {
 }
 .schema-inspector > .field,
 .schema-inspector > fieldset,
-.schema-inspector > .schema-form__cases {
+.schema-inspector > .schema-form__cases,
+.schema-inspector > .http-test {
   justify-self: stretch;
 }
 .schema-inspector__heading {
@@ -1456,7 +1457,8 @@ body {
 }
 .schema-reference,
 .schema-form__style,
-.schema-form__case {
+.schema-form__case,
+.http-test {
   display: grid;
   justify-items: start;
   gap: var(--space-2);
@@ -1468,17 +1470,37 @@ body {
 }
 .schema-reference > .field,
 .schema-form__style > .field,
-.schema-form__case > .field {
+.schema-form__case > .field,
+.http-test > .field {
   justify-self: stretch;
 }
 .schema-reference legend,
 .schema-form__style legend,
-.schema-form__case legend {
+.schema-form__case legend,
+.http-test legend {
   padding: 0 var(--space-1);
   font-weight: 600;
 }
 .schema-reference__current {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The httpGet block's test: the response as it came, in a scrolling box. */
+.http-test__status {
+  margin: 0;
+  font-weight: 600;
+}
+.http-test__preview {
+  justify-self: stretch;
+  max-height: calc(var(--space-8) * 6);
+  margin: 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  font-family: var(--font-mono);
+  font-size: var(--font-small-size);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .schema-form__cases {

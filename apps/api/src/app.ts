@@ -8,6 +8,7 @@ import type { OidcClient } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import type { AuthStore } from './auth/store.js';
 import { registerMemberRoutes } from './members/routes.js';
+import { registerProxyRoutes, type ProxyRouteDeps } from './proxy/routes.js';
 import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
@@ -47,6 +48,14 @@ export interface SecretDeps {
   readonly store: SecretStore;
 }
 
+export interface ProxyDeps {
+  /**
+   * The outbound proxy of server-core (createPostgresProxy in production): SSRF checks, the
+   * secret injected into the request on the server, rate limits, request_log.
+   */
+  readonly proxy: ProxyRouteDeps['proxy'];
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -61,6 +70,7 @@ export interface AppDeps {
   readonly auth: AuthDeps;
   readonly workbooks: WorkbookDeps;
   readonly secrets: SecretDeps;
+  readonly proxy: ProxyDeps;
 }
 
 /**
@@ -105,6 +115,7 @@ export const createApp = (deps: AppDeps) => {
     guards,
     idempotency: deps.workbooks.store,
   });
+  registerProxyRoutes(app, { proxy: deps.proxy.proxy, guards });
 
   app.notFound((c) =>
     c.json(

@@ -68,11 +68,33 @@ describe('limits', () => {
         'minSessionSecretLength',
         'maxEmailLength',
         'maxOidcSubjectLength',
+        'proxyAllowedPorts',
+        'maxProxyRedirects',
+        'proxyConnectTimeoutMillis',
+        'proxyTotalTimeoutMillis',
+        'maxProxyRequestsPerUserPerWindow',
+        'maxProxyRequestsPerWorkspacePerWindow',
+        'proxyStaleIfErrorSeconds',
+        'maxProxyCacheEntries',
+        'maxProxyCacheBytes',
+        'maxProxyHeaders',
+        'maxProxyHeaderValueLength',
+        'maxProxyUrlLength',
+        'maxProxyPreviewBytes',
       ].sort(),
     );
   });
 
-  it.each(entries)('%s is a positive number', (_name, value) => {
+  const numbers = entries.filter((entry): entry is [string, number] => !Array.isArray(entry[1]));
+
+  it('has positive integer ports in proxyAllowedPorts, 443 first', () => {
+    expect(limits.proxyAllowedPorts[0]).toBe(443);
+    for (const port of limits.proxyAllowedPorts) {
+      expect(Number.isInteger(port) && port > 0 && port <= 65_535).toBe(true);
+    }
+  });
+
+  it.each(numbers)('%s is a positive number', (_name, value) => {
     expect(typeof value).toBe('number');
     expect(Number.isFinite(value)).toBe(true);
     expect(value).toBeGreaterThan(0);

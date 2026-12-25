@@ -28,6 +28,7 @@ import { createOidcClient } from './auth/oidc.js';
 import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
 import { createPostgresSecretStore } from './secrets/store.js';
+import { createTestProxy } from './testing/fake-proxy.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
   IDP_CLIENT_CREDENTIAL,
@@ -98,6 +99,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       },
       workbooks: { store: createPostgresWorkbookStore(db), now: () => Date.now() },
       secrets: { store: createPostgresSecretStore(db, keyring) },
+      proxy: { proxy: createTestProxy().proxy },
     });
   };
   const events = async (userId: string) =>

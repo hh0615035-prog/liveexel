@@ -7,6 +7,7 @@ import type { AppEnv } from '../app-env.js';
 import { createApp } from '../app.js';
 import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
+import { createTestProxy } from '../testing/fake-proxy.js';
 import { createMemorySecretStore } from '../testing/memory-secret-store.js';
 import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
@@ -79,6 +80,7 @@ describe('access guards', () => {
       'POST /auth/logout',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
+      'POST /proxy/test',
       'POST /secrets',
       'POST /workbooks',
       'POST /workbooks/:id/operations',
@@ -176,6 +178,7 @@ describe('access guards', () => {
     ['POST', '/secrets'],
     ['PUT', '/secrets/someone'],
     ['DELETE', '/secrets/someone'],
+    ['POST', '/proxy/test'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -204,6 +207,7 @@ describe('access guards', () => {
         auth: { ...auth, sessionSecret: 'k'.repeat(31) },
         workbooks: { store: createMemoryWorkbookStore(() => 0).store, now: () => 0 },
         secrets: { store: createMemorySecretStore(() => 0, auth.store).store },
+        proxy: { proxy: createTestProxy().proxy },
       }),
     ).toThrow(RangeError);
   });

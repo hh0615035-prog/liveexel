@@ -1022,7 +1022,36 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         path: '/v1/rates',
         status: 200,
         durationMs: 13,
+        errorCode: null,
       });
+    });
+
+    it('stores why a request failed, and only an error code there', async () => {
+      expect(
+        await log().logRequest(dave, {
+          method: 'GET',
+          url: 'https://169.254.169.254/latest/meta-data',
+          errorCode: 'BLOCKED_ADDRESS',
+        }),
+      ).toBe(true);
+      const [entry] = await log().listRequests(alice);
+      expect(entry).toMatchObject({
+        host: '169.254.169.254',
+        status: null,
+        errorCode: 'BLOCKED_ADDRESS',
+      });
+      await expect(
+        log().logRequest(dave, {
+          method: 'GET',
+          url: 'https://x.example',
+          errorCode: 'secret value',
+        }),
+      ).rejects.toThrow(/Invalid error code/);
+      await expect(
+        db.query(sql`
+          INSERT INTO request_log (workspace_id, method, host, path, error_code)
+          VALUES (${aliceWs}, 'GET', 'example.com', '/x', 'token=abc')`),
+      ).rejects.toThrow(/request_log_error_code_check/);
     });
 
     it('IDOR: nothing is logged for, or shown to, another workspace', async () => {
@@ -1167,8 +1196,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(16);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(16);
+      expect(reverted).toHaveLength(17);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(17);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

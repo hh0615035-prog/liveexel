@@ -38,6 +38,7 @@ import {
   type ValueText,
   type ValueType,
 } from './config-form.js';
+import { HttpTest } from './HttpTest.js';
 
 const configKey = (node: SchemaNode): string => JSON.stringify([node.kind, node.config]);
 
@@ -319,7 +320,9 @@ export function ConfigEditor({ node, onNode }: ConfigEditorProps) {
         );
     }
   };
-  if (unshown.length === 0) return fields();
+  // The httpGet block can be tried out through the server (with a server only).
+  const test = node.kind === 'httpGet' ? <HttpTest node={node} onNode={onNode} /> : null;
+  if (unshown.length === 0 && test === null) return fields();
   return (
     <>
       {fields()}
@@ -328,6 +331,7 @@ export function ConfigEditor({ node, onNode }: ConfigEditorProps) {
           {t(hint.key, hint.params)}
         </p>
       ))}
+      {test}
     </>
   );
 }

@@ -12,6 +12,8 @@ export interface RequestLogInput {
   /** Absent when no response arrived. */
   readonly status?: number;
   readonly durationMs?: number;
+  /** Why no usable response arrived, such as BLOCKED_ADDRESS (a ProxyErrorCode). */
+  readonly errorCode?: string;
 }
 
 export interface RequestLogEntry {
@@ -20,6 +22,7 @@ export interface RequestLogEntry {
   readonly path: string;
   readonly status: number | null;
   readonly durationMs: number | null;
+  readonly errorCode: string | null;
   readonly createdAt: Date;
 }
 
@@ -43,6 +46,7 @@ export const hostAndPath = (url: URL | string): HostAndPath => {
 };
 
 const METHOD = /^[A-Z]{1,16}$/;
+const ERROR_CODE = /^[A-Z][A-Z_]{0,63}$/;
 
 const EntryRow = z.object({
   method: z.string(),
@@ -50,6 +54,7 @@ const EntryRow = z.object({
   path: z.string(),
   status: z.int().nullable(),
   duration_ms: z.int().nullable(),
+  error_code: z.string().nullable(),
   created_at: z.date(),
 });
 
@@ -59,11 +64,15 @@ export const createRequestLogRepository = (db: Database) => ({
   logRequest: async (actor: Actor, input: RequestLogInput): Promise<boolean> => {
     const method = input.method.toUpperCase();
     if (!METHOD.test(method)) throw new TypeError('Invalid HTTP method');
+    if (input.errorCode !== undefined && !ERROR_CODE.test(input.errorCode)) {
+      throw new TypeError('Invalid error code');
+    }
     const { host, path } = hostAndPath(input.url);
     const inserted = await db.query(sql`
-      INSERT INTO request_log (workspace_id, user_id, method, host, path, status, duration_ms)
+      INSERT INTO request_log (workspace_id, user_id, method, host, path, status, duration_ms, error_code)
       SELECT ${actor.workspaceId}, ${actor.userId}, ${method}, ${host}, ${path},
-        ${input.status ?? null}, ${input.durationMs === undefined ? null : Math.round(input.durationMs)}
+        ${input.status ?? null}, ${input.durationMs === undefined ? null : Math.round(input.durationMs)},
+        ${input.errorCode ?? null}
       WHERE ${actorIsMember(actor, ANY_ROLE)}
       RETURNING id`);
     return inserted.length > 0;
@@ -73,7 +82,7 @@ export const createRequestLogRepository = (db: Database) => ({
   listRequests: async (actor: Actor, limit?: number): Promise<RequestLogEntry[]> => {
     if (!hasRole(actor, ADMIN_ROLES)) return [];
     const rows = await db.query(sql`
-      SELECT r.method, r.host, r.path, r.status, r.duration_ms, r.created_at
+      SELECT r.method, r.host, r.path, r.status, r.duration_ms, r.error_code, r.created_at
       FROM request_log r
       WHERE r.workspace_id = ${actor.workspaceId} AND ${actorIsMember(actor, ADMIN_ROLES)}
       ORDER BY r.id DESC
@@ -86,6 +95,7 @@ export const createRequestLogRepository = (db: Database) => ({
         path: row.path,
         status: row.status,
         durationMs: row.duration_ms,
+        errorCode: row.error_code,
         createdAt: row.created_at,
       };
     });

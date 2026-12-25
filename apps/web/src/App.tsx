@@ -12,6 +12,7 @@ import { I18nProvider } from './i18n/I18nProvider.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf, serverPageOf } from './routes.js';
+import { ProxyTesterProvider } from './schema-editor/HttpTest.js';
 import { SessionGate } from './session/SessionGate.js';
 import { SecretsPage } from './secrets/SecretsPage.js';
 import { createSecretListStore, type SecretListStore } from './secrets/secret-list.js';
@@ -264,7 +265,9 @@ export function App({
             page
           ) : (
             <SessionProvider setup={session}>
-              <SessionGate>{page}</SessionGate>
+              <ProxyTesterProvider value={session.proxy}>
+                <SessionGate>{page}</SessionGate>
+              </ProxyTesterProvider>
             </SessionProvider>
           )}
         </div>

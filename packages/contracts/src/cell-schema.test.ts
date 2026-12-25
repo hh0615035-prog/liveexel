@@ -76,6 +76,23 @@ describe('SchemaNode', () => {
     expect(SchemaNode.safeParse(node('httpGet', config)).success).toBe(true);
   });
 
+  it('accepts httpGet custom headers only with a secret (or one still to choose)', () => {
+    const headers = [{ name: 'X-Api-Key', value: '{secret}' }];
+    const base = { urlTemplate: 'https://example.com', cacheTtlSeconds: 0, headers };
+    expect(SchemaNode.safeParse(node('httpGet', { ...base, secretRef: 'sec_1' })).success).toBe(
+      true,
+    );
+    expect(SchemaNode.safeParse(node('httpGet', { ...base, needsSecret: true })).success).toBe(
+      true,
+    );
+    expect(SchemaNode.safeParse(node('httpGet', base)).success).toBe(false);
+    expect(SchemaNode.safeParse(node('httpGet', { ...base, headers: [] })).success).toBe(true);
+    const host = [{ name: 'Host', value: 'internal' }];
+    expect(
+      SchemaNode.safeParse(node('httpGet', { ...base, secretRef: 'sec_1', headers: host })).success,
+    ).toBe(false);
+  });
+
   it.each([
     ['unknown kind', node('eval', {})],
     ['missing kindVersion', { ...node('math', { op: 'add' }), kindVersion: undefined }],

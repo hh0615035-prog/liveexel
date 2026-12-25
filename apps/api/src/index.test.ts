@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
 import { createMemorySecretStore } from './testing/memory-secret-store.js';
 import { createMemoryWorkbookStore } from './testing/memory-workbook-store.js';
+import { createTestProxy } from './testing/fake-proxy.js';
 import { testAuth } from './testing/test-app.js';
 
 const now = () => 0;
@@ -23,6 +24,7 @@ const app = createApp({
   auth,
   workbooks: { store: createMemoryWorkbookStore(now).store, now },
   secrets: { store: createMemorySecretStore(now, auth.store).store },
+  proxy: { proxy: createTestProxy().proxy },
 });
 
 describe('GET /health', () => {

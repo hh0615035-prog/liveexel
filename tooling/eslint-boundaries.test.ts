@@ -143,6 +143,12 @@ const cases: readonly Case[] = [
   ['packages/server-core', '../vault/open.js', false],
   ['packages/server-core', './vault/vault.js', true],
   ['packages/server-core', './vault/seal.js', true],
+  // the outbound proxy (it decrypts inside server-core): the API's "Test request" and the worker
+  ['apps/api', '@livetables/server-core/proxy', true],
+  ['apps/worker', '@livetables/server-core/proxy', true],
+  ['apps/web', '@livetables/server-core/proxy', false],
+  ['packages/engine', '@livetables/server-core/proxy', false],
+  ['packages/server-core', './proxy/index.js', true],
 ];
 
 describe('decryption inside server-core', () => {

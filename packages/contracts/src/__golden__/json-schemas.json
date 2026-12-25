@@ -2339,6 +2339,29 @@
                         "needsSecret": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "headers": {
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "pattern": "^[\\t\\x20-\\x7E]*$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -5322,6 +5345,29 @@
                         "needsSecret": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "headers": {
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "pattern": "^[\\t\\x20-\\x7E]*$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -8198,6 +8244,29 @@
                         "needsSecret": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "headers": {
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "pattern": "^[\\t\\x20-\\x7E]*$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -14281,6 +14350,29 @@
                         "needsSecret": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "headers": {
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "pattern": "^[\\t\\x20-\\x7E]*$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -17057,6 +17149,29 @@
                     "needsSecret": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "headers": {
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                          },
+                          "value": {
+                            "type": "string",
+                            "maxLength": 1024,
+                            "pattern": "^[\\t\\x20-\\x7E]*$"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "value"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -19839,6 +19954,29 @@
               "needsSecret": {
                 "type": "boolean",
                 "const": true
+              },
+              "headers": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 1024,
+                      "pattern": "^[\\t\\x20-\\x7E]*$"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -22595,6 +22733,29 @@
                         "needsSecret": {
                           "type": "boolean",
                           "const": true
+                        },
+                        "headers": {
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$"
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 1024,
+                                "pattern": "^[\\t\\x20-\\x7E]*$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [

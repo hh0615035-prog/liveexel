@@ -3,12 +3,19 @@ export {
   createApp,
   type AppDeps,
   type AuthDeps,
+  type ProxyDeps,
   type SecretDeps,
   type WorkbookDeps,
 } from './app.js';
 export { authDepsFromEnv, type AuthRuntime } from './auth/config.js';
 export { createOidcClient, OidcError, type OidcClient, type OidcConfig } from './auth/oidc.js';
 export { createPostgresAuthStore, type AuthStore } from './auth/store.js';
+export {
+  errorCodeOfProxyError,
+  maxProxyTestBodyBytes,
+  testResultOf,
+  type ProxyRouteDeps,
+} from './proxy/routes.js';
 export { REQUEST_ID_HEADER } from './middleware/request-id.js';
 export { SECURITY_HEADERS } from './middleware/security-headers.js';
 export type { RateLimitOptions } from './middleware/rate-limit.js';

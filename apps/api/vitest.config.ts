@@ -26,6 +26,12 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('../../packages/logger/src/index.ts', import.meta.url)),
       },
       {
+        find: /^@livetables\/server-core\/proxy$/,
+        replacement: fileURLToPath(
+          new URL('../../packages/server-core/src/proxy/index.ts', import.meta.url),
+        ),
+      },
+      {
         find: /^@livetables\/server-core$/,
         replacement: fileURLToPath(
           new URL('../../packages/server-core/src/index.ts', import.meta.url),

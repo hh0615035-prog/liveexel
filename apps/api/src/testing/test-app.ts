@@ -11,6 +11,7 @@ import {
   IDP_REDIRECT_URI,
   createFakeIdp,
 } from './fake-idp.js';
+import { createTestProxy } from './fake-proxy.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
 import { createMemorySecretStore } from './memory-secret-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
@@ -75,6 +76,7 @@ export const testApp = ({
   const handles = testAuth(authOptions);
   const workbooks = createMemoryWorkbookStore(() => handles.clock.ms);
   const secrets = createMemorySecretStore(() => handles.clock.ms, handles.memory.store);
+  const proxy = createTestProxy();
   const app = createApp({
     allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     generateId: () => `req${String((n += 1))}`,
@@ -92,8 +94,9 @@ export const testApp = ({
     auth: handles.auth,
     workbooks: { store: workbooks.store, now: () => handles.clock.ms },
     secrets: { store: secrets.store },
+    proxy: { proxy: proxy.proxy },
   });
-  return { app, logLines, workbooks, secrets, ...handles };
+  return { app, logLines, workbooks, secrets, upstream: proxy.upstream, ...handles };
 };
 
 /** The value of the `__Host-<name>` cookie a response sets, if any. */

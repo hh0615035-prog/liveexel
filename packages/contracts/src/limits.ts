@@ -212,3 +212,54 @@ export const maxSecretValueLength = 8_192;
 
 /** Most secrets the key rotation command re-encrypts per database round trip. */
 export const secretRotationBatchSize = 100;
+
+/**
+ * Ports the server's HTTP proxy may connect to (https only). A URL without a port uses 443.
+ * Every other port is refused, so blocks cannot reach internal services on odd ports.
+ */
+export const proxyAllowedPorts: readonly number[] = [443, 8443];
+
+/** Most redirects the proxy follows for one request; each target is checked again. */
+export const maxProxyRedirects = 3;
+
+/** How long the proxy waits for a connection (TCP and TLS) to one address, in milliseconds. */
+export const proxyConnectTimeoutMillis = 5_000;
+
+/**
+ * Longest time one proxied request may take in total (DNS, every redirect and the whole
+ * response body), in milliseconds.
+ */
+export const proxyTotalTimeoutMillis = 15_000;
+
+/** Most outgoing proxy requests one user may cause per rate-limit window. */
+export const maxProxyRequestsPerUserPerWindow = 120;
+
+/** Most outgoing proxy requests one workspace may cause per rate-limit window. */
+export const maxProxyRequestsPerWorkspacePerWindow = 600;
+
+/**
+ * How long after its time to live a cached proxy response may still be served when the source
+ * fails (stale-if-error), in seconds.
+ */
+export const proxyStaleIfErrorSeconds = 24 * 60 * 60;
+
+/** Most responses the proxy cache keeps; the least recently used go first. */
+export const maxProxyCacheEntries = 1_000;
+
+/** Most bytes of response bodies the proxy cache keeps in total (64 MiB). */
+export const maxProxyCacheBytes = 64 * 1024 * 1024;
+
+/** Most custom headers one httpGet block may send. */
+export const maxProxyHeaders = 10;
+
+/** Longest custom header value of an httpGet block, in characters (before the secret is put in). */
+export const maxProxyHeaderValueLength = 1_024;
+
+/** Longest URL the proxy accepts, in characters. */
+export const maxProxyUrlLength = 2_048;
+
+/**
+ * Largest response preview `POST /proxy/test` returns, in bytes of its text (64 KiB). A larger
+ * response is cut and cannot be saved as the block's recorded sample.
+ */
+export const maxProxyPreviewBytes = 64 * 1024;

@@ -1,6 +1,6 @@
-import { ErrorCode } from '@livetables/contracts';
+import { ErrorCode, ProxyErrorCode, proxyErrorMessageKey } from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
-import { LOCALES, MESSAGES, translate } from '../i18n/translate.js';
+import { LOCALES, MESSAGES, isMessageKey, translate } from '../i18n/translate.js';
 import { copyText, type TextClipboard } from './clipboard.js';
 import { DISPLAY_ERROR_CODES, ERROR_TEXT, describeError } from './describe-error.js';
 
@@ -65,6 +65,11 @@ describe('describeError', () => {
     ['VALIDATION', 'errors.secret.tooLarge', 'error.validation.action'],
     ['CONFLICT', 'errors.secret.nameTaken', 'error.conflict.action'],
     ['NOT_FOUND', 'errors.secret.notFound', 'error.notFound.action'],
+    ['VALIDATION', 'errors.proxy.invalid', 'error.validation.action'],
+    ['VALIDATION', 'errors.proxy.blockedAddress', 'error.validation.action'],
+    ['UPSTREAM_FAILED', 'errors.proxy.timeout', 'error.upstreamFailed.action'],
+    ['NOT_FOUND', 'errors.proxy.secretNotFound', 'error.notFound.action'],
+    ['RATE_LIMITED', 'errors.proxy.rateLimited', 'error.rateLimited.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,
@@ -196,5 +201,13 @@ describe('copyText', () => {
 
   it('fails without a clipboard', async () => {
     expect(await copyText('req_123', undefined)).toBe('failed');
+  });
+});
+
+describe('proxy errors', () => {
+  it('has a message for every error code the proxy reports', () => {
+    for (const code of ProxyErrorCode.options) {
+      expect(isMessageKey(proxyErrorMessageKey(code))).toBe(true);
+    }
   });
 });

@@ -4,6 +4,7 @@ import type {
   CustomBlock,
   CustomBlockId,
   Effect,
+  HttpHeaders,
   MemberId,
   NodeId,
   SecretRef,
@@ -49,6 +50,8 @@ export type ExternalRequest =
       readonly url: string;
       readonly cacheTtlSeconds: number;
       readonly secretRef?: SecretRef;
+      /** The block's custom headers, as written ({secret} is filled in by the server). */
+      readonly headers?: HttpHeaders;
     }
   | {
       readonly kind: 'notify';

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HttpHeaders } from './http-headers.js';
 import { CustomBlockId, MemberId, NodeId, SecretRef } from './ids.js';
 import {
   maxNameLength,
@@ -258,8 +259,22 @@ export const HttpGetNode = z
          * chosen again before it can call its API. Absent: nothing is missing.
          */
         needsSecret: z.literal(true).optional(),
+        /**
+         * Custom request headers, sent by the server's proxy. Only with a secret: a value may say
+         * {secret}, which the proxy replaces with the secret's value on the server. Absent with
+         * a secret: the proxy sends "Authorization: Bearer {secret}".
+         */
+        headers: HttpHeaders.optional(),
       })
-      .strict(),
+      .strict()
+      .refine(
+        (config) =>
+          config.headers === undefined ||
+          config.headers.length === 0 ||
+          config.secretRef !== undefined ||
+          config.needsSecret === true,
+        { message: 'Custom headers need a secret', path: ['headers'] },
+      ),
   })
   .strict();
 

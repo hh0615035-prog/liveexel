@@ -3,6 +3,8 @@
 import {
   CellId,
   IdempotencyKey,
+  InvitationId,
+  invitationsPerWorkspacePerDay,
   maxLogEntriesPerPage,
   maxNameLength,
   maxRequestLogPathLength,
@@ -26,6 +28,8 @@ import { createAuthRepository } from './auth.js';
 import { createCellHistoryRepository } from './cell-history.js';
 import { createEmailUnsubscribeRepository } from './email-unsubscribe.js';
 import { createIdempotencyRepository } from './idempotency.js';
+import { createInvitationDeliveryRepository } from './invitation-delivery.js';
+import { createInvitationRepository } from './invitations.js';
 import { createNotificationDeliveryRepository, messageHash } from './notification-delivery.js';
 import { createNotificationRepository } from './notifications.js';
 import { pageSize } from './page.js';
@@ -111,6 +115,13 @@ const edited = {
   })),
 };
 
+const invitation = {
+  id: InvitationId.parse('inv'),
+  email: 'Ben@Example.com',
+  role: 'member' as const,
+  locale: 'en' as const,
+};
+
 /** Runs every repository method once as `who`, against a fake database. */
 const callEveryMethod = async (who: Actor) => {
   const { db, statements } = fakeDatabase(writesSucceed);
@@ -168,6 +179,11 @@ const callEveryMethod = async (who: Actor) => {
   await notifications.markAllNotificationsRead(who);
   await notifications.getEmailSettings(who);
   await notifications.setEmailSettings(who, { enabled: false, locale: 'ru' });
+  const invitations = createInvitationRepository(db);
+  await invitations.createInvitation(who, invitation);
+  await invitations.listInvitations(who);
+  await invitations.revokeInvitation(who, invitation.id);
+  await invitations.acceptInvitation(who, hash);
   return statements;
 };
 
@@ -668,5 +684,151 @@ describe('pageSize', () => {
     expect(pageSize(-5)).toBe(1);
     expect(pageSize(1e9)).toBe(maxLogEntriesPerPage);
     expect(pageSize(Number.NaN)).toBe(1);
+  });
+});
+
+describe('invitation repository', () => {
+  const infoRow = {
+    id: 'inv',
+    email: 'ben@example.com',
+    role: 'member',
+    status: 'pending',
+    email_status: 'pending',
+    created_at: new Date(0),
+    expires_at: new Date(1),
+  };
+  /** Answers the workspace lock, the counts and the insert of createInvitation. */
+  const creating =
+    (count: number) =>
+    (statement: SqlQuery): readonly unknown[] => {
+      if (statement.text.includes('FROM workspaces w')) return [{ id: 'workspace-under-test' }];
+      if (statement.text.includes('count(*)')) return [{ n: count }];
+      if (statement.text.includes('RETURNING')) return [infoRow];
+      return [];
+    };
+
+  it('lets only admins invite, list and revoke, without touching the database', async () => {
+    const { db, statements } = fakeDatabase();
+    const invitations = createInvitationRepository(db);
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await invitations.createInvitation(actor(role), invitation)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await invitations.listInvitations(actor(role))).toEqual([]);
+      expect(await invitations.revokeInvitation(actor(role), invitation.id)).toEqual({
+        status: 'forbidden',
+      });
+    }
+    expect(await invitations.acceptInvitation(actor('viewer'), 'not-a-hash')).toEqual({
+      status: 'not_found',
+    });
+    expect(statements).toEqual([]);
+  });
+
+  it('creates an invitation with a lowercase address, every statement checking the admin', async () => {
+    const { db, statements } = fakeDatabase(creating(0));
+    const result = await createInvitationRepository(db).createInvitation(
+      actor('admin'),
+      invitation,
+    );
+    expect(result).toMatchObject({
+      status: 'created',
+      invitation: { id: 'inv', status: 'pending' },
+    });
+    expect(statements.length).toBeGreaterThanOrEqual(4);
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.values).toContain('workspace-under-test');
+      expect(statement.text.toLowerCase()).not.toContain('ben@example.com');
+    }
+    expect(statements.flatMap((s) => s.values)).toContain('ben@example.com');
+    expect(statements.flatMap((s) => s.values)).not.toContain('Ben@Example.com');
+  });
+
+  it('refuses an invitation past the daily cap', async () => {
+    const { db, statements } = fakeDatabase(creating(invitationsPerWorkspacePerDay));
+    expect(
+      await createInvitationRepository(db).createInvitation(actor('admin'), invitation),
+    ).toEqual({ status: 'daily_cap' });
+    expect(statements.some((s) => s.text.includes('INSERT'))).toBe(false);
+  });
+
+  const acceptRow = {
+    workspace_id: 'invited-workspace',
+    id: 'inv',
+    email: 'ben@example.com',
+    role: 'viewer',
+    accepted_by: null,
+    accepted: false,
+    revoked: false,
+    expired: false,
+    account_email: 'ben@example.com',
+    member_role: null,
+    member_blocked: null,
+  };
+  const accepting =
+    (row: Record<string, unknown>) =>
+    (statement: SqlQuery): readonly unknown[] => {
+      if (statement.text.includes('JOIN users u ON')) return [row];
+      if (statement.text.includes('RETURNING')) return [{ role: 'viewer' }];
+      return [];
+    };
+
+  it.each([
+    ['another address', { account_email: 'eve@example.com' }, 'wrong_account'],
+    ['expired', { expired: true }, 'expired'],
+    ['revoked', { revoked: true }, 'not_found'],
+    ['accepted by someone else', { accepted: true, accepted_by: 'eve' }, 'not_found'],
+    ['blocked member', { member_role: 'member', member_blocked: true }, 'blocked'],
+  ])('refuses to accept: %s', async (_case, change, status) => {
+    const { db, statements } = fakeDatabase(accepting({ ...acceptRow, ...change }));
+    expect(await createInvitationRepository(db).acceptInvitation(actor('admin'), hash)).toEqual({
+      status,
+    });
+    expect(statements.some((s) => /^\s*(INSERT|UPDATE)/.test(s.text))).toBe(false);
+  });
+
+  it('adds the account to the invited workspace with the invited role', async () => {
+    const { db, statements } = fakeDatabase(accepting(acceptRow));
+    expect(await createInvitationRepository(db).acceptInvitation(actor('viewer'), hash)).toEqual({
+      status: 'accepted',
+      actor: { userId: 'user-under-test', workspaceId: 'invited-workspace', role: 'viewer' },
+      invitationId: 'inv',
+      again: false,
+    });
+    for (const statement of statements) {
+      // The account must still be a member of the workspace its session works in.
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.values).toContain('workspace-under-test');
+      expect(statement.text).not.toContain(hash);
+    }
+    expect(statements.map((s) => /^\s*(\w+(?: \w+ \w+)?)\b/.exec(s.text)?.[1])).toEqual([
+      'SELECT',
+      'INSERT INTO members',
+      'UPDATE invitations i',
+    ]);
+  });
+
+  it('keeps the role of an existing member and answers a retry the same', async () => {
+    const member = { ...acceptRow, member_role: 'admin', member_blocked: false };
+    const { db } = fakeDatabase(accepting(member));
+    expect(
+      await createInvitationRepository(db).acceptInvitation(actor('viewer'), hash),
+    ).toMatchObject({ status: 'accepted', actor: { role: 'admin' }, again: false });
+    const retry = fakeDatabase(
+      accepting({ ...member, accepted: true, accepted_by: 'user-under-test' }),
+    );
+    expect(
+      await createInvitationRepository(retry.db).acceptInvitation(actor('viewer'), hash),
+    ).toMatchObject({ status: 'accepted', actor: { role: 'admin' }, again: true });
+    expect(retry.statements).toHaveLength(1);
+  });
+
+  it('refuses a token hash that is not 64 hex digits when claiming an email', async () => {
+    const { db, statements } = fakeDatabase();
+    await expect(
+      createInvitationDeliveryRepository(db).claimNextInvitationEmail(new Date(0), 'x'),
+    ).rejects.toThrow(TypeError);
+    expect(statements).toEqual([]);
   });
 });

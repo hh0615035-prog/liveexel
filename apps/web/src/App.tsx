@@ -2,6 +2,7 @@ import {
   WorkbookId,
   type IdGenerator,
   type IdempotencyKey,
+  type InvitationToken,
   type Workbook,
 } from '@livetables/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -9,6 +10,8 @@ import { DesignPage } from './design/DesignPage.js';
 import { browserWorker, type WorkerFactory } from './evaluation/EvaluationProvider.js';
 import { useMotion, type Motion } from './motion.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
+import { AcceptInvitationPage } from './invitation/AcceptInvitationPage.js';
+import { MembersScreen } from './members/MembersPage.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf, serverPageOf } from './routes.js';
@@ -84,6 +87,13 @@ export interface AppProps {
    * no sign-in, and the workbook lives in this page only.
    */
   readonly session?: SessionSetup | undefined;
+  /**
+   * The token of an invitation link waiting to be accepted (kept in the tab while signing in,
+   * P39); shown at the invitation path.
+   */
+  readonly invitationToken?: InvitationToken | undefined;
+  /** Forgets that token (accepted, or put aside). */
+  readonly forgetInvitation?: () => void;
 }
 
 /** A workbook kept in this page only (no server): its store and schema drafts. */
@@ -93,8 +103,8 @@ interface LocalWorkbook {
 }
 
 /**
- * A server page without a workbook (the workbook list, the secrets): the top bar (its menu leads
- * to the list and the secrets, settings, sign out) and the settings dialog around `children`.
+ * A server page without a workbook (the workbook list, the secrets, the members, an invitation):
+ * the top bar (its menu leads to the list, the secrets and the members, settings, sign out) and the settings dialog around `children`.
  */
 function ServerScreen({
   preferences,
@@ -143,6 +153,8 @@ export function App({
   navigate = browserNavigate,
   createWorker = browserWorker,
   session,
+  invitationToken,
+  forgetInvitation = () => undefined,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const [maker] = useState(() => ({ identity, newId }));
@@ -241,10 +253,24 @@ export function App({
       );
     } else {
       const screen = { preferences, onPreferencesChange: setPreferences, motion };
+      const membersApi = session?.members;
       page =
         serverPage.kind === 'secrets' && secretsStore !== undefined ? (
           <ServerScreen {...screen}>
             <SecretsPage store={secretsStore} />
+          </ServerScreen>
+        ) : serverPage.kind === 'members' && membersApi !== undefined ? (
+          <ServerScreen {...screen}>
+            <MembersScreen api={membersApi} newKey={newKey} />
+          </ServerScreen>
+        ) : serverPage.kind === 'invitation' && membersApi !== undefined ? (
+          <ServerScreen {...screen}>
+            <AcceptInvitationPage
+              api={membersApi}
+              token={invitationToken}
+              forget={forgetInvitation}
+              navigate={server.navigate}
+            />
           </ServerScreen>
         ) : (
           <ServerScreen {...screen}>

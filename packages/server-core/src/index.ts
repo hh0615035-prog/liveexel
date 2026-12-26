@@ -11,6 +11,7 @@ export * from './repositories/auth.js';
 export * from './repositories/cell-history.js';
 export type { CellRunUpdate, StoredRunState } from './repositories/cell-runs.js';
 export * from './repositories/idempotency.js';
+export * from './repositories/invitations.js';
 export * from './repositories/notifications.js';
 export * from './repositories/request-log.js';
 export * from './repositories/secrets.js';
@@ -24,6 +25,8 @@ export * from './repositories/worker.js';
 export * from './repositories/webhook-delivery.js';
 // Creating notifications and sending their emails, for apps/worker only (P38).
 export * from './repositories/notification-delivery.js';
+// Sending invitation emails, for apps/worker only (P39).
+export * from './repositories/invitation-delivery.js';
 // One-click unsubscribe by token hash, for apps/api only (P38).
 export * from './repositories/email-unsubscribe.js';
 export * from './seed.js';

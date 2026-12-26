@@ -304,6 +304,10 @@ export const es: Messages = {
     'Recarga la página e inténtalo de nuevo. Si sigue ocurriendo, contacta con soporte e indica el ID de solicitud.',
   'error.csrf.action': 'Recarga la página e inténtalo de nuevo.',
   'error.emailTaken.action': 'Inicia sesión con la cuenta que usa esta dirección, o usa otra.',
+  'error.invitationWrongAccount.action':
+    'Cierra sesión e inicia sesión con la dirección a la que se envió la invitación.',
+  'error.invitationExpired.action':
+    'Pide a un administrador del espacio de trabajo que te invite de nuevo.',
 
   // Messages the API sends (its error envelope's message keys).
   'errors.auth.required': 'No has iniciado sesión o tu sesión ha terminado.',
@@ -340,6 +344,25 @@ export const es: Messages = {
   'errors.webhook.eventKey': 'La clave de evento del webhook no es válida.',
   'errors.notification.notFound': 'Esta notificación no existe.',
   'errors.email.unsubscribeNotFound': 'Este enlace para darse de baja no es válido.',
+  'errors.members.notFound': 'Este miembro ya no está en el espacio de trabajo.',
+  'errors.members.lastAdmin':
+    'El espacio de trabajo necesita al menos un administrador sin bloquear.',
+  'errors.members.cannotBlockSelf': 'No puedes bloquearte ni desbloquearte a ti mismo.',
+  'errors.invitations.invalid': 'Escribe una dirección de correo y un rol.',
+  'errors.invitations.alreadyMember':
+    'Esta dirección ya pertenece a un miembro del espacio de trabajo.',
+  'errors.invitations.alreadyInvited':
+    'Esta dirección ya tiene una invitación con un enlace que funciona.',
+  'errors.invitations.dailyCap':
+    'Este espacio de trabajo ya envió hoy todas las invitaciones permitidas. Inténtalo mañana.',
+  'errors.invitations.notFound': 'Esta invitación no existe.',
+  'errors.invitations.alreadyAccepted':
+    'Esta invitación ya se aceptó. Bloquea al miembro en su lugar.',
+  'errors.invitations.invalidLink':
+    'Este enlace de invitación no es válido o la invitación se revocó.',
+  'errors.invitations.expired': 'Este enlace de invitación ha caducado.',
+  'errors.invitations.wrongAccount': 'Esta invitación es para otra dirección de correo.',
+  'errors.invitations.blocked': 'Tu acceso a ese espacio de trabajo está bloqueado.',
   'errors.proxy.invalid': 'Introduce una URL https. Las cabeceras propias necesitan un secreto.',
   'errors.proxy.invalidUrl': 'Esta URL no es válida.',
   'errors.proxy.httpsRequired': 'Solo se pueden llamar URL https.',
@@ -549,6 +572,67 @@ export const es: Messages = {
   'table.cellSettings.webhooks.hide': 'Ocultar URL y clave',
   'notifications.open': 'Notificaciones',
   'notifications.openUnread': 'Notificaciones, {count} sin leer',
+  // Members and invitations (P39).
+  'menu.members': 'Miembros',
+  'members.title': 'Miembros',
+  'members.intro': 'Todas las personas de este espacio de trabajo, con su rol y si pueden entrar.',
+  'members.adminsOnly':
+    'Solo los administradores pueden invitar, cambiar roles o bloquear miembros.',
+  'members.listTitle': 'Personas de este espacio de trabajo',
+  'members.loading': 'Cargando los miembros…',
+  'members.empty': 'Aún no hay miembros.',
+  'members.you': '(tú)',
+  'members.status.active': 'Activo',
+  'members.status.blocked': 'Bloqueado',
+  'members.changeRole': 'Cambiar el rol de {name}',
+  'members.block': 'Bloquear a {name}',
+  'members.unblock': 'Desbloquear a {name}',
+  'members.role.title': '¿Cambiar el rol?',
+  'members.role.description':
+    '{name} tiene el nuevo rol al instante. Los administradores editan directamente y gestionan el espacio, los miembros editan con borradores y los lectores solo miran.',
+  'members.role.label': 'Nuevo rol',
+  'members.role.submit': 'Cambiar rol',
+  'members.block.title': '¿Bloquear a este miembro?',
+  'members.block.description':
+    '{name} pierde la sesión al instante y no puede abrir este espacio de trabajo hasta que un administrador lo desbloquee.',
+  'members.block.submit': 'Bloquear',
+  'members.unblock.title': '¿Desbloquear a este miembro?',
+  'members.unblock.description':
+    '{name} puede volver a entrar en este espacio de trabajo, con el rol que tenía.',
+  'members.unblock.submit': 'Desbloquear',
+  'invitations.title': 'Invitaciones',
+  'invitations.loading': 'Cargando las invitaciones…',
+  'invitations.empty': 'No hay invitaciones abiertas.',
+  'invitations.emptyHint':
+    'Invita a alguien por su dirección de correo para añadirlo a este espacio de trabajo.',
+  'invitations.invite': 'Invitar por correo',
+  'invitations.invite.description':
+    'Enviamos un enlace a esta dirección. Funciona durante {hours} horas y solo para quien inicie sesión con esta dirección.',
+  'invitations.invite.submit': 'Enviar invitación',
+  'invitations.email': 'Dirección de correo',
+  'invitations.role': 'Rol',
+  'invitations.emailRequired': 'Escribe una dirección de correo.',
+  'invitations.emailInvalid': 'Escribe una dirección válida, como nombre@example.com.',
+  'invitations.status.pending': 'Pendiente; el enlace funciona hasta {date}',
+  'invitations.status.expired': 'El enlace caducó el {date}',
+  'invitations.email.pending': 'Correo aún no enviado',
+  'invitations.email.sent': 'Correo enviado',
+  'invitations.email.failed': 'No se pudo enviar el correo',
+  'invitations.revoke': 'Revocar la invitación de {email}',
+  'invitations.revoke.title': '¿Revocar esta invitación?',
+  'invitations.revoke.description': 'El enlace enviado a {email} deja de funcionar al instante.',
+  'invitations.revoke.submit': 'Revocar',
+  'invitation.title': 'Invitación a un espacio de trabajo',
+  'invitation.intro':
+    'Te invitaron a un espacio de trabajo de Live Tables. Acepta para trabajar en él: después este navegador abre ese espacio.',
+  'invitation.signedInAs':
+    'Has iniciado sesión como {email}. Solo la dirección a la que se envió la invitación puede aceptarla.',
+  'invitation.accept': 'Aceptar invitación',
+  'invitation.accepting': 'Aceptando…',
+  'invitation.decline': 'Ahora no',
+  'invitation.missing': 'Este enlace de invitación está incompleto.',
+  'invitation.missingHint': 'Vuelve a abrir el enlace del correo de invitación, completo.',
+  'invitation.toWorkbooks': 'Ir a los libros',
   'notifications.title': 'Notificaciones',
   'notifications.description': 'Mensajes que te enviaron las celdas de este espacio de trabajo.',
   'notifications.empty': 'Todavía no hay notificaciones.',

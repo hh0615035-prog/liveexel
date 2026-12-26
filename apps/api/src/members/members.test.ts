@@ -17,7 +17,7 @@ const team = async () => {
   const ctx = testApp();
   const alice = await devSignIn(ctx.app, 'alice@example.com', 'Alice');
   const ws = alice.info.workspace.id;
-  // There is no invitation flow yet: memberships are added to the store directly.
+  // Memberships are added to the store directly (invitations are tested on their own).
   ctx.memory.addMember(ws, devUserId('mia@example.com'), 'member');
   ctx.memory.addMember(ws, devUserId('vic@example.com'), 'viewer');
   const mia = await devSignIn(ctx.app, 'mia@example.com', 'Mia');

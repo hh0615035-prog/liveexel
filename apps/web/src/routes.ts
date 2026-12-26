@@ -1,3 +1,5 @@
+import { INVITATION_PATH } from '@livetables/contracts';
+
 // The app's pages. No router library: the path picks the page once, and links are plain
 // anchors (a full page load), which is all the shell needs for now.
 export type Route = 'workbook' | 'design';
@@ -8,6 +10,8 @@ export const WORKBOOK_PATH = '/';
 export const WORKBOOK_LIST_PATH = '/';
 /** With a server, the workspace's secrets (main menu → Secrets). */
 export const SECRETS_PATH = '/secrets';
+/** With a server, the workspace's members and invitations (main menu → Members, P39). */
+export const MEMBERS_PATH = '/members';
 
 const WORKBOOKS_PREFIX = '/workbooks/';
 
@@ -25,6 +29,9 @@ export type ServerPage =
   | { readonly kind: 'list' }
   | { readonly kind: 'workbook'; readonly id: string }
   | { readonly kind: 'secrets' }
+  | { readonly kind: 'members' }
+  /** An invitation link (P39); its token is in the fragment, read at start. */
+  | { readonly kind: 'invitation' }
   | { readonly kind: 'design' };
 
 const decoded = (segment: string): string | undefined => {
@@ -40,6 +47,8 @@ export const serverPageOf = (pathname: string): ServerPage => {
   const path = trimmed(pathname);
   if (path === DESIGN_PATH) return { kind: 'design' };
   if (path === SECRETS_PATH) return { kind: 'secrets' };
+  if (path === MEMBERS_PATH) return { kind: 'members' };
+  if (path === INVITATION_PATH) return { kind: 'invitation' };
   if (path.startsWith(WORKBOOKS_PREFIX)) {
     const segment = path.slice(WORKBOOKS_PREFIX.length);
     const id = segment.includes('/') ? undefined : decoded(segment);

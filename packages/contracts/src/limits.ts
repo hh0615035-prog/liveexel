@@ -382,3 +382,14 @@ export const notificationPollMillis = 60_000;
 
 /** Notifications, sent-email records and bounces older than this many days are deleted daily. */
 export const notificationRetentionDays = 90;
+
+// Invitations (P39): an admin invites someone by email; the worker sends the link.
+
+/** An invitation link works for this many hours after the invitation is made. */
+export const invitationExpiryHours = 72;
+
+/** Most invitations one workspace makes per day (each sends one email). */
+export const invitationsPerWorkspacePerDay = 20;
+
+/** Most open invitations (not accepted or revoked) the members screen lists, newest first. */
+export const maxInvitationsListed = 100;

@@ -303,6 +303,10 @@ export const ru: Messages = {
   'error.csrf.action': 'Перезагрузите страницу и попробуйте ещё раз.',
   'error.emailTaken.action':
     'Войдите в аккаунт, которому принадлежит этот адрес, или укажите другой адрес.',
+  'error.invitationWrongAccount.action':
+    'Выйдите и войдите с адресом, на который отправлено приглашение.',
+  'error.invitationExpired.action':
+    'Попросите администратора рабочего пространства пригласить вас снова.',
 
   // Messages the API sends (its error envelope's message keys).
   'errors.auth.required': 'Вы не вошли в систему, или ваш сеанс закончился.',
@@ -339,6 +343,22 @@ export const ru: Messages = {
   'errors.webhook.eventKey': 'Ключ события вебхука недопустим.',
   'errors.notification.notFound': 'Такого уведомления нет.',
   'errors.email.unsubscribeNotFound': 'Эта ссылка для отписки недействительна.',
+  'errors.members.notFound': 'Этого участника больше нет в рабочем пространстве.',
+  'errors.members.lastAdmin':
+    'В рабочем пространстве должен остаться хотя бы один незаблокированный администратор.',
+  'errors.members.cannotBlockSelf': 'Нельзя заблокировать или разблокировать самого себя.',
+  'errors.invitations.invalid': 'Введите адрес электронной почты и роль.',
+  'errors.invitations.alreadyMember': 'Этот адрес уже принадлежит участнику рабочего пространства.',
+  'errors.invitations.alreadyInvited': 'На этот адрес уже есть приглашение с действующей ссылкой.',
+  'errors.invitations.dailyCap':
+    'Сегодня это рабочее пространство уже отправило максимум приглашений. Попробуйте завтра.',
+  'errors.invitations.notFound': 'Такого приглашения нет.',
+  'errors.invitations.alreadyAccepted':
+    'Это приглашение уже принято. Вместо отзыва заблокируйте участника.',
+  'errors.invitations.invalidLink': 'Ссылка-приглашение недействительна, или приглашение отозвано.',
+  'errors.invitations.expired': 'Срок действия ссылки-приглашения истёк.',
+  'errors.invitations.wrongAccount': 'Это приглашение для другого адреса электронной почты.',
+  'errors.invitations.blocked': 'Ваш доступ к тому рабочему пространству заблокирован.',
   'errors.proxy.invalid': 'Введите URL с https. Для своих заголовков нужен секрет.',
   'errors.proxy.invalidUrl': 'Это не корректный URL.',
   'errors.proxy.httpsRequired': 'Можно вызывать только URL с https.',
@@ -546,6 +566,67 @@ export const ru: Messages = {
   'table.cellSettings.webhooks.hide': 'Скрыть адрес и ключ',
   'notifications.open': 'Уведомления',
   'notifications.openUnread': 'Уведомления, непрочитанных: {count}',
+  // Members and invitations (P39).
+  'menu.members': 'Участники',
+  'members.title': 'Участники',
+  'members.intro': 'Все, кто состоит в этом рабочем пространстве: их роли и могут ли они входить.',
+  'members.adminsOnly':
+    'Приглашать людей, менять роли и блокировать участников могут только администраторы.',
+  'members.listTitle': 'Люди в этом рабочем пространстве',
+  'members.loading': 'Загрузка участников…',
+  'members.empty': 'Участников пока нет.',
+  'members.you': '(вы)',
+  'members.status.active': 'Активен',
+  'members.status.blocked': 'Заблокирован',
+  'members.changeRole': 'Изменить роль: {name}',
+  'members.block': 'Заблокировать: {name}',
+  'members.unblock': 'Разблокировать: {name}',
+  'members.role.title': 'Изменить роль?',
+  'members.role.description':
+    'Новая роль начнёт действовать для {name} сразу. Администраторы правят напрямую и управляют пространством, участники правят через черновики, читатели только смотрят.',
+  'members.role.label': 'Новая роль',
+  'members.role.submit': 'Изменить роль',
+  'members.block.title': 'Заблокировать участника?',
+  'members.block.description':
+    '{name} сразу выйдет из системы и не сможет открыть это рабочее пространство, пока администратор не снимет блокировку.',
+  'members.block.submit': 'Заблокировать',
+  'members.unblock.title': 'Разблокировать участника?',
+  'members.unblock.description':
+    '{name} снова сможет входить в это рабочее пространство с прежней ролью.',
+  'members.unblock.submit': 'Разблокировать',
+  'invitations.title': 'Приглашения',
+  'invitations.loading': 'Загрузка приглашений…',
+  'invitations.empty': 'Открытых приглашений нет.',
+  'invitations.emptyHint':
+    'Пригласите человека по адресу электронной почты, чтобы добавить его в это рабочее пространство.',
+  'invitations.invite': 'Пригласить по почте',
+  'invitations.invite.description':
+    'Мы отправим ссылку на этот адрес. Она действует {hours} ч. и только для того, кто войдёт с этим адресом.',
+  'invitations.invite.submit': 'Отправить приглашение',
+  'invitations.email': 'Адрес электронной почты',
+  'invitations.role': 'Роль',
+  'invitations.emailRequired': 'Введите адрес электронной почты.',
+  'invitations.emailInvalid': 'Введите корректный адрес, например name@example.com.',
+  'invitations.status.pending': 'Ожидает; ссылка действует до {date}',
+  'invitations.status.expired': 'Срок ссылки истёк {date}',
+  'invitations.email.pending': 'Письмо ещё не отправлено',
+  'invitations.email.sent': 'Письмо отправлено',
+  'invitations.email.failed': 'Письмо не удалось отправить',
+  'invitations.revoke': 'Отозвать приглашение для {email}',
+  'invitations.revoke.title': 'Отозвать приглашение?',
+  'invitations.revoke.description': 'Ссылка, отправленная на {email}, сразу перестанет работать.',
+  'invitations.revoke.submit': 'Отозвать',
+  'invitation.title': 'Приглашение в рабочее пространство',
+  'invitation.intro':
+    'Вас пригласили в рабочее пространство Live Tables. Примите приглашение, чтобы работать в нём: затем этот браузер откроет это пространство.',
+  'invitation.signedInAs':
+    'Вы вошли как {email}. Принять приглашение можно только с адресом, на который оно отправлено.',
+  'invitation.accept': 'Принять приглашение',
+  'invitation.accepting': 'Принимаем…',
+  'invitation.decline': 'Не сейчас',
+  'invitation.missing': 'Ссылка-приглашение неполная.',
+  'invitation.missingHint': 'Откройте ссылку из письма с приглашением ещё раз, целиком.',
+  'invitation.toWorkbooks': 'К книгам',
   'notifications.title': 'Уведомления',
   'notifications.description':
     'Сообщения, которые вам отправили ячейки этого рабочего пространства.',

@@ -8,6 +8,11 @@ import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { translate } from './i18n/translate.js';
+import {
+  forgetPendingInvitation,
+  pathWithInvitation,
+  takePendingInvitation,
+} from './invitation/pending-invitation.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
 import { createSessionSetup } from './session/setup.js';
 import { emptyWorkbook } from './workbook/empty-workbook.js';
@@ -36,6 +41,21 @@ const start = async (): Promise<void> => {
     fetch: (url, init) => fetch(url, init),
     devLogin: import.meta.env.DEV,
   });
+  // An invitation link's token (in the fragment) is kept in this tab until it is accepted, also
+  // across a single sign-on; sessionStorage may be unavailable (then only the link itself works).
+  let invitationToken;
+  let forgetInvitation = (): void => undefined;
+  try {
+    const storage = window.sessionStorage;
+    invitationToken = takePendingInvitation(window.location, storage, () => {
+      window.history.replaceState(null, '', window.location.pathname);
+    });
+    forgetInvitation = () => {
+      forgetPendingInvitation(storage);
+    };
+  } catch {
+    invitationToken = undefined;
+  }
   // IndexedDB keeps changes the server has not confirmed (sent later) and schema drafts.
   const hasIndexedDb = typeof indexedDB !== 'undefined';
   createRoot(container).render(
@@ -43,11 +63,13 @@ const start = async (): Promise<void> => {
       StrictMode,
       null,
       createElement(App, {
-        path: window.location.pathname,
+        path: pathWithInvitation(window.location.pathname, invitationToken),
         workbook: session === undefined ? await localWorkbook() : undefined,
         draftStorage: hasIndexedDb ? indexedDbDraftStorage(indexedDB) : undefined,
         queueStorage: hasIndexedDb ? indexedDbQueueStorage(indexedDB) : undefined,
         session,
+        invitationToken,
+        forgetInvitation,
       }),
     ),
   );

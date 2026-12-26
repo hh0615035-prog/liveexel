@@ -68,6 +68,8 @@ The limits are in `packages/contracts/src/limits.ts`:
 - at most `notificationsPerUserPerHour` per member and `notificationsPerWorkspacePerHour` per workspace;
 - at most `emailsPerWorkspacePerDay` emails per workspace.
 
+Invitation emails (P39) go the same way, from the worker only: an admin of a workspace invites an email address on the members screen, and the worker sends that address one email with a link to `PUBLIC_APP_URL/invitation#<token>` (a new token per attempt; the database keeps only its SHA-256). The link works for `invitationExpiryHours` and only for someone signed in with that address. A workspace makes at most `invitationsPerWorkspacePerDay` invitations. An invitation email is a fixed template in the language the admin's app uses; it names the admin and the workspace unless either name could become a link to anywhere but the app. It has no `List-Unsubscribe` header (it is a one-off email). Invitation emails are never sent while the workspace's emails are paused or to an address that bounced or complained, and they count for the workspace's bounce and complaint rates. Without `EMAIL_API_KEY` invitations wait unsent, and the members screen shows "Email not sent yet".
+
 Bounces and spam complaints are read from Postmark every `emailBouncePollMinutes`. When a workspace's bounces reach `maxEmailBounceRatePercent` or its complaints reach `maxEmailComplaintRatePercent` of the emails it sent in the last `emailReputationWindowDays`, its emails are paused. A pause needs at least `emailReputationMinSent` sent emails. Only an operator lifts a pause (see below).
 
 ### Set up the sender domain
@@ -100,6 +102,7 @@ Bounces and spam complaints are read from Postmark every `emailBouncePollMinutes
 - A test email arrives. Sign in through single sign-on so your address is confirmed, turn on emails in the bell menu, and give a cell a notify block with the email channel and yourself as recipient. In the mail program, the headers show `dkim=pass`, `spf=pass` and `dmarc=pass`.
 - Unsubscribing works: use the mail program's **Unsubscribe**. The bell menu's email setting is then off for that workspace.
 - The worker log shows `notification emails sent` with counts, and `notification email not sent` with an error code (never an address or a message).
+- Invitations work: invite your own second address on the members screen; the email arrives within a minute, its link opens the app at `/invitation`, and after signing in with that address **Accept invitation** opens the workspace. The worker log shows `invitation emails sent` (or `invitation email not sent` with an error code).
 
 ### Lift a paused workspace
 
@@ -111,7 +114,7 @@ Bounces and spam complaints are read from Postmark every `emailBouncePollMinutes
    WHERE workspace_id = '<workspace id>' AND bounced_at > now() - interval '7 days' GROUP BY kind;
    ```
 
-2. Fix the cause with the workspace's admins: notify blocks that email many members, or members whose addresses no longer exist.
+2. Fix the cause with the workspace's admins: notify blocks that email many members, members whose addresses no longer exist, or invitations to addresses that do not exist (`SELECT email_status, email_error_code, count(*) FROM invitations WHERE workspace_id = '<workspace id>' GROUP BY 1, 2;`).
 3. Lift the pause:
 
    ```sql

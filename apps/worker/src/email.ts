@@ -21,8 +21,11 @@ export interface OutgoingEmail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
-  /** The one-click unsubscribe URL (List-Unsubscribe). */
-  readonly unsubscribeUrl: string;
+  /**
+   * The one-click unsubscribe URL (List-Unsubscribe) of a notification email. Absent for a one-off
+   * email such as an invitation (P39), which belongs to no list.
+   */
+  readonly unsubscribeUrl?: string;
 }
 
 export type SendResult =
@@ -103,10 +106,13 @@ export const createPostmarkProvider = (options: PostmarkOptions): EmailProvider 
             MessageStream: 'outbound',
             TrackOpens: false,
             TrackLinks: 'None',
-            Headers: [
-              { Name: 'List-Unsubscribe', Value: `<${email.unsubscribeUrl}>` },
-              { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
-            ],
+            Headers:
+              email.unsubscribeUrl === undefined
+                ? []
+                : [
+                    { Name: 'List-Unsubscribe', Value: `<${email.unsubscribeUrl}>` },
+                    { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+                  ],
           }),
           redirect: 'error',
           signal: AbortSignal.timeout(timeout),
@@ -205,7 +211,7 @@ export const EMAIL_TEMPLATES: Readonly<Record<EmailLocale, Template>> = {
   },
 };
 
-const withoutTrailingSlash = (url: string): string => url.replace(/\/+$/, '');
+export const withoutTrailingSlash = (url: string): string => url.replace(/\/+$/, '');
 
 /** The subject and text of a notification email. */
 export const renderEmail = (

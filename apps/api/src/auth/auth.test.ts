@@ -75,6 +75,7 @@ describe('access guards', () => {
       'GET /auth/login',
       'GET /auth/session',
       'GET /health',
+      'GET /invitations',
       'GET /members',
       'GET /notifications',
       'GET /notifications/email',
@@ -87,6 +88,9 @@ describe('access guards', () => {
       'POST /auth/logout',
       'POST /email/unsubscribe/:token',
       'POST /hooks/:token',
+      'POST /invitations',
+      'POST /invitations/:id/revoke',
+      'POST /invitations/accept',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
       'POST /notifications/:id/read',
@@ -201,6 +205,10 @@ describe('access guards', () => {
     ['POST', '/notifications/read-all'],
     ['GET', '/notifications/email'],
     ['PUT', '/notifications/email'],
+    ['GET', '/invitations'],
+    ['POST', '/invitations'],
+    ['POST', '/invitations/inv-1/revoke'],
+    ['POST', '/invitations/accept'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });

@@ -55,3 +55,11 @@ export type MemberList = z.infer<typeof MemberList>;
 /** Body of `PUT /members/:userId/role` (admins only). */
 export const ChangeRoleRequest = z.object({ role: Role }).strict();
 export type ChangeRoleRequest = z.infer<typeof ChangeRoleRequest>;
+
+/** Response data of `PUT /members/:userId/role`. */
+export const MemberRoleResult = z.object({ userId: UserId, role: Role }).strict();
+export type MemberRoleResult = z.infer<typeof MemberRoleResult>;
+
+/** Response data of `POST /members/:userId/block` and `POST /members/:userId/unblock`. */
+export const MemberBlockResult = z.object({ userId: UserId, blocked: z.boolean() }).strict();
+export type MemberBlockResult = z.infer<typeof MemberBlockResult>;

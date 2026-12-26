@@ -1,7 +1,18 @@
 // Test support only (excluded from the build): an in-memory AuthStore with the same rules as the
 // server-core repositories, which db.integration.test.ts checks against PostgreSQL. It lets the
 // API tests run without a database.
-import { UserId, WorkspaceId, maxNameLength, type Role } from '@livetables/contracts';
+import {
+  UserId,
+  WorkspaceId,
+  invitationExpiryHours,
+  invitationsPerWorkspacePerDay,
+  maxInvitationsListed,
+  maxNameLength,
+  type EmailLocale,
+  type InvitationEmailStatus,
+  type InvitationId,
+  type Role,
+} from '@livetables/contracts';
 import {
   ADMIN_ROLES,
   ANY_ROLE,
@@ -10,6 +21,7 @@ import {
   type Actor,
   type BlockResult,
   type ChangeRoleResult,
+  type InvitationInfo,
   type SecurityDetail,
   type SessionLookup,
   type SignInResult,
@@ -24,6 +36,26 @@ interface MemberRow {
   blocked: boolean;
   order: number;
 }
+
+export interface InvitationRow {
+  readonly workspaceId: WorkspaceId;
+  readonly id: InvitationId;
+  readonly email: string;
+  readonly role: Role;
+  readonly locale: EmailLocale;
+  readonly invitedBy: UserId;
+  createdAt: number;
+  expiresAt: number;
+  /** SHA-256 of the emailed token; the worker sets it when it sends the email. */
+  tokenHash: string | null;
+  emailStatus: InvitationEmailStatus;
+  acceptedBy: UserId | null;
+  revoked: boolean;
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const HASH = /^[0-9a-f]{64}$/;
 
 export interface RecordedEvent {
   readonly event: string;
@@ -42,6 +74,7 @@ export const createMemoryAuthStore = (now: () => number) => {
     { userId: UserId; workspaceId: WorkspaceId; expiresAt: number }
   >();
   const events: RecordedEvent[] = [];
+  const invitations: InvitationRow[] = [];
   /** Users whose address the identity provider confirmed (P38). */
   const confirmedEmails = new Set<UserId>();
   let order = 0;
@@ -55,6 +88,17 @@ export const createMemoryAuthStore = (now: () => number) => {
   const addMember = (workspaceId: WorkspaceId, userId: UserId, role: Role) => {
     members.push({ workspaceId, userId, role, blocked: false, order: (order += 1) });
   };
+
+  const invitationInfo = (row: InvitationRow): InvitationInfo => ({
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    status: row.expiresAt > now() ? 'pending' : 'expired',
+    emailStatus: row.emailStatus,
+    createdAt: new Date(row.createdAt),
+    expiresAt: new Date(row.expiresAt),
+  });
+  const isOpen = (row: InvitationRow) => row.acceptedBy === null && !row.revoked;
 
   const store: AuthStore = {
     signIn: (identity: VerifiedIdentity): Promise<SignInResult> => {
@@ -185,6 +229,98 @@ export const createMemoryAuthStore = (now: () => number) => {
       return Promise.resolve({ status: blocked ? 'blocked' : 'unblocked' });
     },
 
+    createInvitation: (actor, input) => {
+      if (!hasRole(actor, ADMIN_ROLES) || !isMember(actor, ADMIN_ROLES)) {
+        return Promise.resolve({ status: 'forbidden' });
+      }
+      const email = input.email.trim().toLowerCase();
+      const ws = actor.workspaceId;
+      const member = members.some(
+        (m) => m.workspaceId === ws && users.get(m.userId)?.email === email,
+      );
+      if (member) return Promise.resolve({ status: 'already_member' });
+      const open = invitations.some(
+        (i) => i.workspaceId === ws && i.email === email && isOpen(i) && i.expiresAt > now(),
+      );
+      if (open) return Promise.resolve({ status: 'already_invited' });
+      const today = invitations.filter(
+        (i) => i.workspaceId === ws && i.createdAt > now() - DAY_MS,
+      ).length;
+      if (today >= invitationsPerWorkspacePerDay) return Promise.resolve({ status: 'daily_cap' });
+      const row: InvitationRow = {
+        workspaceId: ws,
+        id: input.id,
+        email,
+        role: input.role,
+        locale: input.locale,
+        invitedBy: actor.userId,
+        createdAt: now(),
+        expiresAt: now() + invitationExpiryHours * HOUR_MS,
+        tokenHash: null,
+        emailStatus: 'pending',
+        acceptedBy: null,
+        revoked: false,
+      };
+      invitations.push(row);
+      return Promise.resolve({ status: 'created', invitation: invitationInfo(row) });
+    },
+
+    listInvitations: (actor) => {
+      if (!hasRole(actor, ADMIN_ROLES) || !isMember(actor, ADMIN_ROLES)) return Promise.resolve([]);
+      return Promise.resolve(
+        invitations
+          .filter((i) => i.workspaceId === actor.workspaceId && isOpen(i))
+          .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+          .slice(0, maxInvitationsListed)
+          .map(invitationInfo),
+      );
+    },
+
+    revokeInvitation: (actor, id) => {
+      if (!hasRole(actor, ADMIN_ROLES) || !isMember(actor, ADMIN_ROLES)) {
+        return Promise.resolve({ status: 'forbidden' });
+      }
+      const row = invitations.find((i) => i.workspaceId === actor.workspaceId && i.id === id);
+      if (row === undefined) return Promise.resolve({ status: 'not_found' });
+      if (row.acceptedBy !== null) return Promise.resolve({ status: 'accepted' });
+      if (row.revoked) return Promise.resolve({ status: 'unchanged' });
+      row.revoked = true;
+      row.tokenHash = null;
+      return Promise.resolve({ status: 'revoked', email: row.email });
+    },
+
+    acceptInvitation: (actor, tokenHash) => {
+      const row = HASH.test(tokenHash)
+        ? invitations.find((i) => i.tokenHash === tokenHash)
+        : undefined;
+      const account = users.get(actor.userId);
+      if (row === undefined || account === undefined || !isMember(actor, ANY_ROLE) || row.revoked) {
+        return Promise.resolve({ status: 'not_found' });
+      }
+      const existing = memberOf(row.workspaceId, actor.userId);
+      const accepted = (role: Role, again: boolean) =>
+        Promise.resolve({
+          status: 'accepted' as const,
+          actor: { userId: actor.userId, workspaceId: row.workspaceId, role },
+          invitationId: row.id,
+          again,
+        });
+      if (row.acceptedBy !== null) {
+        if (row.acceptedBy !== actor.userId || existing === undefined) {
+          return Promise.resolve({ status: 'not_found' });
+        }
+        return existing.blocked
+          ? Promise.resolve({ status: 'blocked' })
+          : accepted(existing.role, true);
+      }
+      if (row.expiresAt <= now()) return Promise.resolve({ status: 'expired' });
+      if (account.email !== row.email) return Promise.resolve({ status: 'wrong_account' });
+      if (existing?.blocked === true) return Promise.resolve({ status: 'blocked' });
+      if (existing === undefined) addMember(row.workspaceId, actor.userId, row.role);
+      row.acceptedBy = actor.userId;
+      return accepted(existing?.role ?? row.role, false);
+    },
+
     logSecurityEvent: (actor, event, detail = {}) => {
       events.push({
         event,
@@ -201,7 +337,15 @@ export const createMemoryAuthStore = (now: () => number) => {
     events,
     sessions,
     confirmedEmails,
-    /** Adds an existing user to a workspace (there is no invitation flow yet). */
+    invitations,
+    /** As the worker does when it emails an invitation: stores the token's hash. */
+    setInvitationSent: (id: string, tokenHash: string) => {
+      const row = invitations.find((i) => i.id === id);
+      if (row === undefined) throw new Error('no such invitation');
+      row.tokenHash = tokenHash;
+      row.emailStatus = 'sent';
+    },
+    /** Adds an existing user to a workspace directly (without an invitation). */
     addMember: (workspaceId: string, userId: string, role: Role) => {
       addMember(WorkspaceId.parse(workspaceId), UserId.parse(userId), role);
     },

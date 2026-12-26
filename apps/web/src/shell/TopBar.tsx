@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { NotificationBell } from '../notifications/NotificationBell.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
-import { DESIGN_PATH, SECRETS_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
+import { DESIGN_PATH, MEMBERS_PATH, SECRETS_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
 import { ROLE_LABELS, userLabel } from '../session/account.js';
 import type { CurrentUser } from '../session/session-store.js';
@@ -70,6 +70,7 @@ export const mainMenuItems = (
     ? [
         { id: 'all-workbooks', label: t('menu.allWorkbooks'), href: WORKBOOK_LIST_PATH },
         { id: 'secrets', label: t('menu.secrets'), href: SECRETS_PATH },
+        { id: 'members', label: t('menu.members'), href: MEMBERS_PATH },
       ]
     : []),
   ...(onNewWorkbook === undefined

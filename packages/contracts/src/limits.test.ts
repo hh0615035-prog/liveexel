@@ -116,6 +116,9 @@ describe('limits', () => {
         'maxNotificationsListed',
         'notificationPollMillis',
         'notificationRetentionDays',
+        'invitationExpiryHours',
+        'invitationsPerWorkspacePerDay',
+        'maxInvitationsListed',
       ].sort(),
     );
   });

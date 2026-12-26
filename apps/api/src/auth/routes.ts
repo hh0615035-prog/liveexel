@@ -3,7 +3,6 @@ import {
   WorkspaceId,
   loginFlowLifetimeSeconds,
   newId,
-  sessionLifetimeSeconds,
   type IdGenerator,
   type SessionInfo,
 } from '@livetables/contracts';
@@ -17,20 +16,13 @@ import {
   clearSessionCookie,
   readSessionToken,
   setLoginCookie,
-  setSessionCookie,
   takeLoginCookie,
 } from './cookies.js';
-import {
-  csrfTokenFor,
-  hashSessionToken,
-  pkceChallenge,
-  randomToken,
-  safeEqual,
-  type AuthKeys,
-} from './crypto.js';
+import { pkceChallenge, randomToken, safeEqual, type AuthKeys } from './crypto.js';
 import type { Guards } from './guards.js';
 import { devUserId, oidcUserId } from './identity.js';
 import { OidcError, type OidcClient } from './oidc.js';
+import { sessionInfoFor, startSession as startSessionFor } from './sessions.js';
 import type { AuthStore } from './store.js';
 
 const MS_PER_SECOND = 1000;
@@ -70,19 +62,8 @@ export const registerAuthRoutes = (app: Hono<AppEnv>, deps: AuthRouteDeps): void
   const { store, keys, guards, logger } = deps;
 
   /** A new session for `actor`; any session the browser still had is ended (no fixation). */
-  const startSession = async (c: Context<AppEnv>, actor: Actor): Promise<string | null> => {
-    const previous = readSessionToken(c);
-    if (previous !== undefined) await store.deleteSession(hashSessionToken(keys, previous));
-    const token = randomToken();
-    const created = await store.createSession(
-      hashSessionToken(keys, token),
-      actor,
-      sessionLifetimeSeconds,
-    );
-    if (!created) return null;
-    setSessionCookie(c, token);
-    return token;
-  };
+  const startSession = (c: Context<AppEnv>, actor: Actor): Promise<string | null> =>
+    startSessionFor(c, store, keys, actor);
 
   const signIn = async (
     c: Context<AppEnv>,
@@ -118,14 +99,8 @@ export const registerAuthRoutes = (app: Hono<AppEnv>, deps: AuthRouteDeps): void
     return { ok: true, actor: result.actor, token };
   };
 
-  const sessionInfo = async (actor: Actor, token: string): Promise<SessionInfo | null> => {
-    const [user, workspace] = await Promise.all([
-      store.getCurrentUser(actor),
-      store.getWorkspace(actor),
-    ]);
-    if (user === null || workspace === null) return null;
-    return { user, workspace, role: actor.role, csrfToken: csrfTokenFor(keys, token) };
-  };
+  const sessionInfo = (actor: Actor, token: string): Promise<SessionInfo | null> =>
+    sessionInfoFor(store, keys, actor, token);
 
   const personalWorkspaceId = () => newId(WorkspaceId, deps.generateId);
 

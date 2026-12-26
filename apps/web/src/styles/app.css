@@ -2177,3 +2177,120 @@ kbd {
   margin: 0;
   font-size: 1rem;
 }
+
+/* The workspace's members and invitations (P39). */
+.member-list {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: min(900px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+  overflow: auto;
+}
+.member-list__header,
+.member-list__section {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.member-list__section > .member-list__items {
+  justify-self: stretch;
+}
+.member-list__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.member-list__heading {
+  margin: 0;
+  font-size: 1rem;
+}
+.member-list__intro {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.member-list__error {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.member-list__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.member-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.member-list__item + .member-list__item {
+  border-top: 1px solid var(--color-border);
+}
+.member-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.member-list__self,
+.member-list__meta {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+/* The status is spelled out; the border only repeats it. */
+.member-list__status {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+}
+.member-list__status--blocked {
+  border-color: var(--color-status-error);
+}
+.member-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The page of an invitation link (P39). */
+.invitation-page {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  width: min(640px, 100%);
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+.invitation-page__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+}
+.invitation-page__intro {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.invitation-page__error {
+  padding: var(--space-3);
+  border: 1px solid var(--color-status-error);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.invitation-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

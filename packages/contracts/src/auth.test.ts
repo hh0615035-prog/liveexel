@@ -5,8 +5,10 @@ import {
   DevLoginRequest,
   EmailAddress,
   LogoutResult,
+  MemberBlockResult,
   MemberInfo,
   MemberList,
+  MemberRoleResult,
   SessionInfo,
 } from './auth.js';
 import { maxEmailLength, maxNameLength, maxOidcSubjectLength } from './limits.js';
@@ -80,6 +82,22 @@ describe('auth request and response shapes', () => {
     expect(LogoutResult.parse({ signedOut: true })).toEqual({ signedOut: true });
     expect(LogoutResult.safeParse({ signedOut: false }).success).toBe(false);
     expect(LogoutResult.safeParse({ signedOut: true, extra: 1 }).success).toBe(false);
+  });
+
+  it('answers member changes with the member and the new state only', () => {
+    expect(MemberRoleResult.parse({ userId: 'u2', role: 'viewer' })).toEqual({
+      userId: 'u2',
+      role: 'viewer',
+    });
+    expect(MemberRoleResult.safeParse({ userId: 'u2', role: 'owner' }).success).toBe(false);
+    expect(MemberBlockResult.parse({ userId: 'u2', blocked: true })).toEqual({
+      userId: 'u2',
+      blocked: true,
+    });
+    expect(MemberBlockResult.safeParse({ userId: 'u2', blocked: 'yes' }).success).toBe(false);
+    expect(
+      MemberBlockResult.safeParse({ userId: 'u2', blocked: true, role: 'admin' }).success,
+    ).toBe(false);
   });
 });
 

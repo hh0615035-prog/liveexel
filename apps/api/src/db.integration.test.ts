@@ -8,10 +8,14 @@ import {
   CreatedWebhook,
   CreatedWorkbook,
   EmailUnsubscribed,
+  InvitationList,
+  InvitationSummary,
+  MemberList,
   NotificationEmailSettings,
   NotificationList,
   SecretList,
   SecretSummary,
+  SessionInfo,
   WebhookDelivery,
   WorkbookDetail,
   WorkbookOperationsResult,
@@ -175,7 +179,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     const api = app();
     const alice = await devSignIn(api, email('alice'), 'Alice');
     const ws = alice.info.workspace.id;
-    // Mia exists and belongs to Alice's workspace only (there is no invitation flow yet).
+    // Mia exists and belongs to Alice's workspace only (added directly, without an invitation).
     const miaId = devUserId(email('mia'));
     await db.query(sql`
       INSERT INTO users (id, email, display_name) VALUES (${miaId}, ${email('mia')}, 'Mia')`);
@@ -229,6 +233,124 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       200,
     );
     expect((await devLoginRequest(api, { email: email('mia') })).status).toBe(200);
+  });
+
+  it('invitations: create, accept moves the session, revoke, logged, IDOR', async () => {
+    const api = app();
+    const alice = await devSignIn(api, email('inv-alice'), 'Alice');
+    const ws = alice.info.workspace.id;
+    const bob = await devSignIn(api, email('inv-bob'), 'Bob');
+    const ivy = await devSignIn(api, email('inv-ivy'), 'Ivy');
+    const create = async (address: string, role: string) => {
+      const res = await alice.request(
+        '/invitations',
+        jsonMutation('POST', { email: address.toUpperCase(), role, locale: 'es' }, randomUUID()),
+      );
+      expect(res.status).toBe(200);
+      return successEnvelope(InvitationSummary).parse(await res.json()).data;
+    };
+    const invitation = await create(email('inv-ivy'), 'member');
+    expect(invitation).toMatchObject({ email: email('inv-ivy'), status: 'pending' });
+    const [stored] = await db.query(sql`
+      SELECT locale, invited_by, token_hash, email_status FROM invitations
+      WHERE workspace_id = ${ws} AND id = ${invitation.id}`);
+    expect(stored).toEqual({
+      locale: 'es',
+      invited_by: alice.info.user.id,
+      token_hash: null,
+      email_status: 'pending',
+    });
+    // IDOR: Bob neither lists nor revokes it.
+    const bobs = successEnvelope(InvitationList).parse(
+      await (await bob.request('/invitations')).json(),
+    );
+    expect(bobs.data.invitations).toEqual([]);
+    const bobRevoke = await bob.request(
+      `/invitations/${invitation.id}/revoke`,
+      jsonMutation('POST', undefined, randomUUID()),
+    );
+    expect(bobRevoke.status).toBe(404);
+
+    // As the worker does when it emails the link (marked sent, so no worker claims it here).
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await db.query(sql`
+      UPDATE invitations SET token_hash = ${tokenHash}, email_status = 'sent'
+      WHERE workspace_id = ${ws} AND id = ${invitation.id}`);
+    const wrong = await bob.request(
+      '/invitations/accept',
+      jsonMutation('POST', { token }, randomUUID()),
+    );
+    expect(wrong.status).toBe(403);
+    expect((await errorOf(wrong)).message).toBe('errors.invitations.wrongAccount');
+    const accepted = await ivy.request(
+      '/invitations/accept',
+      jsonMutation('POST', { token }, randomUUID()),
+    );
+    expect(accepted.status).toBe(200);
+    const info = successEnvelope(SessionInfo).parse(await accepted.json()).data;
+    expect(info).toMatchObject({ workspace: { id: ws }, role: 'member' });
+    const cookie = setCookieValue(accepted, 'lt_session') ?? '';
+    // The old session row is gone; the new one works in Alice's workspace.
+    expect(
+      await db.query(
+        sql`SELECT id FROM sessions WHERE id = ${hashSessionToken(deriveAuthKeys(TEST_SESSION_KEY), ivy.token)}`,
+      ),
+    ).toEqual([]);
+    const [session] = await db.query(sql`
+      SELECT workspace_id FROM sessions WHERE id = ${hashSessionToken(deriveAuthKeys(TEST_SESSION_KEY), cookie)}`);
+    expect(session).toEqual({ workspace_id: ws });
+    const members = successEnvelope(MemberList).parse(
+      await (await alice.request('/members')).json(),
+    );
+    expect(members.data.members.map((m) => [m.displayName, m.role])).toContainEqual([
+      'Ivy',
+      'member',
+    ]);
+
+    const other = await create(email('inv-ola'), 'viewer');
+    const revoke = await alice.request(
+      `/invitations/${other.id}/revoke`,
+      jsonMutation('POST', undefined, randomUUID()),
+    );
+    expect(revoke.status).toBe(200);
+    const list = successEnvelope(InvitationList).parse(
+      await (await alice.request('/invitations')).json(),
+    );
+    expect(list.data.invitations).toEqual([]);
+
+    const logged = await db.query(sql`
+      SELECT event, user_id, detail FROM security_log
+      WHERE workspace_id = ${ws} AND event LIKE 'invitation.%' ORDER BY id`);
+    expect(logged).toEqual([
+      {
+        event: 'invitation.created',
+        user_id: alice.info.user.id,
+        detail: { invitation: invitation.id, role: 'member' },
+      },
+      {
+        event: 'invitation.accepted',
+        user_id: ivy.info.user.id,
+        detail: { invitation: invitation.id, role: 'member', again: false },
+      },
+      {
+        event: 'invitation.created',
+        user_id: alice.info.user.id,
+        detail: { invitation: other.id, role: 'viewer' },
+      },
+      {
+        event: 'invitation.revoked',
+        user_id: alice.info.user.id,
+        detail: { invitation: other.id },
+      },
+    ]);
+    // The refused accept is logged in Bob's own workspace, and no address is logged at all.
+    const refused = await db.query(sql`
+      SELECT detail FROM security_log WHERE user_id = ${bob.info.user.id} AND event = 'invitation.accept_refused'`);
+    expect(refused).toEqual([{ detail: { reason: 'wrong_account' } }]);
+    const leaked = await db.query(sql`
+      SELECT 1 FROM security_log WHERE detail::text LIKE ${'%' + run + '@example.com%'}`);
+    expect(leaked).toEqual([]);
   });
 
   it('logout deletes the session row and is logged', async () => {

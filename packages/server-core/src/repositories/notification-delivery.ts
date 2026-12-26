@@ -351,17 +351,25 @@ export const createNotificationDeliveryRepository = (db: Database) => ({
   },
 
   /**
-   * Stores bounces and complaints about our emails (reports about unknown emails are ignored, a
-   * report read again counts once). Returns how many were new.
+   * Stores bounces and complaints about our emails, notification and invitation emails (P39)
+   * alike (reports about unknown emails are ignored, a report read again counts once). Returns
+   * how many were new.
    */
   recordBounces: async (reports: readonly BounceReport[]): Promise<number> => {
     let added = 0;
     for (const report of reports) {
       const rows = await db.query(sql`
-        INSERT INTO email_bounces (provider_bounce_id, workspace_id, user_id, kind, bounced_at)
-        SELECT ${report.providerBounceId}, e.workspace_id, e.user_id, ${report.kind}, ${report.at}
+        INSERT INTO email_bounces
+          (provider_bounce_id, workspace_id, user_id, invitation_id, kind, bounced_at)
+        SELECT ${report.providerBounceId}::text, e.workspace_id, e.user_id, NULL::text,
+          ${report.kind}::text, ${report.at}::timestamptz
         FROM emails e
         WHERE e.provider_message_id = ${report.providerMessageId}
+        UNION ALL
+        SELECT ${report.providerBounceId}::text, i.workspace_id, NULL::text, i.id,
+          ${report.kind}::text, ${report.at}::timestamptz
+        FROM invitations i
+        WHERE i.provider_message_id = ${report.providerMessageId}
         ON CONFLICT (provider_bounce_id) DO NOTHING
         RETURNING provider_bounce_id`);
       added += rows.length;
@@ -372,15 +380,22 @@ export const createNotificationDeliveryRepository = (db: Database) => ({
   /**
    * Pauses the emails of every workspace whose bounce or complaint rate over the last
    * emailReputationWindowDays reached its limit (with at least emailReputationMinSent emails
-   * sent). Returns the workspaces paused now.
+   * sent; invitation emails count too). Returns the workspaces paused now.
    */
   pauseWorkspacesWithBadReputation: async (at: Date): Promise<WorkspaceId[]> => {
     const rows = await db.query(sql`
       WITH sent AS (
-        SELECT e.workspace_id, count(*) AS n FROM emails e
-        WHERE e.status = 'sent'
-          AND e.sent_at > ${at}::timestamptz - make_interval(days => ${emailReputationWindowDays})
-        GROUP BY e.workspace_id
+        SELECT s.workspace_id, count(*) AS n FROM (
+          SELECT e.workspace_id FROM emails e
+          WHERE e.status = 'sent'
+            AND e.sent_at > ${at}::timestamptz - make_interval(days => ${emailReputationWindowDays})
+          UNION ALL
+          SELECT i.workspace_id FROM invitations i
+          WHERE i.email_status = 'sent'
+            AND i.email_sent_at > ${at}::timestamptz
+              - make_interval(days => ${emailReputationWindowDays})
+        ) s
+        GROUP BY s.workspace_id
       ), reports AS (
         SELECT eb.workspace_id,
           count(*) FILTER (WHERE eb.kind = 'bounce') AS bounces,

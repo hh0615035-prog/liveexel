@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
 import { MESSAGES, translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
+import { fakeMembersApi } from './members/members-testing.js';
 import { fakeSecretsApi } from './secrets/secrets-testing.js';
 import type { SessionSetup } from './session/SessionProvider.js';
 import { createSessionStore, type SessionState } from './session/session-store.js';
@@ -22,15 +23,17 @@ const setup = (state: SessionState): SessionSetup => ({
   devLogin: false,
   workbooks: fakeWorkbooksApi().api,
   secrets: fakeSecretsApi().api,
+  members: fakeMembersApi().api,
 });
 
-const render = (path: string, state: SessionState = signedIn()) =>
+const render = (path: string, state: SessionState = signedIn(), token?: string) =>
   renderToStaticMarkup(
     <App
       path={path}
       initialPreferences={DEFAULT_PREFERENCES}
       workbook={sampleWorkbook}
       session={setup(state)}
+      invitationToken={token}
     />,
   );
 
@@ -86,6 +89,34 @@ describe('App with a server', () => {
     const html = render('/secrets', signedIn('member'));
     expect(html).not.toContain(translate('en', 'secrets.create'));
     expect(html).toContain(translate('en', 'secrets.adminsOnly'));
+  });
+
+  it('shows the members at "/members", with invitations and the invite button for admins', () => {
+    const html = render('/members');
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain('<main class="member-list" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'members.loading'));
+    expect(html).toContain(translate('en', 'invitations.loading'));
+    expect(html).toContain(translate('en', 'invitations.invite'));
+    expect(leakedKeys(html)).toEqual([]);
+  });
+
+  it('shows members and viewers the member list read-only, without invitations', () => {
+    const html = render('/members', signedIn('member'));
+    expect(html).toContain(translate('en', 'members.adminsOnly'));
+    expect(html).not.toContain(translate('en', 'invitations.invite'));
+    expect(html).not.toContain(translate('en', 'invitations.title'));
+  });
+
+  it("shows an invitation link's page with the account it will join with", () => {
+    const html = render('/invitation', signedIn(), 'a'.repeat(43));
+    expect(html).toContain('<main class="invitation-page" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'invitation.accept'));
+    expect(html).toContain(CURRENT.user.email);
+    expect(html).not.toContain('a'.repeat(43));
+    expect(leakedKeys(html)).toEqual([]);
+    expect(render('/invitation')).toContain(translate('en', 'invitation.missing'));
   });
 
   it('keeps the design page', () => {

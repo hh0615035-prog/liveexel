@@ -62,6 +62,10 @@ export type WebhookId = z.infer<typeof WebhookId>;
 export const NotificationId = opaqueId().brand<'NotificationId'>();
 export type NotificationId = z.infer<typeof NotificationId>;
 
+/** An invitation to join a workspace (P39); never its token, which is stored hashed. */
+export const InvitationId = opaqueId().brand<'InvitationId'>();
+export type InvitationId = z.infer<typeof InvitationId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

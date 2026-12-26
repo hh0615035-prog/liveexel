@@ -7,6 +7,7 @@ import { assertEveryRouteGuarded, createGuards, csrfProtection } from './auth/gu
 import type { OidcClient } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import type { AuthStore } from './auth/store.js';
+import { registerInvitationRoutes } from './invitations/routes.js';
 import { registerMemberRoutes } from './members/routes.js';
 import { registerNotificationRoutes } from './notifications/routes.js';
 import type { NotificationStore } from './notifications/store.js';
@@ -24,7 +25,7 @@ import { registerWebhookRoutes } from './webhooks/routes.js';
 import type { WebhookStore } from './webhooks/store.js';
 
 export interface AuthDeps {
-  /** Sessions, users, members and the security log (Postgres in production). */
+  /** Sessions, users, members, invitations and the security log (Postgres in production). */
   readonly store: AuthStore;
   /** SESSION_SECRET (at least minSessionSecretLength characters). */
   readonly sessionSecret: string;
@@ -129,6 +130,13 @@ export const createApp = (deps: AppDeps) => {
     logger: deps.logger,
   });
   registerMemberRoutes(app, { store: deps.auth.store, guards });
+  registerInvitationRoutes(app, {
+    store: deps.auth.store,
+    keys,
+    guards,
+    idempotency: deps.workbooks.store,
+    generateId: deps.generateId,
+  });
   registerWorkbookRoutes(app, {
     store: deps.workbooks.store,
     guards,

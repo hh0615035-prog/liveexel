@@ -1,7 +1,8 @@
 // Wires the worker together: the database, the proxy (the one place secrets are used: it injects
 // them into request headers), the pg-boss queue, the poller, the daily clean-up and, with an
 // email provider, the notification emails (sent after a run queues some, and every minute, with
-// the bounce poll every emailBouncePollMinutes), and stops them in order on shutdown.
+// the bounce poll every emailBouncePollMinutes) and the invitation emails (P39, every minute),
+// and stops them in order on shutdown.
 import { randomUUID } from 'node:crypto';
 import {
   emailBouncePollMinutes,
@@ -12,6 +13,7 @@ import type { ServerEnv } from '@livetables/contracts/server-env';
 import type { Logger } from '@livetables/logger';
 import {
   createDatabase,
+  createInvitationDeliveryRepository,
   createNotificationDeliveryRepository,
   createWorkbookRepository,
   createWorkerRepository,
@@ -28,6 +30,7 @@ import {
   sendPendingEmails,
   type EmailProvider,
 } from './email.js';
+import { sendPendingInvitationEmails } from './invitation-email.js';
 import { recordRunNotifications } from './notify.js';
 import { startPoller, type Poller } from './poller.js';
 import { createPgBossQueue, type JobQueue } from './queue.js';
@@ -51,7 +54,10 @@ export interface ServiceDeps {
   readonly pollMillis?: number;
   /** PUBLIC_APP_URL: the only place an emailed message may link to, and the email's link. */
   readonly appUrl: string;
-  /** Sending notification emails; without it, notifications are in-app only. */
+  /**
+   * Sending notification and invitation emails; without it, notifications are in-app only and
+   * invitations wait unsent (an admin sees "email not sent yet").
+   */
   readonly email?: EmailSetup;
 }
 
@@ -69,6 +75,7 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
   const enqueue = (job: RunCellJob, startAfter?: Date): Promise<void> =>
     queue.enqueueRunCell(job, startAfter);
   const delivery = createNotificationDeliveryRepository(db);
+  const invitations = createInvitationDeliveryRepository(db);
   const { email } = deps;
 
   // One sending round at a time; a request during a round asks for one more round after it.
@@ -94,9 +101,18 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
             now,
             logger,
           });
+          await sendPendingInvitationEmails({
+            claimNextInvitationEmail: invitations.claimNextInvitationEmail,
+            markInvitationEmailSent: invitations.markInvitationEmailSent,
+            markInvitationEmailFailed: invitations.markInvitationEmailFailed,
+            provider: email.provider,
+            appUrl: deps.appUrl,
+            now,
+            logger,
+          });
         } while (sendAgain);
       } catch (error: unknown) {
-        logger.error({ err: error }, 'sending notification emails failed');
+        logger.error({ err: error }, 'sending emails failed');
       } finally {
         sending = null;
       }

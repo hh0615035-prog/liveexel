@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import {
   CellId,
   IdempotencyKey,
+  InvitationId,
   NotificationId,
   SecretRef,
   TableId,
@@ -14,6 +15,8 @@ import {
   WorkbookId,
   WorkspaceId,
   emailsPerWorkspacePerDay,
+  invitationExpiryHours,
+  invitationsPerWorkspacePerDay,
   maxEmailSendAttempts,
   maxWebhookTokensPerCell,
   notificationsPerUserPerHour,
@@ -32,6 +35,8 @@ import { createAuthRepository, type VerifiedIdentity } from './repositories/auth
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createEmailUnsubscribeRepository } from './repositories/email-unsubscribe.js';
 import { createIdempotencyRepository } from './repositories/idempotency.js';
+import { createInvitationDeliveryRepository } from './repositories/invitation-delivery.js';
+import { createInvitationRepository } from './repositories/invitations.js';
 import {
   createNotificationDeliveryRepository,
   type NotifyRequestInput,
@@ -160,6 +165,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'email_bounces',
         'emails',
         'idempotency_keys',
+        'invitations',
         'members',
         'notifications',
         'pgmigrations',
@@ -1324,6 +1330,307 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('invitations', () => {
+    const invWs = WorkspaceId.parse('test-inv-ws');
+    const invAdmin: Actor = {
+      userId: UserId.parse('test-inv-admin'),
+      workspaceId: invWs,
+      role: 'admin',
+    };
+    const invViewer: Actor = {
+      userId: UserId.parse('test-inv-vic'),
+      workspaceId: invWs,
+      role: 'viewer',
+    };
+    /** Invited later; works in a personal workspace of their own until then. */
+    const ivy: Actor = {
+      userId: UserId.parse('test-inv-ivy'),
+      workspaceId: WorkspaceId.parse('test-inv-ivy-ws'),
+      role: 'admin',
+    };
+    const eve: Actor = {
+      userId: UserId.parse('test-inv-eve'),
+      workspaceId: WorkspaceId.parse('test-inv-eve-ws'),
+      role: 'admin',
+    };
+    /** Bob, an admin of another workspace, pretending to act in this one. */
+    const forgedAdmin: Actor = { ...bob, workspaceId: invWs };
+    const repo = () => createInvitationRepository(db);
+    const delivery = () => createInvitationDeliveryRepository(db);
+    let ids = 0;
+    const nextId = () => {
+      ids += 1;
+      return InvitationId.parse(`test-inv-${String(ids)}`);
+    };
+    const invite = (
+      email: string,
+      role: 'admin' | 'member' | 'viewer' = 'member',
+      who = invAdmin,
+    ) => repo().createInvitation(who, { id: nextId(), email, role, locale: 'ru' });
+    const created = async (email: string, role: 'admin' | 'member' | 'viewer' = 'member') => {
+      const result = await invite(email, role);
+      if (result.status !== 'created') throw new Error(`not created: ${result.status}`);
+      return result.invitation;
+    };
+    let tokens = 0;
+    const tokenHash = () => {
+      tokens += 1;
+      return createHash('sha256')
+        .update(`test-invitation-${String(tokens)}`)
+        .digest('hex');
+    };
+    /** Claims every due invitation email, as the worker does, and marks it sent. */
+    const sendAll = async (at: Date) => {
+      const sent = [];
+      for (;;) {
+        const hash = tokenHash();
+        const email = await delivery().claimNextInvitationEmail(at, hash);
+        if (email === null) return sent;
+        sent.push({ ...email, hash });
+        await delivery().markInvitationEmailSent(
+          email.workspaceId,
+          email.id,
+          `test-inv-msg-${email.id}`,
+          at,
+        );
+      }
+    };
+    const row = async (id: InvitationId) => {
+      const [found] = await db.query(sql`
+        SELECT email_status, email_error_code, token_hash IS NOT NULL AS has_token
+        FROM invitations WHERE id = ${id}`);
+      return found;
+    };
+
+    beforeAll(async () => {
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name) VALUES
+          (${invAdmin.userId}, 'inv-admin@example.com', 'Inv admin'),
+          (${invViewer.userId}, 'inv-vic@example.com', 'Vic'),
+          (${ivy.userId}, 'ivy@example.com', 'Ivy'),
+          (${eve.userId}, 'eve@example.com', 'Eve')`);
+      await db.query(sql`
+        INSERT INTO workspaces (id, name) VALUES
+          (${invWs}, 'Invitations'), (${ivy.workspaceId}, 'Ivy'), (${eve.workspaceId}, 'Eve')`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES
+          (${invWs}, ${invAdmin.userId}, 'admin'), (${invWs}, ${invViewer.userId}, 'viewer'),
+          (${ivy.workspaceId}, ${ivy.userId}, 'admin'), (${eve.workspaceId}, ${eve.userId}, 'admin')`);
+    });
+
+    it('lets only admins of the workspace invite, list and revoke', async () => {
+      const invitation = await created('Ola@Example.com');
+      expect(invitation).toMatchObject({
+        email: 'ola@example.com',
+        role: 'member',
+        status: 'pending',
+        emailStatus: 'pending',
+      });
+      expect(invitation.expiresAt.getTime() - invitation.createdAt.getTime()).toBe(
+        invitationExpiryHours * 3_600_000,
+      );
+      expect((await repo().listInvitations(invAdmin)).map((i) => i.id)).toContain(invitation.id);
+      // Addresses are for admins of the workspace only.
+      expect(await repo().listInvitations(invViewer)).toEqual([]);
+      expect(await repo().listInvitations(forgedAdmin)).toEqual([]);
+      expect((await repo().listInvitations(bob)).map((i) => i.id)).not.toContain(invitation.id);
+      expect(await invite('ola@example.com')).toEqual({ status: 'already_invited' });
+      expect(await invite('inv-vic@example.com')).toEqual({ status: 'already_member' });
+      expect(await invite('new@example.com', 'member', invViewer)).toEqual({ status: 'forbidden' });
+      expect(await invite('new@example.com', 'member', forgedAdmin)).toEqual({
+        status: 'forbidden',
+      });
+
+      expect(await repo().revokeInvitation(invViewer, invitation.id)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().revokeInvitation(forgedAdmin, invitation.id)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await repo().revokeInvitation(bob, invitation.id)).toEqual({ status: 'not_found' });
+      expect(await repo().revokeInvitation(invAdmin, invitation.id)).toEqual({
+        status: 'revoked',
+        email: 'ola@example.com',
+      });
+      expect(await repo().revokeInvitation(invAdmin, invitation.id)).toEqual({
+        status: 'unchanged',
+      });
+      expect((await repo().listInvitations(invAdmin)).map((i) => i.id)).not.toContain(
+        invitation.id,
+      );
+      // Revoked: the address may be invited again.
+      expect((await invite('ola@example.com')).status).toBe('created');
+    });
+
+    it('emails a new token per attempt and accepts only the latest, for the invited account', async () => {
+      const invitation = await created('ivy@example.com', 'viewer');
+      const at = new Date();
+      let first = tokenHash();
+      let claimed = await delivery().claimNextInvitationEmail(at, first);
+      // Earlier tests left invitations too: take ours.
+      while (claimed !== null && claimed.id !== invitation.id) {
+        await delivery().markInvitationEmailSent(
+          claimed.workspaceId,
+          claimed.id,
+          `test-inv-msg-${claimed.id}`,
+          at,
+        );
+        first = tokenHash();
+        claimed = await delivery().claimNextInvitationEmail(at, first);
+      }
+      expect(claimed).toMatchObject({
+        workspaceId: invWs,
+        id: invitation.id,
+        address: 'ivy@example.com',
+        locale: 'ru',
+        role: 'viewer',
+        workspaceName: 'Invitations',
+        inviterName: 'Inv admin',
+        attempts: 1,
+      });
+      expect(
+        await delivery().markInvitationEmailFailed(invWs, invitation.id, 'timeout', true),
+      ).toBe('retry');
+      // Not again before emailRetryMillis.
+      const early = await sendAll(at);
+      expect(early.map((e) => e.id)).not.toContain(invitation.id);
+      const sent = await sendAll(new Date(at.getTime() + 61_000));
+      const second = sent.find((e) => e.id === invitation.id);
+      expect(second?.attempts).toBe(2);
+      if (second === undefined) throw new Error('expected the second attempt');
+      expect(await row(invitation.id)).toEqual({
+        email_status: 'sent',
+        email_error_code: null,
+        has_token: true,
+      });
+
+      // The first attempt's token no longer works; another account cannot use the latest.
+      expect(await repo().acceptInvitation(ivy, first)).toEqual({ status: 'not_found' });
+      expect(await repo().acceptInvitation(eve, second.hash)).toEqual({ status: 'wrong_account' });
+      // A forged actor (not a member of the workspace it names) gets nothing.
+      expect(await repo().acceptInvitation({ ...ivy, workspaceId: invWs }, second.hash)).toEqual({
+        status: 'not_found',
+      });
+      expect(await repo().acceptInvitation(ivy, second.hash)).toEqual({
+        status: 'accepted',
+        actor: { userId: ivy.userId, workspaceId: invWs, role: 'viewer' },
+        invitationId: invitation.id,
+        again: false,
+      });
+      const members = await createWorkspaceRepository(db).listMembers(invAdmin);
+      expect(members.find((m) => m.userId === ivy.userId)).toMatchObject({
+        role: 'viewer',
+        blocked: false,
+      });
+      // A retry answers the same; nobody else can use it.
+      expect(await repo().acceptInvitation(ivy, second.hash)).toMatchObject({
+        status: 'accepted',
+        again: true,
+      });
+      expect(await repo().acceptInvitation(eve, second.hash)).toEqual({ status: 'not_found' });
+      expect(await repo().revokeInvitation(invAdmin, invitation.id)).toEqual({
+        status: 'accepted',
+      });
+      expect((await repo().listInvitations(invAdmin)).map((i) => i.id)).not.toContain(
+        invitation.id,
+      );
+      // Ivy is a member now: no new invitation for her address.
+      expect(await invite('ivy@example.com')).toEqual({ status: 'already_member' });
+      // Blocked there, accepting again is refused.
+      await db.query(
+        sql`UPDATE members SET blocked_at = now() WHERE workspace_id = ${invWs} AND user_id = ${ivy.userId}`,
+      );
+      expect(await repo().acceptInvitation(ivy, second.hash)).toEqual({ status: 'blocked' });
+      await db.query(
+        sql`UPDATE members SET blocked_at = NULL WHERE workspace_id = ${invWs} AND user_id = ${ivy.userId}`,
+      );
+    });
+
+    it('refuses an expired link, lists it as expired and never emails it', async () => {
+      const invitation = await created('eve@example.com', 'member');
+      const hash = tokenHash();
+      await db.query(sql`
+        UPDATE invitations
+        SET created_at = now() - interval '4 days', expires_at = now() - interval '1 day',
+          token_hash = ${hash}
+        WHERE workspace_id = ${invWs} AND id = ${invitation.id}`);
+      expect(await repo().acceptInvitation(eve, hash)).toEqual({ status: 'expired' });
+      const listed = (await repo().listInvitations(invAdmin)).find((i) => i.id === invitation.id);
+      expect(listed?.status).toBe('expired');
+      expect((await sendAll(new Date())).map((e) => e.id)).not.toContain(invitation.id);
+      expect(await row(invitation.id)).toMatchObject({
+        email_status: 'failed',
+        email_error_code: 'notAllowed',
+      });
+      // Its link expired: the address may be invited again.
+      expect((await invite('eve@example.com')).status).toBe('created');
+    });
+
+    it('stops at the daily cap of the workspace', async () => {
+      const capWs = WorkspaceId.parse('test-inv-cap-ws');
+      const capAdmin: Actor = {
+        userId: UserId.parse('test-inv-cap'),
+        workspaceId: capWs,
+        role: 'admin',
+      };
+      await db.query(
+        sql`INSERT INTO users (id, email, display_name) VALUES (${capAdmin.userId}, 'inv-cap@example.com', 'Cap')`,
+      );
+      await db.query(sql`INSERT INTO workspaces (id, name) VALUES (${capWs}, 'Cap')`);
+      await db.query(
+        sql`INSERT INTO members (workspace_id, user_id, role) VALUES (${capWs}, ${capAdmin.userId}, 'admin')`,
+      );
+      for (let i = 0; i < invitationsPerWorkspacePerDay; i += 1) {
+        expect((await invite(`cap-${String(i)}@example.com`, 'viewer', capAdmin)).status).toBe(
+          'created',
+        );
+      }
+      expect(await invite('one-more@example.com', 'viewer', capAdmin)).toEqual({
+        status: 'daily_cap',
+      });
+      // Another workspace has its own cap.
+      expect((await invite('one-more@example.com')).status).toBe('created');
+    });
+
+    it('records bounces of invitation emails and sends no more to that address', async () => {
+      const invitation = await created('bouncy@example.com');
+      const at = new Date();
+      expect((await sendAll(at)).map((e) => e.id)).toContain(invitation.id);
+      const report = {
+        providerBounceId: 'test-inv-bounce',
+        providerMessageId: `test-inv-msg-${invitation.id}`,
+        kind: 'bounce' as const,
+        at,
+      };
+      const notifications = createNotificationDeliveryRepository(db);
+      expect(await notifications.recordBounces([report])).toBe(1);
+      expect(await notifications.recordBounces([report])).toBe(0);
+      const [bounce] = await db.query(sql`
+        SELECT user_id, invitation_id FROM email_bounces WHERE provider_bounce_id = 'test-inv-bounce'`);
+      expect(bounce).toEqual({ user_id: null, invitation_id: invitation.id });
+      expect(await repo().revokeInvitation(invAdmin, invitation.id)).toMatchObject({
+        status: 'revoked',
+      });
+      const again = await created('bouncy@example.com');
+      expect((await sendAll(at)).map((e) => e.id)).not.toContain(again.id);
+      expect(await row(again.id)).toMatchObject({
+        email_status: 'failed',
+        email_error_code: 'notAllowed',
+      });
+    });
+
+    it('sends no invitation while the workspace’s emails are paused', async () => {
+      const invitation = await created('paused@example.com');
+      await db.query(sql`UPDATE workspaces SET emails_paused_at = now() WHERE id = ${invWs}`);
+      expect((await sendAll(new Date())).map((e) => e.id)).not.toContain(invitation.id);
+      await db.query(sql`UPDATE workspaces SET emails_paused_at = NULL WHERE id = ${invWs}`);
+      expect(await row(invitation.id)).toMatchObject({
+        email_status: 'failed',
+        email_error_code: 'notAllowed',
+      });
+    });
+  });
+
   describe('users, workspaces and members', () => {
     const repo = () => createWorkspaceRepository(db);
 
@@ -2092,8 +2399,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(20);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(20);
+      expect(reverted).toHaveLength(21);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(21);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

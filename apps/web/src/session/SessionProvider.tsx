@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import type { MembersApi } from '../api/members.js';
 import type { NotificationsApi } from '../api/notifications.js';
 import type { ProxyApi } from '../api/proxy.js';
 import type { SecretsApi } from '../api/secrets.js';
@@ -24,6 +25,8 @@ export interface SessionSetup {
   readonly webhooks?: WebhooksApi | undefined;
   /** The member's notifications and email settings (P38): the bell menu. Absent: no bell. */
   readonly notifications?: NotificationsApi | undefined;
+  /** The workspace's members and invitations (P39): the members screen. Absent with `workbooks`. */
+  readonly members?: MembersApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

@@ -5,48 +5,78 @@ import { describe, expect, it } from 'vitest';
 import { cleanUpLogs } from './cleanup.js';
 import type { JobQueue } from './queue.js';
 import { createWindowLimiter } from './rate-limit.js';
-import { startService } from './service.js';
+import { startService, type ServiceDeps } from './service.js';
 
 const silent = () => createLogger({ name: 'worker-test', level: 'silent' });
 
+/** Starts the service on fakes; `events` records what was started and stopped, in order. */
+const started = async (email?: ServiceDeps['email']) => {
+  const events: string[] = [];
+  const db: Database = {
+    query: () => Promise.resolve([]),
+    transaction: (work) => work({ query: () => Promise.resolve([]) }),
+    close: () => {
+      events.push('db closed');
+      return Promise.resolve();
+    },
+  };
+  const queue: JobQueue = {
+    enqueueRunCell: () => Promise.resolve(),
+    workRunCell: () => {
+      events.push('run-cell worker');
+      return Promise.resolve();
+    },
+    workDailyCleanup: () => {
+      events.push('cleanup worker');
+      return Promise.resolve();
+    },
+    workEmails: () => {
+      events.push('email worker');
+      return Promise.resolve();
+    },
+    stop: () => {
+      events.push('queue stopped');
+      return Promise.resolve();
+    },
+  };
+  const proxy: Proxy = { get: () => Promise.resolve({ ok: false, error: 'TIMEOUT' }) };
+  const service = await startService({
+    db,
+    proxy,
+    queue,
+    logger: silent(),
+    now: () => 0,
+    generateId: () => 'id',
+    pollMillis: 60_000,
+    appUrl: 'https://app.example.com',
+    ...(email === undefined ? {} : { email }),
+  });
+  return { service, events };
+};
+
 describe('the worker service', () => {
   it('starts the job handlers and the poller, and shuts down in order, once', async () => {
-    const events: string[] = [];
-    const db: Database = {
-      query: () => Promise.resolve([]),
-      transaction: (work) => work({ query: () => Promise.resolve([]) }),
-      close: () => {
-        events.push('db closed');
-        return Promise.resolve();
-      },
-    };
-    const queue: JobQueue = {
-      enqueueRunCell: () => Promise.resolve(),
-      workRunCell: () => {
-        events.push('run-cell worker');
-        return Promise.resolve();
-      },
-      workDailyCleanup: () => {
-        events.push('cleanup worker');
-        return Promise.resolve();
-      },
-      stop: () => {
-        events.push('queue stopped');
-        return Promise.resolve();
-      },
-    };
-    const proxy: Proxy = { get: () => Promise.resolve({ ok: false, error: 'TIMEOUT' }) };
-    const service = await startService({
-      db,
-      proxy,
-      queue,
-      logger: silent(),
-      now: () => 0,
-      generateId: () => 'id',
-      pollMillis: 60_000,
-    });
+    const { service, events } = await started();
     await Promise.all([service.stop(), service.stop()]);
     expect(events).toEqual(['run-cell worker', 'cleanup worker', 'queue stopped', 'db closed']);
+  });
+
+  it('sends emails every minute only with an email provider', async () => {
+    const { service, events } = await started({
+      provider: {
+        send: () => Promise.resolve({ ok: true, providerMessageId: 'x' }),
+        bounces: () => Promise.resolve([]),
+      },
+      apiUrl: 'https://api.example.com',
+    });
+    await service.stop();
+    expect(events).toEqual([
+      'run-cell worker',
+      'cleanup worker',
+      'email worker',
+      'queue stopped',
+      'db closed',
+    ]);
   });
 });
 
@@ -56,12 +86,24 @@ describe('the daily clean-up', () => {
     const deleted = await cleanUpLogs({
       deleteExpiredLogs: (now) => {
         asked.push(now);
-        return Promise.resolve({ requestLog: 4, securityLog: 1, webhookEvents: 2 });
+        return Promise.resolve({
+          requestLog: 4,
+          securityLog: 1,
+          webhookEvents: 2,
+          notifications: 5,
+          emailBounces: 1,
+        });
       },
       now: () => Date.UTC(2026, 11, 25, 3),
       logger: silent(),
     });
-    expect(deleted).toEqual({ requestLog: 4, securityLog: 1, webhookEvents: 2 });
+    expect(deleted).toEqual({
+      requestLog: 4,
+      securityLog: 1,
+      webhookEvents: 2,
+      notifications: 5,
+      emailBounces: 1,
+    });
     expect(asked).toEqual([new Date(Date.UTC(2026, 11, 25, 3))]);
   });
 });

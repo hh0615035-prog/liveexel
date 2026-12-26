@@ -6,6 +6,7 @@ import {
   maxLogEntriesPerPage,
   maxNameLength,
   maxRequestLogPathLength,
+  NotificationId,
   SecretRef,
   TableId,
   UserId,
@@ -23,7 +24,10 @@ import type { SqlQuery } from '../db/sql.js';
 import { SEED_WORKBOOK } from '../seed.js';
 import { createAuthRepository } from './auth.js';
 import { createCellHistoryRepository } from './cell-history.js';
+import { createEmailUnsubscribeRepository } from './email-unsubscribe.js';
 import { createIdempotencyRepository } from './idempotency.js';
+import { createNotificationDeliveryRepository, messageHash } from './notification-delivery.js';
+import { createNotificationRepository } from './notifications.js';
 import { pageSize } from './page.js';
 import { createRequestLogRepository, hostAndPath } from './request-log.js';
 import { createSecretRepository } from './secrets.js';
@@ -157,6 +161,13 @@ const callEveryMethod = async (who: Actor) => {
   });
   await webhooks.listWebhookTokens(who, cell.workbookId, cell.cellId);
   await webhooks.revokeWebhookToken(who, cell.workbookId, cell.cellId, WebhookId.parse('wh'));
+  const notifications = createNotificationRepository(db);
+  // Reads find no rows here, so the unread count cannot be parsed; the statements still ran.
+  await notifications.listNotifications(who).catch(() => undefined);
+  await notifications.markNotificationRead(who, NotificationId.parse('n'));
+  await notifications.markAllNotificationsRead(who);
+  await notifications.getEmailSettings(who);
+  await notifications.setEmailSettings(who, { enabled: false, locale: 'ru' });
   return statements;
 };
 
@@ -578,6 +589,73 @@ describe('webhook delivery', () => {
 
   it('reports an unknown or revoked token', async () => {
     expect((await delivered(null)).result).toEqual({ status: 'not_found' });
+  });
+});
+
+describe('notification delivery', () => {
+  const at = new Date('2026-12-26T10:00:00Z');
+  const input = {
+    workspaceId: WorkspaceId.parse('ws'),
+    workbookId: cell.workbookId,
+    cellId: cell.cellId,
+    at,
+    requests: [
+      {
+        channel: 'email' as const,
+        message: 'Private message text',
+        recipients: ['recipient-user'],
+        emailAllowed: true,
+      },
+    ],
+  };
+
+  it('creates nothing for a workbook that is gone, after one statement', async () => {
+    const { db, statements } = fakeDatabase();
+    expect(await createNotificationDeliveryRepository(db).recordNotifications(input)).toEqual({
+      status: 'gone',
+    });
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.text).toContain('FOR UPDATE OF w');
+  });
+
+  it('skips recipients who are not members, and keeps values out of the statement text', async () => {
+    const { db, statements } = fakeDatabase((statement) => {
+      if (statement.text.includes('FROM workspaces w')) return [{ paused: false }];
+      if (statement.text.includes('count(*) AS n')) return [{ n: 0 }];
+      return [];
+    });
+    const result = await createNotificationDeliveryRepository(db).recordNotifications(input);
+    expect(result).toEqual({
+      status: 'recorded',
+      created: 0,
+      emails: 0,
+      skipped: { notMember: 1, duplicate: 0, userCap: 0, workspaceCap: 0 },
+    });
+    expect(statements.some((s) => /INSERT INTO/.test(s.text))).toBe(false);
+    for (const statement of statements) {
+      expect(statement.text).not.toContain('Private message text');
+      expect(statement.text).not.toContain('recipient-user');
+    }
+  });
+
+  it('refuses a malformed unsubscribe token hash before any query', async () => {
+    const { db, statements } = fakeDatabase();
+    await expect(
+      createNotificationDeliveryRepository(db).claimNextEmail(at, 'not-a-hash'),
+    ).rejects.toThrow(TypeError);
+    expect(await createEmailUnsubscribeRepository(db).unsubscribeEmail('A'.repeat(64))).toEqual({
+      status: 'not_found',
+    });
+    expect(statements).toEqual([]);
+  });
+
+  it('hashes the same message of the same cell and channel to the same value', () => {
+    const one = messageHash('wb', 'c', 'email', 'Hello');
+    expect(one).toMatch(/^[0-9a-f]{64}$/);
+    expect(messageHash('wb', 'c', 'email', 'Hello')).toBe(one);
+    expect(messageHash('wb', 'c', 'inApp', 'Hello')).not.toBe(one);
+    expect(messageHash('wb', 'c2', 'email', 'Hello')).not.toBe(one);
+    expect(messageHash('wb', 'c', 'email', 'Hello!')).not.toBe(one);
   });
 });
 

@@ -3,6 +3,7 @@
 // is the cell plus the revision; when the revision changes during the run, the result is dropped
 // and a job for the new revision is queued. Jobs are idempotent and safe to retry: a run reads
 // the stored workbook and writes whole values, guarded by the revision and the values version.
+// Once the values are saved, the notifications the run asked for are recorded (P38).
 import {
   CellId,
   TableId,
@@ -19,6 +20,7 @@ import type {
   WorkbookState,
 } from '@livetables/server-core';
 import { z } from 'zod';
+import type { RunNotifications } from './notify.js';
 import type { RequestPool } from './request-pool.js';
 import { runCell, type RunCellDeps } from './run-cell.js';
 
@@ -62,6 +64,8 @@ export interface RunCellJobDeps {
   readonly generateId: RunCellDeps['generateId'];
   /** Queues a run-cell job (deduplicated by its key). */
   readonly enqueue: (job: RunCellJob) => Promise<void>;
+  /** Records the notifications of a saved run (never throws). Without it, none are recorded. */
+  readonly notify?: (run: RunNotifications) => Promise<void>;
 }
 
 export type RunCellJobOutcome =
@@ -106,6 +110,14 @@ export const handleRunCellJob = async (
     });
     switch (saved.status) {
       case 'saved':
+        if (run.notifications.length > 0 && deps.notify !== undefined) {
+          await deps.notify({
+            workspaceId: job.workspaceId,
+            workbookId: job.workbookId,
+            at: new Date(deps.now()),
+            requests: run.notifications,
+          });
+        }
         return { status: 'saved', valuesVersion: saved.valuesVersion, errors: run.errors };
       case 'conflict':
         // A user or structural change landed during the run: its result is dropped.

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import {
   CellId,
   IdempotencyKey,
+  NotificationId,
   SecretRef,
   TableId,
   UserId,
@@ -12,7 +13,12 @@ import {
   Workbook,
   WorkbookId,
   WorkspaceId,
+  emailsPerWorkspacePerDay,
+  maxEmailSendAttempts,
   maxWebhookTokensPerCell,
+  notificationsPerUserPerHour,
+  notificationsPerWorkspacePerHour,
+  notifyCellCooldownSeconds,
   type Cell,
   type CellValue,
 } from '@livetables/contracts';
@@ -24,7 +30,13 @@ import { sql, type SqlQuery } from './db/sql.js';
 import { runMigrations } from './migrate.js';
 import { createAuthRepository, type VerifiedIdentity } from './repositories/auth.js';
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
+import { createEmailUnsubscribeRepository } from './repositories/email-unsubscribe.js';
 import { createIdempotencyRepository } from './repositories/idempotency.js';
+import {
+  createNotificationDeliveryRepository,
+  type NotifyRequestInput,
+} from './repositories/notification-delivery.js';
+import { createNotificationRepository } from './repositories/notifications.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
 import { createSecretRotationRepository } from './repositories/secret-rotation.js';
 import { createSecretRepository } from './repositories/secrets.js';
@@ -145,8 +157,11 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect(rows.map((r) => (r as { table_name: string }).table_name)).toEqual([
         'cell_history',
         'cell_schemas',
+        'email_bounces',
+        'emails',
         'idempotency_keys',
         'members',
+        'notifications',
         'pgmigrations',
         'request_log',
         'secrets',
@@ -863,6 +878,449 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         status: 'not_found',
       });
       expect(await webhooks().listWebhookTokens(alice, gone.id, live)).toEqual([]);
+    });
+  });
+
+  describe('notifications and emails', () => {
+    const mailWs = WorkspaceId.parse('test-mail-ws');
+    const admin: Actor = {
+      userId: UserId.parse('test-mail-admin'),
+      workspaceId: mailWs,
+      role: 'admin',
+    };
+    /** A member with a confirmed address. */
+    const ann: Actor = {
+      userId: UserId.parse('test-mail-ann'),
+      workspaceId: mailWs,
+      role: 'member',
+    };
+    /** A member whose address is not confirmed. */
+    const ben: Actor = {
+      userId: UserId.parse('test-mail-ben'),
+      workspaceId: mailWs,
+      role: 'viewer',
+    };
+    const delivery = () => createNotificationDeliveryRepository(db);
+    const notifications = () => createNotificationRepository(db);
+    const workbooks = () => createWorkbookRepository(db);
+    const cell = CellId.parse('order-total-1');
+    const otherCell = CellId.parse('order-total-2');
+    const minutes = (at: Date, n: number) => new Date(at.getTime() + n * 60_000);
+
+    let clock = Date.parse('2027-01-01T00:00:00.000Z');
+    /** A time two days after the last one, so the windows and caps of tests never meet. */
+    const nextTime = () => {
+      clock += 2 * 86_400_000;
+      return new Date(clock);
+    };
+    const ask = (
+      recipients: readonly string[],
+      message = 'Stock is low',
+      channel: NotifyRequestInput['channel'] = 'email',
+      emailAllowed = true,
+    ): NotifyRequestInput => ({ channel, message, recipients, emailAllowed });
+    const stored = async () => {
+      const workbook = freshWorkbook();
+      expect((await workbooks().createWorkbook(admin, workbook)).status).toBe('created');
+      return workbook;
+    };
+    const record = (
+      workbookId: WorkbookId,
+      at: Date,
+      requests: readonly NotifyRequestInput[],
+      cellId: CellId = cell,
+    ) => delivery().recordNotifications({ workspaceId: mailWs, workbookId, cellId, at, requests });
+    let tokens = 0;
+    const tokenHash = () => {
+      tokens += 1;
+      return createHash('sha256')
+        .update(`test-unsubscribe-${String(tokens)}`)
+        .digest('hex');
+    };
+    /** Sends every due email, as the worker does, and returns them. */
+    const sendAll = async (at: Date) => {
+      const sent = [];
+      for (;;) {
+        const email = await delivery().claimNextEmail(at, tokenHash());
+        if (email === null) return sent;
+        sent.push(email);
+        await delivery().markEmailSent(email.workspaceId, email.id, `test-msg-${email.id}`, at);
+      }
+    };
+    const emailRows = async (workbookId: WorkbookId) =>
+      db.query(sql`
+        SELECT e.user_id, e.status, e.attempts, e.error_code FROM emails e
+        JOIN notifications n ON n.workspace_id = e.workspace_id AND n.id = e.notification_id
+        WHERE n.workbook_id = ${workbookId} ORDER BY e.user_id`);
+    const recorded = (created: number, emails: number, skipped: Record<string, number> = {}) => ({
+      status: 'recorded',
+      created,
+      emails,
+      skipped: { notMember: 0, duplicate: 0, userCap: 0, workspaceCap: 0, ...skipped },
+    });
+
+    beforeAll(async () => {
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name, email_confirmed_at) VALUES
+          (${admin.userId}, 'mail-admin@example.com', 'Mail admin', now()),
+          (${ann.userId}, 'mail-ann@example.com', 'Ann', now()),
+          (${ben.userId}, 'mail-ben@example.com', 'Ben', NULL)`);
+      await db.query(sql`INSERT INTO workspaces (id, name) VALUES (${mailWs}, 'Mail')`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES
+          (${mailWs}, ${admin.userId}, 'admin'), (${mailWs}, ${ann.userId}, 'member'),
+          (${mailWs}, ${ben.userId}, 'viewer')`);
+    });
+
+    it('notifies members only, and emails only confirmed addresses', async () => {
+      const base = await stored();
+      const at = nextTime();
+      // Bob is a member of another workspace; the stranger of none.
+      const result = await record(base.id, at, [
+        ask([ann.userId, ben.userId, admin.userId, bob.userId, 'test-stranger', ann.userId]),
+      ]);
+      expect(result).toEqual(recorded(3, 2, { notMember: 2 }));
+      expect(await emailRows(base.id)).toEqual([
+        { user_id: admin.userId, status: 'pending', attempts: 0, error_code: null },
+        { user_id: ann.userId, status: 'pending', attempts: 0, error_code: null },
+      ]);
+      const page = await notifications().listNotifications(ben);
+      expect(page.unread).toBe(1);
+      expect(page.notifications).toEqual([
+        {
+          id: expect.any(String) as unknown,
+          workbookId: base.id,
+          cellId: cell,
+          message: 'Stock is low',
+          email: false,
+          createdAt: at,
+          readAt: null,
+        },
+      ]);
+      expect((await notifications().listNotifications(ann)).notifications[0]?.email).toBe(true);
+      const [stranger] = await db.query(sql`
+        SELECT count(*)::int AS n FROM notifications WHERE user_id IN ('test-stranger', ${bob.userId})`);
+      expect(stranger).toEqual({ n: 0 });
+
+      const sent = await sendAll(at);
+      // Emails of the same moment go in any order.
+      const byAddress = [...sent].sort((x, y) => x.address.localeCompare(y.address));
+      expect(byAddress.map((e) => [e.address, e.locale, e.message, e.attempts])).toEqual([
+        ['mail-admin@example.com', 'en', 'Stock is low', 1],
+        ['mail-ann@example.com', 'en', 'Stock is low', 1],
+      ]);
+      expect((await emailRows(base.id)).map((r) => (r as { status: string }).status)).toEqual([
+        'sent',
+        'sent',
+      ]);
+    });
+
+    it('makes no email for the inApp channel or a message the worker may not email', async () => {
+      const base = await stored();
+      const result = await record(base.id, nextTime(), [
+        ask([ann.userId], 'In the app', 'inApp'),
+        ask([admin.userId], 'See https://example.com', 'email', false),
+      ]);
+      expect(result).toEqual(recorded(2, 0));
+      expect(await emailRows(base.id)).toEqual([]);
+    });
+
+    it(`waits ${String(notifyCellCooldownSeconds)} seconds per cell and drops repeats within the window`, async () => {
+      const base = await stored();
+      const at = nextTime();
+      const inApp = (message: string) => ask([ann.userId], message, 'inApp');
+      expect(await record(base.id, at, [inApp('A'), inApp('A')])).toEqual(
+        recorded(1, 0, { duplicate: 1 }),
+      );
+      expect(await record(base.id, minutes(at, 1), [inApp('B')])).toEqual({ status: 'cooldown' });
+      // Another cell has its own cooldown.
+      expect(await record(base.id, minutes(at, 1), [inApp('A')], otherCell)).toEqual(
+        recorded(1, 0),
+      );
+      const after = new Date(at.getTime() + notifyCellCooldownSeconds * 1000 + 1000);
+      expect(await record(base.id, after, [inApp('A')])).toEqual(recorded(0, 0, { duplicate: 1 }));
+      expect(await record(base.id, minutes(after, 6), [inApp('B')])).toEqual(recorded(1, 0));
+      expect(await record(base.id, minutes(at, 61), [inApp('A')])).toEqual(recorded(1, 0));
+      expect(await record(WorkbookId.parse('test-no-such-wb'), at, [inApp('A')])).toEqual({
+        status: 'gone',
+      });
+    });
+
+    it('caps notifications per member and per workspace each hour', async () => {
+      const base = await stored();
+      const at = nextTime();
+      // Earlier notifications of another cell, half an hour ago.
+      const fill = (userId: UserId, count: number) =>
+        db.query(sql`
+          INSERT INTO notifications (workspace_id, id, user_id, workbook_id, cell_id, message,
+            message_hash, email, created_at)
+          SELECT ${mailWs}, 'test-fill-' || ${userId} || '-' || g, ${userId}, ${base.id},
+            ${otherCell}, 'Earlier', encode(sha256(g::text::bytea), 'hex'), false,
+            ${minutes(at, -30)}
+          FROM generate_series(1, ${count}::int) g`);
+      await fill(ann.userId, notificationsPerUserPerHour);
+      expect(
+        await record(base.id, at, [ask([ann.userId, admin.userId], 'Capped', 'inApp')]),
+      ).toEqual(recorded(1, 0, { userCap: 1 }));
+      await fill(ben.userId, notificationsPerWorkspacePerHour - notificationsPerUserPerHour - 1);
+      expect(
+        await record(base.id, minutes(at, 10), [ask([admin.userId], 'Full', 'inApp')]),
+      ).toEqual(recorded(0, 0, { workspaceCap: 1 }));
+      // An hour later the earlier ones no longer count.
+      expect(await record(base.id, minutes(at, 31), [ask([ann.userId], 'Later', 'inApp')])).toEqual(
+        recorded(1, 0),
+      );
+    });
+
+    it(`sends at most ${String(emailsPerWorkspacePerDay)} emails per workspace a day`, async () => {
+      const base = await stored();
+      const at = nextTime();
+      expect(await record(base.id, at, [ask([ben.userId], 'First', 'inApp')])).toEqual(
+        recorded(1, 0),
+      );
+      const [first] = await db.query(sql`
+        SELECT id FROM notifications WHERE workbook_id = ${base.id}`);
+      await db.query(sql`
+        INSERT INTO emails (workspace_id, id, notification_id, user_id, status, created_at)
+        SELECT ${mailWs}, 'test-cap-' || g, ${(first as { id: string }).id}, ${ben.userId}, 'failed',
+          ${minutes(at, -60)}
+        FROM generate_series(1, ${emailsPerWorkspacePerDay}::int) g`);
+      expect(await record(base.id, minutes(at, 10), [ask([ann.userId], 'Over the cap')])).toEqual(
+        recorded(1, 0),
+      );
+      expect(
+        await record(base.id, minutes(at, 24 * 60), [ask([ann.userId], 'Next day')], otherCell),
+      ).toEqual(recorded(1, 1));
+      expect(await sendAll(minutes(at, 24 * 60))).toHaveLength(1);
+    });
+
+    it('emails no member who turned emails off, and nobody while the workspace is paused', async () => {
+      const base = await stored();
+      const at = nextTime();
+      expect(await notifications().setEmailSettings(ann, { enabled: false, locale: 'ru' })).toEqual(
+        { enabled: false, locale: 'ru', addressConfirmed: true, paused: false },
+      );
+      expect(await record(base.id, at, [ask([ann.userId, admin.userId])])).toEqual(recorded(2, 1));
+      expect((await emailRows(base.id)).map((r) => (r as { user_id: string }).user_id)).toEqual([
+        admin.userId,
+      ]);
+      await notifications().setEmailSettings(ann, { enabled: true, locale: 'es' });
+
+      await db.query(sql`UPDATE workspaces SET emails_paused_at = now() WHERE id = ${mailWs}`);
+      expect((await notifications().getEmailSettings(ann))?.paused).toBe(true);
+      expect(await record(base.id, minutes(at, 10), [ask([ann.userId], 'Paused')])).toEqual(
+        recorded(1, 0),
+      );
+      // An email queued before the pause is not sent either.
+      expect(await sendAll(minutes(at, 10))).toEqual([]);
+      expect((await emailRows(base.id))[0]).toMatchObject({
+        status: 'failed',
+        error_code: 'notAllowed',
+      });
+      await db.query(sql`UPDATE workspaces SET emails_paused_at = NULL WHERE id = ${mailWs}`);
+
+      expect(await record(base.id, minutes(at, 20), [ask([ann.userId], 'Again')])).toEqual(
+        recorded(1, 1),
+      );
+      const [email] = await sendAll(minutes(at, 20));
+      expect(email).toMatchObject({ address: 'mail-ann@example.com', locale: 'es' });
+    });
+
+    it(`retries a failed email up to ${String(maxEmailSendAttempts)} attempts, a minute apart`, async () => {
+      const base = await stored();
+      const at = nextTime();
+      await record(base.id, at, [ask([ann.userId], 'Retry me')]);
+      const first = await delivery().claimNextEmail(at, tokenHash());
+      if (first === null) throw new Error('expected an email');
+      expect(first.attempts).toBe(1);
+      expect(await delivery().markEmailFailed(mailWs, first.id, 'timeout', true)).toBe('retry');
+      expect(await delivery().claimNextEmail(minutes(at, 0.5), tokenHash())).toBeNull();
+      const second = await delivery().claimNextEmail(minutes(at, 1), tokenHash());
+      expect(second).toMatchObject({ id: first.id, attempts: 2 });
+      expect(await delivery().markEmailFailed(mailWs, first.id, 'timeout', true)).toBe('retry');
+      const third = await delivery().claimNextEmail(minutes(at, 2), tokenHash());
+      expect(third).toMatchObject({ id: first.id, attempts: maxEmailSendAttempts });
+      expect(await delivery().markEmailFailed(mailWs, first.id, 'timeout', true)).toBe('failed');
+      expect(await delivery().claimNextEmail(minutes(at, 3), tokenHash())).toBeNull();
+      expect(await emailRows(base.id)).toEqual([
+        { user_id: ann.userId, status: 'failed', attempts: 3, error_code: 'timeout' },
+      ]);
+
+      // A failure that is not worth retrying ends at once.
+      await record(base.id, minutes(at, 10), [ask([admin.userId], 'Inactive')]);
+      const inactive = await delivery().claimNextEmail(minutes(at, 10), tokenHash());
+      if (inactive === null) throw new Error('expected an email');
+      expect(await delivery().markEmailFailed(mailWs, inactive.id, 'rejected', false)).toBe(
+        'failed',
+      );
+      await expect(delivery().claimNextEmail(at, 'not-a-hash')).rejects.toThrow(TypeError);
+    });
+
+    it('unsubscribes the member with the token of an email they got', async () => {
+      const base = await stored();
+      const at = nextTime();
+      await record(base.id, at, [ask([ann.userId], 'Unsubscribe me')]);
+      const hash = tokenHash();
+      const email = await delivery().claimNextEmail(at, hash);
+      if (email === null) throw new Error('expected an email');
+      await delivery().markEmailSent(mailWs, email.id, `test-msg-${email.id}`, at);
+      const unsubscribe = createEmailUnsubscribeRepository(db);
+      expect(await unsubscribe.unsubscribeEmail(hash)).toEqual({ status: 'unsubscribed' });
+      expect(await unsubscribe.unsubscribeEmail(hash)).toEqual({ status: 'unsubscribed' });
+      expect((await notifications().getEmailSettings(ann))?.enabled).toBe(false);
+      // Only that member, only that workspace.
+      expect((await notifications().getEmailSettings(admin))?.enabled).toBe(true);
+      expect((await notifications().getEmailSettings(alice))?.enabled).toBe(true);
+      expect(await unsubscribe.unsubscribeEmail(tokenHash())).toEqual({ status: 'not_found' });
+      expect(await unsubscribe.unsubscribeEmail('not-a-hash')).toEqual({ status: 'not_found' });
+      await notifications().setEmailSettings(ann, { enabled: true, locale: 'en' });
+    });
+
+    it('lists and marks read only the member’s own notifications (IDOR)', async () => {
+      const base = await stored();
+      const at = nextTime();
+      await record(base.id, at, [ask([ann.userId, admin.userId], 'One', 'inApp')]);
+      await record(base.id, minutes(at, 10), [ask([ann.userId], 'Two', 'inApp')]);
+      await record(base.id, minutes(at, 20), [ask([ann.userId], 'Three', 'inApp')]);
+      const page = await notifications().listNotifications(ann);
+      expect(page.notifications.slice(0, 3).map((n) => n.message)).toEqual(['Three', 'Two', 'One']);
+      expect((await notifications().listNotifications(ann, 1)).notifications).toHaveLength(1);
+      const unread = page.unread;
+      const newest = page.notifications[0];
+      if (newest === undefined) throw new Error('expected a notification');
+
+      // Another member, an outsider claiming the workspace, and the same user in another
+      // workspace can neither see nor mark Ann's notification.
+      const outsiders: Actor[] = [
+        admin,
+        { ...bob, workspaceId: mailWs },
+        { ...ann, workspaceId: aliceWs },
+      ];
+      for (const who of outsiders) {
+        expect(await notifications().markNotificationRead(who, newest.id)).toEqual({
+          status: 'not_found',
+        });
+        const theirs = await notifications().listNotifications(who);
+        expect(theirs.notifications.map((n) => n.id)).not.toContain(newest.id);
+      }
+      expect(await notifications().listNotifications({ ...bob, workspaceId: mailWs })).toEqual({
+        notifications: [],
+        unread: 0,
+      });
+      expect(await notifications().getEmailSettings({ ...bob, workspaceId: mailWs })).toBeNull();
+      expect(
+        await notifications().setEmailSettings(
+          { ...bob, workspaceId: mailWs },
+          { enabled: false, locale: 'ru' },
+        ),
+      ).toBeNull();
+      expect(await notifications().markAllNotificationsRead({ ...ann, workspaceId: aliceWs })).toBe(
+        0,
+      );
+
+      expect(await notifications().markNotificationRead(ann, newest.id)).toEqual({
+        status: 'read',
+      });
+      expect(await notifications().markNotificationRead(ann, newest.id)).toEqual({
+        status: 'read',
+      });
+      expect(
+        await notifications().markNotificationRead(ann, NotificationId.parse('test-no-such')),
+      ).toEqual({ status: 'not_found' });
+      expect((await notifications().listNotifications(ann)).unread).toBe(unread - 1);
+      const adminUnread = (await notifications().listNotifications(admin)).unread;
+      expect(await notifications().markAllNotificationsRead(ann)).toBe(unread - 1);
+      expect((await notifications().listNotifications(ann)).unread).toBe(0);
+      expect((await notifications().listNotifications(admin)).unread).toBe(adminUnread);
+
+      // A blocked member sees nothing.
+      await db.query(sql`
+        UPDATE members SET blocked_at = now() WHERE workspace_id = ${mailWs} AND user_id = ${ann.userId}`);
+      expect(await notifications().listNotifications(ann)).toEqual({
+        notifications: [],
+        unread: 0,
+      });
+      expect(await record(base.id, minutes(at, 30), [ask([ann.userId], 'Blocked')])).toEqual(
+        recorded(0, 0, { notMember: 1 }),
+      );
+      await db.query(sql`
+        UPDATE members SET blocked_at = NULL WHERE workspace_id = ${mailWs} AND user_id = ${ann.userId}`);
+    });
+
+    it('confirms an address only when the identity provider says it is verified', async () => {
+      const auth = createAuthRepository(db);
+      const identity = seededIdentity(ben.userId, 'mail-ben@example.com');
+      await auth.signIn(identity);
+      await auth.signIn({ ...identity, emailVerified: false });
+      expect((await notifications().getEmailSettings(ben))?.addressConfirmed).toBe(false);
+      await auth.signIn({ ...identity, emailVerified: true });
+      expect((await notifications().getEmailSettings(ben))?.addressConfirmed).toBe(true);
+      const [row] = await db.query(
+        sql`SELECT email_confirmed_at FROM users WHERE id = ${ben.userId}`,
+      );
+      const confirmedAt = (row as { email_confirmed_at: Date }).email_confirmed_at;
+      await auth.signIn({ ...identity, emailVerified: true });
+      const [again] = await db.query(
+        sql`SELECT email_confirmed_at FROM users WHERE id = ${ben.userId}`,
+      );
+      expect(again).toEqual({ email_confirmed_at: confirmedAt });
+    });
+
+    it('deletes notifications and bounce reports after 90 days', async () => {
+      const base = await stored();
+      const at = nextTime();
+      await record(base.id, at, [ask([ben.userId], 'Old', 'inApp')]);
+      const kept = nextTime();
+      await record(base.id, kept, [ask([ben.userId], 'Kept', 'inApp')]);
+      await db.query(sql`
+        INSERT INTO email_bounces (provider_bounce_id, workspace_id, user_id, kind, bounced_at)
+        VALUES ('test-old-bounce', ${mailWs}, ${ben.userId}, 'bounce', ${at})`);
+      const deleted = await createWorkerRepository(db).deleteExpiredLogs(
+        new Date(at.getTime() + 90 * 86_400_000 + 1000),
+      );
+      expect(deleted.notifications).toBeGreaterThanOrEqual(1);
+      expect(deleted.emailBounces).toBe(1);
+      const rows = await db.query(sql`
+        SELECT message FROM notifications WHERE workbook_id = ${base.id}`);
+      expect(rows).toEqual([{ message: 'Kept' }]);
+    });
+
+    it('pauses a workspace’s emails when its complaints are too many', async () => {
+      const base = await stored();
+      const at = nextTime();
+      for (let i = 0; i < 20; i += 1) {
+        const result = await record(base.id, minutes(at, i * 10), [
+          ask([ann.userId, admin.userId], `Order ${String(i)}`),
+        ]);
+        expect(result).toEqual(recorded(2, 2));
+      }
+      const end = minutes(at, 200);
+      const sent = await sendAll(end);
+      expect(sent).toHaveLength(40);
+      const [one, two] = sent;
+      if (one === undefined || two === undefined) throw new Error('expected emails');
+      const report = (id: string, messageId: string, kind: 'bounce' | 'complaint') => ({
+        providerBounceId: id,
+        providerMessageId: `test-msg-${messageId}`,
+        kind,
+        at: end,
+      });
+      expect(await delivery().recordBounces([report('test-b1', one.id, 'bounce')])).toBe(1);
+      expect(await delivery().recordBounces([report('test-b1', one.id, 'bounce')])).toBe(0);
+      expect(await delivery().recordBounces([report('test-b2', 'unknown', 'bounce')])).toBe(0);
+      // One bounce in 40 emails is below the limit.
+      expect(await delivery().pauseWorkspacesWithBadReputation(end)).toEqual([]);
+      expect(await delivery().recordBounces([report('test-c1', two.id, 'complaint')])).toBe(1);
+      expect(await delivery().pauseWorkspacesWithBadReputation(end)).toEqual([mailWs]);
+      expect(await delivery().pauseWorkspacesWithBadReputation(end)).toEqual([]);
+      expect((await notifications().getEmailSettings(admin))?.paused).toBe(true);
+
+      await db.query(sql`UPDATE workspaces SET emails_paused_at = NULL WHERE id = ${mailWs}`);
+      // Both reported users get no more emails.
+      const later = minutes(end, 60);
+      expect(await record(base.id, later, [ask([ann.userId, admin.userId], 'After')])).toEqual(
+        recorded(2, 0),
+      );
     });
   });
 
@@ -1634,8 +2092,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(19);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(19);
+      expect(reverted).toHaveLength(20);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(20);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

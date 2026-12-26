@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { FetchOutcome, HttpGetRequest } from './request-pool.js';
 import { runCell, type RunCellDeps } from './run-cell.js';
-import { RATE_URL, SETTINGS, testWorkbook, valueOf } from './testing/workbook.js';
+import { RATE_URL, SETTINGS, alertSchema, testWorkbook, valueOf } from './testing/workbook.js';
 
 const NOW = new Date('2026-12-25T10:07:31.500Z').getTime();
 
@@ -47,6 +47,22 @@ const deps = (fetch: RunCellDeps['fetch'], now: () => number = () => NOW): RunCe
   now,
   generateId: () => `op-${String((ids += 1))}`,
 });
+
+/** The test workbook where copy-1 (a dependent of rate-1) asks for a notification. */
+const withAlert = (rate: CellValue = json(1)): Workbook => {
+  const workbook = withRate(rate);
+  return {
+    ...workbook,
+    tables: workbook.tables.map((table) => ({
+      ...table,
+      cells: table.cells.map((cell) =>
+        cell.id === 'copy-1'
+          ? { ...cell, schema: alertSchema('rate-1', 'Rate is now {value}') }
+          : cell,
+      ),
+    })),
+  };
+};
 
 describe('runCell', () => {
   it('fetches, evaluates, recomputes dependents and stores values with operations', async () => {
@@ -91,6 +107,7 @@ describe('runCell', () => {
       ],
       errors: ['UPSTREAM_STATUS'],
       sourceFailed: true,
+      notifications: [],
     });
   });
 
@@ -129,6 +146,26 @@ describe('runCell', () => {
     expect(run.status === 'ran' && valueOf(run.workbook, 'fetch-1')).toEqual(json(7));
   });
 
+  describe('notify requests', () => {
+    it('returns the notify requests of recomputed cells that computed', async () => {
+      const { fetch } = fetcher({ [RATE_URL]: { ok: true, value: num('7') } });
+      const run = await runCell(withAlert(num('5')), CellId.parse('rate-1'), deps(fetch));
+      if (run.status !== 'ran') throw new Error('expected a run');
+      expect(run.notifications).toEqual([
+        { cellId: 'copy-1', channel: 'email', message: 'Rate is now 7', recipients: ['user-1'] },
+      ]);
+    });
+
+    it('asks for none when the run fails or the change is below the threshold', async () => {
+      const failed = fetcher({ [RATE_URL]: { ok: false, code: 'UPSTREAM_STATUS' } });
+      const run = await runCell(withAlert(), CellId.parse('rate-1'), deps(failed.fetch));
+      expect(run.status === 'ran' && run.notifications).toEqual([]);
+      const small = fetcher({ [RATE_URL]: { ok: true, value: num('100.05') } });
+      const quiet = await runCell(withAlert(num('100')), CellId.parse('rate-1'), deps(small.fetch));
+      expect(quiet.status === 'ran' && quiet.notifications).toEqual([]);
+    });
+  });
+
   describe('the change threshold', () => {
     const answer = (value: CellValue) => fetcher({ [RATE_URL]: { ok: true, value } }).fetch;
 
@@ -148,6 +185,7 @@ describe('runCell', () => {
         ],
         errors: [],
         sourceFailed: false,
+        notifications: [],
       });
     });
 

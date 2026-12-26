@@ -33,6 +33,18 @@ const httpGet = (id: string, urlTemplate: string, inputs: readonly string[] = []
 
 export const RATE_URL = 'https://api.example.com/rate';
 
+/** A schema that reads `cellId` and asks for a notification with its value (P38). */
+export const alertSchema = (
+  cellId: string,
+  message: string,
+  channel: 'inApp' | 'email' = 'email',
+  recipients: readonly string[] = ['user-1'],
+): CellSchema =>
+  schemaOf(
+    [cellRef('read', cellId), node('tell', 'notify', { channel, message, recipients }, ['value'])],
+    [edge('read', 'value', 'tell', 'value')],
+  );
+
 export const SETTINGS: CellSettings = {
   paused: false,
   triggerOnDependencyChange: true,

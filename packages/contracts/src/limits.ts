@@ -332,3 +332,53 @@ export const maxWebhookTokensPerCell = 5;
 
 /** Longest event key of an incoming webhook (its event-key header), in characters. */
 export const maxWebhookEventKeyLength = 200;
+
+// Notifications (P38): in-app notifications and emails made by notify blocks, sent by the worker.
+
+/** After a cell made a notification, further notify requests of that cell wait this long, in seconds. */
+export const notifyCellCooldownSeconds = 300;
+
+/** The same message to the same member is not repeated within this window, in minutes. */
+export const notificationDedupeMinutes = 60;
+
+/** Most notifications one member receives per hour (in-app and email together). */
+export const notificationsPerUserPerHour = 20;
+
+/** Most notifications one workspace creates per hour. */
+export const notificationsPerWorkspacePerHour = 200;
+
+/** Most emails one workspace sends per day (the daily email cap). */
+export const emailsPerWorkspacePerDay = 100;
+
+/** Days of sent emails over which bounces and complaints are counted. */
+export const emailReputationWindowDays = 7;
+
+/** Emails a workspace must have sent in that window before its rates can pause it. */
+export const emailReputationMinSent = 20;
+
+/** Bounce rate, in percent of sent emails, at which a workspace's emails are paused. */
+export const maxEmailBounceRatePercent = 5;
+
+/** Complaint (spam report) rate, in percent of sent emails, at which a workspace's emails are paused. */
+export const maxEmailComplaintRatePercent = 0.1;
+
+/** How often the worker reads bounces and complaints from the email provider, in minutes. */
+export const emailBouncePollMinutes = 15;
+
+/** Attempts to hand one email to the provider before it counts as failed. */
+export const maxEmailSendAttempts = 3;
+
+/** Wait before an email whose attempt failed (or got no answer) is tried again, in milliseconds. */
+export const emailRetryMillis = 60_000;
+
+/** Longest wait for the email provider's answer, in milliseconds. */
+export const emailProviderTimeoutMillis = 10_000;
+
+/** Most notifications the bell menu lists (newest first). */
+export const maxNotificationsListed = 50;
+
+/** How often the web app asks for new notifications, in milliseconds. */
+export const notificationPollMillis = 60_000;
+
+/** Notifications, sent-email records and bounces older than this many days are deleted daily. */
+export const notificationRetentionDays = 90;

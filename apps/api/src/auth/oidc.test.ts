@@ -129,7 +129,14 @@ describe('OIDC code exchange', () => {
       subject: 'subject-1',
       email: 'ada@example.com',
       name: 'Ada Lovelace',
+      emailVerified: true,
     });
+  });
+
+  it('treats an address without email_verified as not confirmed', async () => {
+    const ctx = setup();
+    ctx.idp.settings.claims = { email_verified: undefined };
+    await expect(signIn(ctx)).resolves.toMatchObject({ emailVerified: false });
   });
 
   it('authenticates with client_secret_basic, sending the verifier and redirect URI', async () => {

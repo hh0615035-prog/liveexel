@@ -9,6 +9,7 @@ import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
 import { createTestProxy } from '../testing/fake-proxy.js';
 import { createMemorySecretStore } from '../testing/memory-secret-store.js';
+import { createMemoryNotificationStore } from '../testing/memory-notification-store.js';
 import { createMemoryWebhookStore } from '../testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
@@ -75,6 +76,8 @@ describe('access guards', () => {
       'GET /auth/session',
       'GET /health',
       'GET /members',
+      'GET /notifications',
+      'GET /notifications/email',
       'GET /secrets',
       'GET /workbooks',
       'GET /workbooks/:id',
@@ -82,15 +85,19 @@ describe('access guards', () => {
       'GET /workbooks/:id/values',
       'POST /auth/dev-login',
       'POST /auth/logout',
+      'POST /email/unsubscribe/:token',
       'POST /hooks/:token',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
+      'POST /notifications/:id/read',
+      'POST /notifications/read-all',
       'POST /proxy/test',
       'POST /secrets',
       'POST /workbooks',
       'POST /workbooks/:id/cells/:cellId/webhooks',
       'POST /workbooks/:id/operations',
       'PUT /members/:userId/role',
+      'PUT /notifications/email',
       'PUT /secrets/:id',
     ]);
     for (const handler of first.values()) expect(isAccessGuard(handler)).toBe(true);
@@ -189,6 +196,11 @@ describe('access guards', () => {
     ['GET', '/workbooks/some-id/cells/some-cell/webhooks'],
     ['POST', '/workbooks/some-id/cells/some-cell/webhooks'],
     ['DELETE', '/workbooks/some-id/cells/some-cell/webhooks/wh_1'],
+    ['GET', '/notifications'],
+    ['POST', '/notifications/n-1/read'],
+    ['POST', '/notifications/read-all'],
+    ['GET', '/notifications/email'],
+    ['PUT', '/notifications/email'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -226,6 +238,7 @@ describe('access guards', () => {
           ).store,
           limiter,
         },
+        notifications: { store: createMemoryNotificationStore(() => 0).store },
       }),
     ).toThrow(RangeError);
   });
@@ -280,6 +293,8 @@ describe('single sign-on', () => {
         detail: { method: 'oidc', firstLogin: true },
       },
     ]);
+    // The provider said email_verified: notification emails may go to this address.
+    expect([...ctx.memory.confirmedEmails]).toEqual([userId]);
   });
 
   it('signs a returning user into the same account and workspace', async () => {
@@ -404,6 +419,8 @@ describe('development login', () => {
       event: 'auth.login',
       detail: { method: 'development', firstLogin: true },
     });
+    // Nobody confirmed this address: it never gets notification emails.
+    expect(ctx.memory.confirmedEmails.size).toBe(0);
   });
 
   it('does not exist unless NODE_ENV=development', async () => {

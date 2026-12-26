@@ -8,6 +8,9 @@ import { RUN_CELL_QUEUE, runCellJobKey, type RunCellJob } from './jobs.js';
 export const CLEANUP_QUEUE = 'cleanup-logs';
 /** Every day at 03:00 UTC. */
 export const CLEANUP_CRON = '0 3 * * *';
+export const EMAIL_QUEUE = 'send-emails';
+/** Every minute: pending notification emails, and the bounce poll when due (P38). */
+export const EMAIL_CRON = '* * * * *';
 
 /** One handled job: its id, and whether it must be retried. */
 export interface HandledJob {
@@ -25,6 +28,8 @@ export interface JobQueue {
   workRunCell(handler: (jobs: readonly Job<unknown>[]) => Promise<HandledJob[]>): Promise<void>;
   /** Runs `handler` once a day (CLEANUP_CRON). */
   workDailyCleanup(handler: () => Promise<void>): Promise<void>;
+  /** Runs `handler` every minute (EMAIL_CRON). */
+  workEmails(handler: () => Promise<void>): Promise<void>;
   /** Stops taking jobs and waits up to workerShutdownMillis for those in progress. */
   stop(): Promise<void>;
 }
@@ -43,6 +48,8 @@ export const createPgBossQueue = async (
     retryBackoff: true,
   });
   await boss.createQueue(CLEANUP_QUEUE, { retryLimit: workerJobRetries, retryBackoff: true });
+  // No retries: the next minute's job does the same work.
+  await boss.createQueue(EMAIL_QUEUE, { policy: 'exclusive', retryLimit: 0 });
 
   return {
     enqueueRunCell: async (job, startAfter) => {
@@ -68,6 +75,12 @@ export const createPgBossQueue = async (
     workDailyCleanup: async (handler) => {
       await boss.schedule(CLEANUP_QUEUE, CLEANUP_CRON, null, { tz: 'UTC' });
       await boss.work(CLEANUP_QUEUE, async () => {
+        await handler();
+      });
+    },
+    workEmails: async (handler) => {
+      await boss.schedule(EMAIL_QUEUE, EMAIL_CRON, null, { tz: 'UTC' });
+      await boss.work(EMAIL_QUEUE, async () => {
         await handler();
       });
     },

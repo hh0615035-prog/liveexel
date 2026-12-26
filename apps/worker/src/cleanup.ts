@@ -1,6 +1,7 @@
 // The daily clean-up: request_log rows older than requestLogRetentionDays (30), security_log
-// rows older than securityLogRetentionDays (365) and webhook event keys older than
-// webhookDedupeHours (24) are deleted.
+// rows older than securityLogRetentionDays (365), webhook event keys older than
+// webhookDedupeHours (24), and notifications (with their emails) and email bounce reports older
+// than notificationRetentionDays (90) are deleted.
 import type { Logger } from '@livetables/logger';
 import type { DeletedLogs } from '@livetables/server-core';
 
@@ -18,6 +19,8 @@ export const cleanUpLogs = async (deps: CleanupDeps): Promise<DeletedLogs> => {
       requestLog: deleted.requestLog,
       securityLog: deleted.securityLog,
       webhookEvents: deleted.webhookEvents,
+      notifications: deleted.notifications,
+      emailBounces: deleted.emailBounces,
     },
     'old log rows deleted',
   );

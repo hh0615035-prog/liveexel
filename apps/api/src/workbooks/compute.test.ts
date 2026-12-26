@@ -1,6 +1,7 @@
 import {
   CELL_SCHEMA_VERSION,
   CellId,
+  CellSchema,
   Operation,
   Workbook,
   maxCellsWithSchemaPerWorkbook,
@@ -192,6 +193,53 @@ describe('recomputeAndStore', () => {
       cellOf(SEED_WORKBOOK, 'order-total-1')?.value,
     );
     expect(ids.length).toBeGreaterThan(0);
+  });
+});
+
+describe('cells that ask for a notification', () => {
+  /** The seed workbook where order-total-1 asks for a notification with order-quantity-1. */
+  const alerting = (): Workbook => {
+    const workbook = structuredClone(SEED_WORKBOOK);
+    const total = cellOf(workbook, 'order-total-1');
+    if (total === undefined) throw new Error('seed changed');
+    total.schema = CellSchema.parse({
+      schemaVersion: CELL_SCHEMA_VERSION,
+      nodes: [
+        {
+          id: 'quantity',
+          kind: 'cellRef',
+          kindVersion: 1,
+          inputs: [],
+          outputs: [{ key: 'value', type: 'any' }],
+          config: { ref: { kind: 'cell', id: 'order-quantity-1', label: 'Quantity 1' } },
+        },
+        {
+          id: 'tell',
+          kind: 'notify',
+          kindVersion: 1,
+          inputs: [{ key: 'value', type: 'any' }],
+          outputs: [],
+          config: { channel: 'email', message: 'Quantity is {value}', recipients: ['user-1'] },
+        },
+      ],
+      edges: [
+        { from: { nodeId: 'quantity', port: 'value' }, to: { nodeId: 'tell', port: 'value' } },
+      ],
+    });
+    return Workbook.parse(workbook);
+  };
+  const runOf = (result: ReturnType<typeof applyBatch>) =>
+    result.ok ? result.runs.find((r) => r.cellId === 'order-total-1') : undefined;
+
+  it('get a worker run when a change recomputes them: only the worker notifies', () => {
+    expect(runOf(applyBatch(alerting(), [setQuantity1('2', '3')], deps()))).toMatchObject({
+      errors: [],
+      requestRun: true,
+    });
+  });
+
+  it('get no run in a new or imported workbook', () => {
+    expect(runOf(prepareNewWorkbook(alerting(), deps()))).toMatchObject({ requestRun: false });
   });
 });
 

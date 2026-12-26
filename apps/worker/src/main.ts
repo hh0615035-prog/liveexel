@@ -19,7 +19,11 @@ export const env: ServerEnv = loadEnvOrExit(parseServerEnv, process.env, {
 export const logger: Logger = createLogger({ name: 'worker' });
 
 logger.info(
-  { featureAi: env.FEATURE_AI, featureWebhooks: env.FEATURE_WEBHOOKS },
+  {
+    featureAi: env.FEATURE_AI,
+    featureWebhooks: env.FEATURE_WEBHOOKS,
+    emailEnabled: env.EMAIL_API_KEY !== undefined,
+  },
   'environment validated',
 );
 

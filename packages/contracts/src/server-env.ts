@@ -55,6 +55,16 @@ export const SecretKey = z.string().regex(/^[A-Za-z0-9+/_-]{43}=?$/);
 /** Names of the vault keys: SECRET_KEY_V1, SECRET_KEY_V2, … (the number is the key version). */
 export const SECRET_KEY_NAME = /^SECRET_KEY_V([1-9][0-9]{0,5})$/;
 
+/**
+ * The sender of notification emails: an address, optionally with a display name, e.g.
+ * "Live Tables <notify@example.com>". One line (no header injection); its domain must have the
+ * SPF, DKIM and DMARC records of docs/runbook.md.
+ */
+export const EmailFrom = z
+  .string()
+  .max(320)
+  .regex(/^(?:[^<>\r\n"]{1,100} <[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)$/);
+
 /** Variables every server process needs. */
 export const ServerEnv = z.object({
   /** Public base URL of the web app, e.g. https://app.example.com (used for links). */
@@ -70,8 +80,27 @@ export const ServerEnv = z.object({
    * parseSecretKeyring); at least one version must be set. A secret: never log or send it.
    */
   SECRET_KEY_V1: SecretKey.optional(),
+  /**
+   * Server API token of the transactional email provider (Postmark), used by apps/worker only.
+   * Absent: notifications stay in the app and no email is sent. A secret: never log or send it.
+   */
+  EMAIL_API_KEY: z
+    .string()
+    .max(200)
+    .regex(/^[\x21-\x7e]+$/)
+    .optional(),
+  /** Sender of notification emails (required with EMAIL_API_KEY). */
+  EMAIL_FROM: EmailFrom.optional(),
+  /**
+   * Public base URL of the API, e.g. https://api.example.com: the one-click unsubscribe link of
+   * every email points there (required with EMAIL_API_KEY).
+   */
+  PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 export type ServerEnv = z.infer<typeof ServerEnv>;
+
+/** The variables sending emails needs besides EMAIL_API_KEY. */
+export const emailEnvNames = ['EMAIL_FROM', 'PUBLIC_API_URL'] as const;
 
 /**
  * Variables of apps/api: the shared server variables plus API-only ones. The OIDC variables are
@@ -168,7 +197,18 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
     'the http(s) URL of the API route /auth/callback (required unless NODE_ENV=development)',
   SESSION_SECRET: `at least ${String(minSessionSecretLength)} random characters`,
   SECRET_KEY_V1: SECRET_KEY_HINT,
+  EMAIL_API_KEY: 'the server API token of the email provider (visible ASCII, no spaces)',
+  EMAIL_FROM: 'a sender address such as notify@example.com or "Live Tables <notify@example.com>"',
+  PUBLIC_API_URL: 'the http(s) URL of the API (required with EMAIL_API_KEY)',
 };
+
+/** EMAIL_FROM and PUBLIC_API_URL when EMAIL_API_KEY is set but they are not. */
+const emailProblems = (vars: Readonly<Record<string, string>>): EnvProblem[] =>
+  vars['EMAIL_API_KEY'] === undefined
+    ? []
+    : emailEnvNames
+        .filter((name) => vars[name] === undefined)
+        .map((name): EnvProblem => ({ name, problem: 'missing', expected: serverEnvHints[name] }));
 
 const byName = (a: EnvProblem, b: EnvProblem) => (a.name < b.name ? -1 : 1);
 
@@ -187,7 +227,7 @@ const parseWith =
     const vars = presentStrings(source);
     const { data, problems } = validateEnv(schema, vars, serverEnvHints);
     const all = withKeys
-      ? [...problems, ...extraKeyProblems(vars, problems)].sort(byName)
+      ? [...problems, ...extraKeyProblems(vars, problems), ...emailProblems(vars)].sort(byName)
       : problems;
     if (data === undefined || all.length > 0) throw new EnvValidationError(all);
     return data;
@@ -195,7 +235,8 @@ const parseWith =
 
 /**
  * Validates the variables every server process needs (apps/worker), the vault keys included
- * (at least one SECRET_KEY_V<n>, each a 32-byte base64 key).
+ * (at least one SECRET_KEY_V<n>, each a 32-byte base64 key), and with EMAIL_API_KEY also
+ * EMAIL_FROM and PUBLIC_API_URL.
  * @throws EnvValidationError listing every missing or invalid variable.
  */
 export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(ServerEnv, true);

@@ -58,6 +58,10 @@ export type OperationId = z.infer<typeof OperationId>;
 export const WebhookId = opaqueId().brand<'WebhookId'>();
 export type WebhookId = z.infer<typeof WebhookId>;
 
+/** An in-app notification of a member (P38). */
+export const NotificationId = opaqueId().brand<'NotificationId'>();
+export type NotificationId = z.infer<typeof NotificationId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

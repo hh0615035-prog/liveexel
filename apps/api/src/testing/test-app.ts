@@ -13,6 +13,7 @@ import {
 } from './fake-idp.js';
 import { createTestProxy } from './fake-proxy.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
+import { createMemoryNotificationStore } from './memory-notification-store.js';
 import { createMemorySecretStore } from './memory-secret-store.js';
 import { createMemoryWebhookStore } from './memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
@@ -85,6 +86,7 @@ export const testApp = ({
   const secrets = createMemorySecretStore(() => handles.clock.ms, handles.memory.store);
   const proxy = createTestProxy();
   const hooks = createMemoryWebhookStore(() => handles.clock.ms, workbooks.peek);
+  const notifications = createMemoryNotificationStore(() => handles.clock.ms);
   const app = createApp({
     allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     generateId: () => `req${String((n += 1))}`,
@@ -113,8 +115,18 @@ export const testApp = ({
         now: () => handles.clock.ms,
       }),
     },
+    notifications: { store: notifications.store },
   });
-  return { app, logLines, workbooks, secrets, hooks, upstream: proxy.upstream, ...handles };
+  return {
+    app,
+    logLines,
+    workbooks,
+    secrets,
+    hooks,
+    notifications,
+    upstream: proxy.upstream,
+    ...handles,
+  };
 };
 
 /** The value of the `__Host-<name>` cookie a response sets, if any. */

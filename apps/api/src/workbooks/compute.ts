@@ -62,7 +62,10 @@ export interface LiveCellRun {
    * of its last run by the worker until the worker runs it again.
    */
   readonly errors?: readonly string[];
-  /** It waits for an external result (httpGet): the worker should run it. */
+  /**
+   * The worker should run it: it waits for an external result (httpGet), or its notify block asks
+   * for a notification (P38: only the worker records notifications and sends emails).
+   */
   readonly requestRun: boolean;
 }
 
@@ -122,12 +125,15 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
  * operation, and checks the limits of the result. The server keeps no evaluation state between
  * requests: each recompute starts from `initialEvaluationState` and the stored values, which are
  * the last good values. httpGet blocks get no result here (outbound requests are not part of
- * this step), so their cells stay pending with their last good value.
+ * this step), so their cells stay pending with their last good value. Notify blocks only produce
+ * requests: a cell that asks for a notification gets a worker run (same rule as a pending cell),
+ * unless `notifyRuns` is false (a new or imported workbook notifies nobody).
  */
 export const recomputeAndStore = (
   workbook: Workbook,
   changed: readonly CellId[],
   deps: ComputeDeps,
+  notifyRuns = true,
 ): ComputeResult => {
   const at = new Date(deps.now()).toISOString();
   const result = recomputeWorkbook(workbook, changed, initialEvaluationState, {
@@ -137,6 +143,11 @@ export const recomputeAndStore = (
   });
   if (!result.ok) return { ok: false, problem: { kind: 'graph', error: result.error } };
 
+  const notifying = new Set(
+    notifyRuns
+      ? result.externalRequests.filter((r) => r.kind === 'notify').map((r) => r.cellId)
+      : [],
+  );
   let next = workbook;
   const stored = cellsById(workbook);
   const errors: CellReport['errors'][number][] = [];
@@ -176,7 +187,12 @@ export const recomputeAndStore = (
       runs.push(
         outcome.pending
           ? { tableId: place.tableId, cellId: id, requestRun: follows }
-          : { tableId: place.tableId, cellId: id, errors: codes, requestRun: false },
+          : {
+              tableId: place.tableId,
+              cellId: id,
+              errors: codes,
+              requestRun: follows && codes.length === 0 && notifying.has(id),
+            },
       );
     }
   }
@@ -235,5 +251,5 @@ export const prepareNewWorkbook = (workbook: Workbook, deps: ComputeDeps): Compu
   const tooBig = limitProblem(parsed.data);
   if (tooBig !== null) return { ok: false, problem: tooBig };
   const every = parsed.data.tables.flatMap((table) => table.cells.map((cell) => cell.id));
-  return recomputeAndStore(parsed.data, [...new Set(every)].sort(compareIds), deps);
+  return recomputeAndStore(parsed.data, [...new Set(every)].sort(compareIds), deps, false);
 };

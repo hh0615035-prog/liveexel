@@ -10,6 +10,7 @@ import {
   UserId,
   WorkbookId,
   WorkspaceId,
+  notificationRetentionDays,
   requestLogRetentionDays,
   securityLogRetentionDays,
   webhookDedupeHours,
@@ -55,6 +56,10 @@ export interface DeletedLogs {
   readonly securityLog: number;
   /** Webhook event keys older than webhookDedupeHours (P37). */
   readonly webhookEvents: number;
+  /** Notifications (with their email records) older than notificationRetentionDays (P38). */
+  readonly notifications: number;
+  /** Email bounce and complaint reports older than notificationRetentionDays (P38). */
+  readonly emailBounces: number;
 }
 
 const RunnableRow = z.object({
@@ -133,8 +138,9 @@ export const createWorkerRepository = (db: Database) => ({
 
   /**
    * Deletes request_log rows older than requestLogRetentionDays and security_log rows older than
-   * securityLogRetentionDays, and webhook event keys older than webhookDedupeHours (they no
-   * longer count as repeats), counted back from `now`.
+   * securityLogRetentionDays, webhook event keys older than webhookDedupeHours (they no
+   * longer count as repeats), and notifications, their emails and bounce reports older than
+   * notificationRetentionDays, counted back from `now`.
    */
   deleteExpiredLogs: async (now: Date): Promise<DeletedLogs> => {
     const requestCutoff = new Date(now.getTime() - requestLogRetentionDays * DAY_MILLIS);
@@ -149,10 +155,19 @@ export const createWorkerRepository = (db: Database) => ({
     const [events] = await db.query(sql`
       WITH d AS (DELETE FROM webhook_events WHERE received_at < ${eventCutoff} RETURNING 1)
       SELECT count(*) AS deleted FROM d`);
+    const notificationCutoff = new Date(now.getTime() - notificationRetentionDays * DAY_MILLIS);
+    const [notifications] = await db.query(sql`
+      WITH d AS (DELETE FROM notifications WHERE created_at < ${notificationCutoff} RETURNING 1)
+      SELECT count(*) AS deleted FROM d`);
+    const [bounces] = await db.query(sql`
+      WITH d AS (DELETE FROM email_bounces WHERE bounced_at < ${notificationCutoff} RETURNING 1)
+      SELECT count(*) AS deleted FROM d`);
     return {
       requestLog: CountRow.parse(requests).deleted,
       securityLog: CountRow.parse(security).deleted,
       webhookEvents: CountRow.parse(events).deleted,
+      notifications: CountRow.parse(notifications).deleted,
+      emailBounces: CountRow.parse(bounces).deleted,
     };
   },
 });

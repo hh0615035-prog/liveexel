@@ -1,8 +1,10 @@
 // Wires the worker together: the database, the proxy (the one place secrets are used: it injects
-// them into request headers), the pg-boss queue, the poller and the daily clean-up, and stops them
-// in order on shutdown.
+// them into request headers), the pg-boss queue, the poller, the daily clean-up and, with an
+// email provider, the notification emails (sent after a run queues some, and every minute, with
+// the bounce poll every emailBouncePollMinutes), and stops them in order on shutdown.
 import { randomUUID } from 'node:crypto';
 import {
+  emailBouncePollMinutes,
   maxProxyRequestsPerUserPerWindow,
   maxProxyRequestsPerWorkspacePerWindow,
 } from '@livetables/contracts';
@@ -10,6 +12,7 @@ import type { ServerEnv } from '@livetables/contracts/server-env';
 import type { Logger } from '@livetables/logger';
 import {
   createDatabase,
+  createNotificationDeliveryRepository,
   createWorkbookRepository,
   createWorkerRepository,
   vaultKeyringFromEnv,
@@ -19,6 +22,13 @@ import { createPostgresProxy, type Proxy } from '@livetables/server-core/proxy';
 import { handleRunCellBatch } from './batch.js';
 import type { RunCellJob } from './jobs.js';
 import { cleanUpLogs } from './cleanup.js';
+import {
+  createPostmarkProvider,
+  pollEmailBounces,
+  sendPendingEmails,
+  type EmailProvider,
+} from './email.js';
+import { recordRunNotifications } from './notify.js';
 import { startPoller, type Poller } from './poller.js';
 import { createPgBossQueue, type JobQueue } from './queue.js';
 import { createWindowLimiter } from './rate-limit.js';
@@ -39,6 +49,16 @@ export interface ServiceDeps {
   readonly generateId: () => string;
   /** Poll interval; workerPollSeconds by default. */
   readonly pollMillis?: number;
+  /** PUBLIC_APP_URL: the only place an emailed message may link to, and the email's link. */
+  readonly appUrl: string;
+  /** Sending notification emails; without it, notifications are in-app only. */
+  readonly email?: EmailSetup;
+}
+
+export interface EmailSetup {
+  readonly provider: EmailProvider;
+  /** PUBLIC_API_URL: where the unsubscribe links point. */
+  readonly apiUrl: string;
 }
 
 /** Starts the job handlers and the poller on the given parts. */
@@ -48,6 +68,42 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
   const worker = createWorkerRepository(db);
   const enqueue = (job: RunCellJob, startAfter?: Date): Promise<void> =>
     queue.enqueueRunCell(job, startAfter);
+  const delivery = createNotificationDeliveryRepository(db);
+  const { email } = deps;
+
+  // One sending round at a time; a request during a round asks for one more round after it.
+  let sending: Promise<void> | null = null;
+  let sendAgain = false;
+  const sendEmails = (): Promise<void> => {
+    if (email === undefined) return Promise.resolve();
+    if (sending !== null) {
+      sendAgain = true;
+      return sending;
+    }
+    const round = async (): Promise<void> => {
+      try {
+        do {
+          sendAgain = false;
+          await sendPendingEmails({
+            claimNextEmail: delivery.claimNextEmail,
+            markEmailSent: delivery.markEmailSent,
+            markEmailFailed: delivery.markEmailFailed,
+            provider: email.provider,
+            appUrl: deps.appUrl,
+            apiUrl: email.apiUrl,
+            now,
+            logger,
+          });
+        } while (sendAgain);
+      } catch (error: unknown) {
+        logger.error({ err: error }, 'sending notification emails failed');
+      } finally {
+        sending = null;
+      }
+    };
+    sending = round();
+    return sending;
+  };
 
   await queue.workRunCell((jobs) =>
     handleRunCellBatch(jobs, {
@@ -60,17 +116,45 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
       now,
       generateId: deps.generateId,
       enqueue,
+      notify: async (run) => {
+        const queued = await recordRunNotifications(run, {
+          recordNotifications: delivery.recordNotifications,
+          appUrl: deps.appUrl,
+          emailEnabled: email !== undefined,
+          logger,
+        });
+        if (queued > 0) void sendEmails();
+      },
       logger,
     }),
   );
   await queue.workDailyCleanup(async () => {
     await cleanUpLogs({ deleteExpiredLogs: worker.deleteExpiredLogs, now, logger });
   });
+  if (email !== undefined) {
+    let lastBouncePoll = Number.NEGATIVE_INFINITY;
+    await queue.workEmails(async () => {
+      await sendEmails();
+      if (now() - lastBouncePoll < emailBouncePollMinutes * 60_000) return;
+      lastBouncePoll = now();
+      try {
+        await pollEmailBounces({
+          provider: email.provider,
+          recordBounces: delivery.recordBounces,
+          pauseWorkspacesWithBadReputation: delivery.pauseWorkspacesWithBadReputation,
+          now,
+          logger,
+        });
+      } catch (error: unknown) {
+        logger.error({ err: error }, 'email bounce poll failed');
+      }
+    });
+  }
   const poller: Poller = startPoller(
     { listRunnableCells: worker.listRunnableCells, enqueue, now, logger },
     deps.pollMillis,
   );
-  logger.info('worker started');
+  logger.info({ emailEnabled: email !== undefined }, 'worker started');
 
   let stopping: Promise<void> | null = null;
   return {
@@ -78,6 +162,7 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
       stopping ??= (async () => {
         await poller.stop();
         await queue.stop();
+        await sending;
         await db.close();
         logger.info('worker stopped');
       })();
@@ -104,5 +189,23 @@ export const startWorker = async (env: ServerEnv, logger: Logger): Promise<Worke
   const queue = await createPgBossQueue(env.DATABASE_URL, (error) => {
     logger.error({ err: error }, 'queue error');
   });
-  return startService({ db, proxy, queue, logger, now, generateId: randomUUID });
+  const email: EmailSetup | undefined =
+    env.EMAIL_API_KEY === undefined ||
+    env.EMAIL_FROM === undefined ||
+    env.PUBLIC_API_URL === undefined
+      ? undefined
+      : {
+          provider: createPostmarkProvider({ apiKey: env.EMAIL_API_KEY, from: env.EMAIL_FROM }),
+          apiUrl: env.PUBLIC_API_URL,
+        };
+  return startService({
+    db,
+    proxy,
+    queue,
+    logger,
+    now,
+    generateId: randomUUID,
+    appUrl: env.PUBLIC_APP_URL,
+    ...(email === undefined ? {} : { email }),
+  });
 };

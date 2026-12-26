@@ -12,6 +12,7 @@ import {
   TableId,
   UserId,
   WebhookId,
+  NotificationId,
   WorkbookId,
   WorkspaceId,
   newId,
@@ -34,6 +35,7 @@ const idSchemas = {
   RequestId,
   OperationId,
   WebhookId,
+  NotificationId,
 };
 
 const counter = (prefix: string): IdGenerator => {

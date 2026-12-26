@@ -19,6 +19,11 @@ export interface VerifiedIdentity {
   /** Lowercase email address. */
   readonly email: string;
   readonly displayName: string;
+  /**
+   * The identity provider confirmed the email address (OIDC email_verified). Only confirmed
+   * addresses get notification emails (P38); absent: not confirmed (the development login).
+   */
+  readonly emailVerified?: boolean;
   /** ID for the personal workspace, used only if one has to be created. */
   readonly personalWorkspaceId: WorkspaceId;
 }
@@ -85,6 +90,12 @@ export const createAuthRepository = (db: Database) => ({
           RETURNING id`);
         const firstLogin = created.length > 0;
         if (firstLogin) await createPersonalWorkspace(tx, identity, name);
+        // Confirmed once, the address stays confirmed (it never changes on sign-in).
+        if (identity.emailVerified === true) {
+          await tx.query(sql`
+            UPDATE users SET email_confirmed_at = now()
+            WHERE id = ${identity.userId} AND email = ${email} AND email_confirmed_at IS NULL`);
+        }
 
         const memberships = (
           await tx.query(sql`

@@ -10,9 +10,9 @@
 // keeps its last good value and records the error codes. A value that came from an external API
 // and changed by less than the cell's change threshold (changeThresholdPercent, by default
 // defaultChangeThresholdPercent) is not published: the cell keeps its value and no dependent is
-// recomputed (nor would a notification be sent). A paused cell does not run. Only httpGet
-// requests are performed; notify requests are not sent yet. Pure apart from the injected fetch,
-// clock and IDs.
+// recomputed, and no notification is asked for. A paused cell does not run. Only httpGet
+// requests are performed here; the notify requests of the cells that computed are returned for
+// the job to record (P38). Pure apart from the injected fetch, clock and IDs.
 import {
   OperationId,
   defaultChangeThresholdPercent,
@@ -41,6 +41,7 @@ import {
   type EvaluationLimits,
   type ExternalRequest,
   type SchemaInputs,
+  type WorkbookExternalRequest,
 } from '@livetables/engine';
 import type { CellRunUpdate } from '@livetables/server-core';
 import { atClockPrecision } from './clock.js';
@@ -53,6 +54,15 @@ export interface RunCellDeps {
   readonly now: () => number;
   /** IDs of the setCellValue operations that store new values. */
   readonly generateId: IdGenerator;
+}
+
+/** A notification a cell of the run asks for (a notify block that ran). */
+export interface CellNotifyRequest {
+  readonly cellId: CellId;
+  readonly channel: 'inApp' | 'email';
+  readonly message: string;
+  /** Member IDs (user IDs), as written in the block: not checked yet. */
+  readonly recipients: readonly string[];
 }
 
 export type CellRunResult =
@@ -70,6 +80,8 @@ export type CellRunResult =
       readonly errors: readonly string[];
       /** Its external source failed (counts towards "unavailable"). */
       readonly sourceFailed: boolean;
+      /** Notifications asked for by the cell and its recomputed dependents that computed. */
+      readonly notifications: readonly CellNotifyRequest[];
     };
 
 /** Error code added to a cell whose computed value could not be stored (a covered merged cell). */
@@ -79,6 +91,18 @@ const EMPTY: CellValue = { type: 'empty' };
 
 const isHttpGet = (request: ExternalRequest): request is HttpGetRequest =>
   request.kind === 'httpGet';
+
+const notifyRequestOf = (request: WorkbookExternalRequest): CellNotifyRequest[] =>
+  request.kind === 'notify'
+    ? [
+        {
+          cellId: request.cellId,
+          channel: request.channel,
+          message: request.message,
+          recipients: request.recipients,
+        },
+      ]
+    : [];
 
 const sortedCodes = (codes: readonly string[]): string[] => [...new Set(codes)].sort();
 
@@ -169,6 +193,7 @@ export const runCell = async (
     updates: [{ tableId: place.tableId, cellId, errors, run: { at: ranAt, sourceFailed } }],
     errors,
     sourceFailed,
+    notifications: [],
   });
 
   const fetched = await fetchExternal(schemaInputs, place, limits, deps);
@@ -195,6 +220,7 @@ export const runCell = async (
         ],
         errors: [],
         sourceFailed: false,
+        notifications: [],
       };
     }
   }
@@ -202,6 +228,8 @@ export const runCell = async (
   let next = workbook;
   const updates: CellRunUpdate[] = [];
   let ownErrors: string[] = [];
+  /** Cells whose value could not be stored ask for no notification. */
+  const unstored = new Set<CellId>();
   for (const id of result.order) {
     const outcome = Object.hasOwn(result.cells, id) ? result.cells[id] : undefined;
     const target = places.get(id);
@@ -223,8 +251,10 @@ export const runCell = async (
         to: outcome.value,
       };
       const applied = applyOperationSafely(next, operation);
-      if (applied === null) codes.push(VALUE_NOT_STORED);
-      else next = applied;
+      if (applied === null) {
+        codes.push(VALUE_NOT_STORED);
+        unstored.add(id);
+      } else next = applied;
     }
     if (target.cell.schema === undefined) continue;
     const errors = sortedCodes(codes);
@@ -248,7 +278,17 @@ export const runCell = async (
       updates.push({ tableId: target.tableId, cellId: id, errors });
     }
   }
-  return { status: 'ran', workbook: next, updates, errors: ownErrors, sourceFailed: false };
+  const notifications = result.externalRequests
+    .flatMap(notifyRequestOf)
+    .filter((request) => !unstored.has(request.cellId));
+  return {
+    status: 'ran',
+    workbook: next,
+    updates,
+    errors: ownErrors,
+    sourceFailed: false,
+    notifications,
+  };
 };
 
 /** The workbook after `operation`, or null when the engine refuses it. */

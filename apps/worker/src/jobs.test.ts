@@ -4,12 +4,14 @@ import {
   WorkbookId,
   WorkspaceId,
   maxValueWriteAttempts,
+  type Workbook,
 } from '@livetables/contracts';
 import { describe, expect, it } from 'vitest';
 import { handleRunCellJob, runCellJobKey, type RunCellJob, type RunCellJobDeps } from './jobs.js';
+import type { RunNotifications } from './notify.js';
 import type { RequestPool } from './request-pool.js';
 import { createFakeStore, type FakeStore } from './testing/fake-store.js';
-import { RATE_URL, testWorkbook, valueOf } from './testing/workbook.js';
+import { RATE_URL, alertSchema, testWorkbook, valueOf } from './testing/workbook.js';
 
 const NOW = new Date('2026-12-25T10:00:00Z').getTime();
 
@@ -52,6 +54,20 @@ const setup = (store: FakeStore = createFakeStore(testWorkbook()), pool = answer
   return { store, pool, queued, deps };
 };
 
+/** The test workbook where copy-1 (a dependent of rate-1) asks for a notification. */
+const alerting = (revision = 0): Workbook => {
+  const workbook = testWorkbook(revision);
+  return {
+    ...workbook,
+    tables: workbook.tables.map((table) => ({
+      ...table,
+      cells: table.cells.map((cell) =>
+        cell.id === 'copy-1' ? { ...cell, schema: alertSchema('rate-1', 'Rate {value}') } : cell,
+      ),
+    })),
+  };
+};
+
 describe('the run-cell job', () => {
   it('keys jobs by workbook, cell and revision', () => {
     expect(runCellJobKey(job(3))).toBe('wb-worker/rate-1@3');
@@ -77,6 +93,43 @@ describe('the run-cell job', () => {
     const first = store.workbook;
     await handleRunCellJob(job(), deps);
     expect(store.workbook).toEqual(first);
+  });
+
+  it('records the notifications of a saved run, after the save', async () => {
+    const { store, deps } = setup(createFakeStore(alerting()));
+    const notified: { run: RunNotifications; saves: number }[] = [];
+    const notify = (run: RunNotifications) => {
+      notified.push({ run, saves: store.saves.length });
+      return Promise.resolve();
+    };
+    expect((await handleRunCellJob(job(), { ...deps, notify })).status).toBe('saved');
+    expect(notified).toEqual([
+      {
+        run: {
+          workspaceId: 'ws-worker',
+          workbookId: 'wb-worker',
+          at: new Date(NOW),
+          requests: [
+            { cellId: 'copy-1', channel: 'email', message: 'Rate 2', recipients: ['user-1'] },
+          ],
+        },
+        saves: 1,
+      },
+    ]);
+  });
+
+  it('records no notification for a run whose result was dropped', async () => {
+    const { store, deps } = setup(createFakeStore(alerting()));
+    store.beforeSave = () => {
+      store.workbook = alerting(1);
+    };
+    const notified: RunNotifications[] = [];
+    const notify = (run: RunNotifications) => {
+      notified.push(run);
+      return Promise.resolve();
+    };
+    expect((await handleRunCellJob(job(), { ...deps, notify })).status).toBe('requeued');
+    expect(notified).toEqual([]);
   });
 
   it('queues a job for the new revision instead of running an old one', async () => {

@@ -12,12 +12,16 @@ import type { AuthStore } from './store.js';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
- * The only CSRF exemption: `POST /hooks/<token>` (P37). Other servers call it, not browsers;
- * it never reads a cookie and is authenticated by its token and the HMAC signature of the body.
+ * The only CSRF exemptions, both POST and never reading a cookie:
+ * - `/hooks/<token>` (P37): other servers call it, authenticated by its token and the HMAC
+ *   signature of the body;
+ * - `/email/unsubscribe/<token>` (P38): one-click unsubscribe (RFC 8058) from an email's
+ *   List-Unsubscribe header, called by mail programs; the random token identifies the member and
+ *   it can only turn their emails off.
  */
-const CSRF_EXEMPT = /^\/hooks\/[^/]+$/;
+const CSRF_EXEMPT = /^\/(hooks|email\/unsubscribe)\/[^/]+$/;
 
-/** Whether a request skips the CSRF check (only POST to a webhook URL). */
+/** Whether a request skips the CSRF check (only POST to a webhook or unsubscribe URL). */
 export const isCsrfExempt = (method: string, path: string): boolean =>
   method === 'POST' && CSRF_EXEMPT.test(path);
 
@@ -89,7 +93,7 @@ export type Guards = ReturnType<typeof createGuards>;
  * - without one, the X-CSRF-Token header must still be present: a page on another origin cannot
  *   send a custom header without a CORS preflight, which the CORS middleware refuses.
  * Together with SameSite=Lax cookies and the strict CORS allowlist. 403 `errors.csrf.invalid`.
- * `POST /hooks/<token>` is exempt (see `isCsrfExempt`).
+ * `POST /hooks/<token>` and `POST /email/unsubscribe/<token>` are exempt (see `isCsrfExempt`).
  */
 export const csrfProtection = (keys: AuthKeys): MiddlewareHandler<AppEnv> =>
   createMiddleware<AppEnv>(async (c, next) => {

@@ -113,6 +113,8 @@ describe('parseServerEnv', () => {
     expect([...serverEnvNames].sort()).toEqual([
       'CORS_ALLOWED_ORIGINS',
       'DATABASE_URL',
+      'EMAIL_API_KEY',
+      'EMAIL_FROM',
       'FEATURE_AI',
       'FEATURE_WEBHOOKS',
       'NODE_ENV',
@@ -120,10 +122,57 @@ describe('parseServerEnv', () => {
       'OIDC_CLIENT_SECRET',
       'OIDC_ISSUER',
       'OIDC_REDIRECT_URI',
+      'PUBLIC_API_URL',
       'PUBLIC_APP_URL',
       'SECRET_KEY_V1',
       'SESSION_SECRET',
     ]);
+  });
+});
+
+describe('parseServerEnv: email variables', () => {
+  const email = {
+    EMAIL_API_KEY: 'pm-test-0000-0000', // secret-scan:allow test value, not a real token
+    EMAIL_FROM: 'Live Tables <notify@example.com>',
+    PUBLIC_API_URL: 'https://api.example.com',
+  };
+
+  it('sends no email without EMAIL_API_KEY, and needs nothing else then', () => {
+    const env = parseServerEnv(valid);
+    expect(env.EMAIL_API_KEY).toBeUndefined();
+    expect(parseServerEnv({ ...valid, EMAIL_API_KEY: '' }).EMAIL_API_KEY).toBeUndefined();
+  });
+
+  it('reads the provider token, the sender and the API URL', () => {
+    expect(parseServerEnv({ ...valid, ...email })).toMatchObject(email);
+    expect(
+      parseServerEnv({ ...valid, ...email, EMAIL_FROM: 'notify@example.com' }).EMAIL_FROM,
+    ).toBe('notify@example.com');
+  });
+
+  it('requires the sender and the API URL with EMAIL_API_KEY', () => {
+    const error = envError(() => parseServerEnv({ ...valid, EMAIL_API_KEY: 'pm-test' }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['EMAIL_FROM', 'missing'],
+      ['PUBLIC_API_URL', 'missing'],
+    ]);
+  });
+
+  it.each([
+    ['a header injection', 'notify@example.com\r\nBcc: everyone@example.com'],
+    ['no domain', 'notify@localhost'],
+    ['two addresses', 'a@example.com, b@example.com'],
+    ['a name without brackets', 'Live Tables notify@example.com'],
+  ])('rejects a sender with %s', (_case, value) => {
+    const error = envError(() => parseServerEnv({ ...valid, ...email, EMAIL_FROM: value }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([['EMAIL_FROM', 'invalid']]);
+  });
+
+  it('never prints the provider token', () => {
+    const error = envError(() =>
+      parseServerEnv({ ...valid, ...email, EMAIL_API_KEY: 'pm secret with spaces' }),
+    );
+    expect(error.message).not.toContain('pm secret');
   });
 });
 

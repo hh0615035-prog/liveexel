@@ -337,6 +337,8 @@ export const ru: Messages = {
   'errors.webhook.signature': 'Подпись вебхука отсутствует или неверна.',
   'errors.webhook.tooLarge': 'Запрос вебхука слишком большой.',
   'errors.webhook.eventKey': 'Ключ события вебхука недопустим.',
+  'errors.notification.notFound': 'Такого уведомления нет.',
+  'errors.email.unsubscribeNotFound': 'Эта ссылка для отписки недействительна.',
   'errors.proxy.invalid': 'Введите URL с https. Для своих заголовков нужен секрет.',
   'errors.proxy.invalidUrl': 'Это не корректный URL.',
   'errors.proxy.httpsRequired': 'Можно вызывать только URL с https.',
@@ -542,6 +544,25 @@ export const ru: Messages = {
   'table.cellSettings.webhooks.copyFailed':
     'Не удалось скопировать. Выделите текст и скопируйте его.',
   'table.cellSettings.webhooks.hide': 'Скрыть адрес и ключ',
+  'notifications.open': 'Уведомления',
+  'notifications.openUnread': 'Уведомления, непрочитанных: {count}',
+  'notifications.title': 'Уведомления',
+  'notifications.description':
+    'Сообщения, которые вам отправили ячейки этого рабочего пространства.',
+  'notifications.empty': 'Уведомлений пока нет.',
+  'notifications.unread': 'не прочитано',
+  'notifications.emailed': 'также отправлено письмом',
+  'notifications.openWorkbook': 'Открыть книгу',
+  'notifications.markRead': 'Отметить прочитанным',
+  'notifications.markAllRead': 'Отметить все прочитанными',
+  'notifications.email.title': 'Письма',
+  'notifications.email.enabled':
+    'Также присылать мне уведомления этого рабочего пространства письмом',
+  'notifications.email.language': 'Язык писем',
+  'notifications.email.unconfirmed':
+    'Сервис входа не подтвердил ваш адрес электронной почты, поэтому письма на него не отправляются.',
+  'notifications.email.paused':
+    'Письма этого рабочего пространства приостановлены: слишком многие не были доставлены или отмечены как спам. Включить их снова может оператор.',
   'table.style.fill': 'Залить ячейки цветом',
   'table.style.fillColor': 'Цвет заливки',
   'table.style.border': 'Рамка',

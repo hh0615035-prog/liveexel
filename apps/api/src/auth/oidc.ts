@@ -39,6 +39,11 @@ export interface OidcIdentity {
   readonly subject: string;
   readonly email: string;
   readonly name: string | undefined;
+  /**
+   * The provider confirmed the address (`email_verified: true`); without the claim it is not
+   * confirmed and gets no notification emails (P38). `false` is refused at sign-in.
+   */
+  readonly emailVerified: boolean;
 }
 
 /**
@@ -271,6 +276,7 @@ export const createOidcClient = (
       subject: claims.data.sub,
       email: claims.data.email.toLowerCase(),
       name: claims.data.name,
+      emailVerified: claims.data.email_verified === true,
     };
   };
 

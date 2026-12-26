@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
+import { NotificationBell } from '../notifications/NotificationBell.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
 import { DESIGN_PATH, SECRETS_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
@@ -142,6 +143,12 @@ export function TopBar({
       </p>
       <div className="top-bar__actions">
         {signedIn === undefined ? null : <Account current={signedIn.current} />}
+        {signedIn === undefined || session?.notifications === undefined ? null : (
+          <NotificationBell
+            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            api={session.notifications}
+          />
+        )}
         <IconButton label={t('topBar.settings')} icon={<SettingsIcon />} onClick={onOpenSettings} />
         <Menu trigger={<IconButton label={t('topBar.menu')} icon={<MenuIcon />} />} items={items} />
       </div>

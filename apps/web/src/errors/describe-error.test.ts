@@ -75,6 +75,8 @@ describe('describeError', () => {
     ['NOT_FOUND', 'errors.webhook.cellNotFound', 'error.notFound.action'],
     ['CONFLICT', 'errors.webhook.tooMany', 'error.conflict.action'],
     ['CONFLICT', 'errors.webhook.shownOnce', 'error.conflict.action'],
+    ['NOT_FOUND', 'errors.notification.notFound', 'error.notFound.action'],
+    ['NOT_FOUND', 'errors.email.unsubscribeNotFound', 'error.notFound.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,

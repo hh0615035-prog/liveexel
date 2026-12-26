@@ -42,6 +42,8 @@ export const createMemoryAuthStore = (now: () => number) => {
     { userId: UserId; workspaceId: WorkspaceId; expiresAt: number }
   >();
   const events: RecordedEvent[] = [];
+  /** Users whose address the identity provider confirmed (P38). */
+  const confirmedEmails = new Set<UserId>();
   let order = 0;
 
   const memberOf = (workspaceId: WorkspaceId, userId: UserId) =>
@@ -59,6 +61,7 @@ export const createMemoryAuthStore = (now: () => number) => {
       const email = identity.email.toLowerCase();
       const name = (identity.displayName.trim() || email).slice(0, maxNameLength);
       const firstLogin = !users.has(identity.userId);
+      if (identity.emailVerified === true) confirmedEmails.add(identity.userId);
       if (firstLogin) {
         if ([...users.values()].some((u) => u.email === email)) {
           return Promise.resolve({ status: 'email_taken' });
@@ -197,6 +200,7 @@ export const createMemoryAuthStore = (now: () => number) => {
     store,
     events,
     sessions,
+    confirmedEmails,
     /** Adds an existing user to a workspace (there is no invitation flow yet). */
     addMember: (workspaceId: string, userId: string, role: Role) => {
       addMember(WorkspaceId.parse(workspaceId), UserId.parse(userId), role);

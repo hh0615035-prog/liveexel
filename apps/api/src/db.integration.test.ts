@@ -4,8 +4,12 @@
 // server-core database tests, which do, run before this package's tests in `pnpm -r test`).
 import { createLogger } from '@livetables/logger';
 import {
+  CellId,
   CreatedWebhook,
   CreatedWorkbook,
+  EmailUnsubscribed,
+  NotificationEmailSettings,
+  NotificationList,
   SecretList,
   SecretSummary,
   WebhookDelivery,
@@ -16,12 +20,13 @@ import {
 import {
   SEED_WORKBOOK,
   createDatabase,
+  createNotificationDeliveryRepository,
   runMigrations,
   sql,
   type Database,
   vaultKeyringOf,
 } from '@livetables/server-core';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { hashSessionToken, deriveAuthKeys } from './auth/crypto.js';
@@ -31,6 +36,7 @@ import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
 import { createPostgresSecretStore } from './secrets/store.js';
 import { createTestProxy } from './testing/fake-proxy.js';
+import { createPostgresNotificationStore } from './notifications/store.js';
 import { createPostgresWebhookStore } from './webhooks/store.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
@@ -104,6 +110,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       secrets: { store: createPostgresSecretStore(db, keyring) },
       proxy: { proxy: createTestProxy().proxy },
       webhooks: { enabled: true, store: createPostgresWebhookStore(db), limiter },
+      notifications: { store: createPostgresNotificationStore(db) },
     });
   };
   const events = async (userId: string) =>
@@ -441,5 +448,78 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     const logged = await db.query(sql`
       SELECT event FROM security_log WHERE detail ->> 'id' = ${hook.webhook.id} ORDER BY id`);
     expect(logged).toEqual([{ event: 'webhook.created' }, { event: 'webhook.revoked' }]);
+  });
+
+  it('notifications: only the member’s own, read state, email settings and unsubscribe', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('note-ada'));
+    const eve = await devSignIn(api, email('note-eve'));
+    const made = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'note-wb-00000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await made.json()).data;
+    await db.query(sql`UPDATE users SET email_confirmed_at = now() WHERE id = ${ada.info.user.id}`);
+    // As the worker records them after a run: Eve is no member of Ada's workspace.
+    const recorded = await createNotificationDeliveryRepository(db).recordNotifications({
+      workspaceId: ada.info.workspace.id,
+      workbookId: id,
+      cellId: CellId.parse('order-total-1'),
+      at: new Date(),
+      requests: [
+        {
+          channel: 'email',
+          message: `Hello ${run}`,
+          recipients: [ada.info.user.id, eve.info.user.id],
+          emailAllowed: true,
+        },
+      ],
+    });
+    expect(recorded).toMatchObject({ status: 'recorded', created: 1, emails: 1 });
+
+    const List = successEnvelope(NotificationList);
+    const list = List.parse(await (await ada.request('/notifications')).json()).data;
+    expect(list.unread).toBe(1);
+    const [note] = list.notifications;
+    expect(note).toMatchObject({ message: `Hello ${run}`, email: true, readAt: null });
+    if (note === undefined) throw new Error('expected a notification');
+    expect(List.parse(await (await eve.request('/notifications')).json()).data.unread).toBe(0);
+    const readPath = `/notifications/${note.id}/read`;
+    expect(
+      (await eve.request(readPath, jsonMutation('POST', undefined, 'note-read-eve-00000001')))
+        .status,
+    ).toBe(404);
+    expect(
+      (await ada.request(readPath, jsonMutation('POST', undefined, 'note-read-ada-00000001')))
+        .status,
+    ).toBe(200);
+    expect(List.parse(await (await ada.request('/notifications')).json()).data.unread).toBe(0);
+
+    const Settings = successEnvelope(NotificationEmailSettings);
+    const settings = await ada.request(
+      '/notifications/email',
+      jsonMutation('PUT', { enabled: true, locale: 'es' }, 'note-email-000000001'),
+    );
+    expect(Settings.parse(await settings.json()).data).toEqual({
+      enabled: true,
+      locale: 'es',
+      addressConfirmed: true,
+      paused: false,
+    });
+
+    // The email's one-click unsubscribe link, as a mail program posts it (no cookie, no CSRF).
+    const token = randomBytes(32).toString('base64url');
+    await db.query(sql`
+      UPDATE emails SET unsubscribe_token_hash = ${createHash('sha256').update(token).digest('hex')}
+      WHERE user_id = ${ada.info.user.id}`);
+    const unsubscribed = await api.request(`/email/unsubscribe/${token}`, { method: 'POST' });
+    expect(unsubscribed.status).toBe(200);
+    expect(successEnvelope(EmailUnsubscribed).parse(await unsubscribed.json()).data).toEqual({
+      unsubscribed: true,
+    });
+    const after = Settings.parse(await (await ada.request('/notifications/email')).json()).data;
+    expect(after.enabled).toBe(false);
+    // The pending email is not sent now.
+    await db.query(sql`DELETE FROM emails WHERE user_id = ${ada.info.user.id}`);
   });
 });

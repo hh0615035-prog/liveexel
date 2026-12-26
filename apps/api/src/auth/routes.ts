@@ -191,6 +191,7 @@ export const registerAuthRoutes = (app: Hono<AppEnv>, deps: AuthRouteDeps): void
         email: identity.email,
         displayName: identity.name ?? '',
         personalWorkspaceId: personalWorkspaceId(),
+        emailVerified: identity.emailVerified,
       },
       'oidc',
     );

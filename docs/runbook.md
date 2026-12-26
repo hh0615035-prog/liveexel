@@ -54,3 +54,70 @@ A lost key cannot be worked around: AES-256-GCM without the key cannot be decryp
 - A key was set correctly: the API and the worker start without naming `SECRET_KEY_V<n>` in their startup error.
 - Every secret is under the newest key: `pnpm secrets:rotate` reports `rotated: 0`, `failed: 0`, and only one version in `secretsByKeyVersion`.
 - Who changed which secret, and when: the `security_log` events `secret.created`, `secret.replaced`, `secret.deleted`, `secret.used`, `secret.use_failed` and `secret.rotated` (with the secret's ID as `ref`, never its value).
+
+## Notification emails
+
+A cell's notify block asks for a notification; the worker records it as an in-app notification (the bell menu at the top right) and, for the email channel, also sends an email through the transactional provider Postmark. The API never sends email. Without `EMAIL_API_KEY` the worker sends no email at all and notifications stay in-app only.
+
+Emails go only to members of the workspace whose address the identity provider confirmed at sign-in (`email_verified`; the development login never confirms one), who did not turn emails off, and never to an address that bounced or complained. Each email is a fixed template in the member's language (English, Russian or Spanish, set in the bell menu) around the block's message (at most 200 characters). A message that links anywhere but the app (`PUBLIC_APP_URL`) is shown in the app but never emailed. Every email has a one-click `List-Unsubscribe` header that points to `PUBLIC_API_URL/email/unsubscribe/<token>`.
+
+The limits are in `packages/contracts/src/limits.ts`:
+
+- one notification per cell within `notifyCellCooldownSeconds`;
+- the same message to the same member at most once within `notificationDedupeMinutes`;
+- at most `notificationsPerUserPerHour` per member and `notificationsPerWorkspacePerHour` per workspace;
+- at most `emailsPerWorkspacePerDay` emails per workspace.
+
+Bounces and spam complaints are read from Postmark every `emailBouncePollMinutes`. When a workspace's bounces reach `maxEmailBounceRatePercent` or its complaints reach `maxEmailComplaintRatePercent` of the emails it sent in the last `emailReputationWindowDays`, its emails are paused. A pause needs at least `emailReputationMinSent` sent emails. Only an operator lifts a pause (see below).
+
+### Set up the sender domain
+
+1. Create a Postmark account and a server, and copy the server's **API token**. Use the default transactional message stream (`outbound`).
+2. Under **Sender signatures**, add the domain you send from (for example `example.com`). Postmark then shows the DNS records below with your values.
+3. Add these DNS records at your DNS provider:
+
+   | Record              | Name                                                                     | Value                                                                                                  |
+   | ------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+   | DKIM (TXT)          | the selector Postmark shows, such as `20261226pm._domainkey.example.com` | the `k=rsa; p=…` value Postmark shows                                                                  |
+   | Return-Path (CNAME) | `pm-bounces.example.com`                                                 | `pm.mtasv.net`                                                                                         |
+   | SPF (TXT)           | `example.com`                                                            | `v=spf1 include:spf.mtasv.net ~all`, or add `include:spf.mtasv.net` to the SPF record you already have |
+   | DMARC (TXT)         | `_dmarc.example.com`                                                     | `v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com; adkim=r; aspf=r`                              |
+   - **SPF.** A name may have only one SPF record, so merge it with any record you already have. The custom Return-Path also makes the bounce address pass SPF under your own domain, which DMARC alignment needs.
+   - **DKIM.** This signs every email with your domain.
+   - **DMARC.** Start with `p=none` and read the reports sent to the `rua` address. After a week or two without failures from legitimate mail, change it to `p=quarantine`, then `p=reject`.
+
+4. In Postmark, click **Verify** next to DKIM and Return-Path, and wait until both show as verified. DNS changes can take up to 48 hours.
+5. Set the environment variables of the worker (see `.env.example`):
+   - `EMAIL_API_KEY`: the server API token, a secret;
+   - `EMAIL_FROM`: an address of the verified domain, such as `Live Tables <notify@example.com>`;
+   - `PUBLIC_API_URL`: the API's public URL.
+
+   Then restart the worker.
+
+### Checks
+
+- At startup the worker logs `worker started` with `emailEnabled: true`.
+- A test email arrives. Sign in through single sign-on so your address is confirmed, turn on emails in the bell menu, and give a cell a notify block with the email channel and yourself as recipient. In the mail program, the headers show `dkim=pass`, `spf=pass` and `dmarc=pass`.
+- Unsubscribing works: use the mail program's **Unsubscribe**. The bell menu's email setting is then off for that workspace.
+- The worker log shows `notification emails sent` with counts, and `notification email not sent` with an error code (never an address or a message).
+
+### Lift a paused workspace
+
+1. Find the paused workspaces and why they were paused:
+
+   ```sql
+   SELECT id, name, emails_paused_at FROM workspaces WHERE emails_paused_at IS NOT NULL;
+   SELECT kind, count(*) FROM email_bounces
+   WHERE workspace_id = '<workspace id>' AND bounced_at > now() - interval '7 days' GROUP BY kind;
+   ```
+
+2. Fix the cause with the workspace's admins: notify blocks that email many members, or members whose addresses no longer exist.
+3. Lift the pause:
+
+   ```sql
+   UPDATE workspaces SET emails_paused_at = NULL WHERE id = '<workspace id>';
+   ```
+
+   The rates count the last `emailReputationWindowDays` (7) days. While those days still exceed the limits, the next bounce poll pauses the workspace again.
+
+A member whose address bounced or complained gets no more emails, in any workspace, until the report is deleted after `notificationRetentionDays` (90) days. Notifications, their email records and bounce reports older than that are deleted by the daily clean-up.

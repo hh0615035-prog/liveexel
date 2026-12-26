@@ -8,6 +8,8 @@ import type { OidcClient } from './auth/oidc.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import type { AuthStore } from './auth/store.js';
 import { registerMemberRoutes } from './members/routes.js';
+import { registerNotificationRoutes } from './notifications/routes.js';
+import type { NotificationStore } from './notifications/store.js';
 import { registerProxyRoutes, type ProxyRouteDeps } from './proxy/routes.js';
 import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
@@ -68,6 +70,14 @@ export interface WebhookDeps {
   readonly limiter: RateLimiter;
 }
 
+export interface NotificationDeps {
+  /**
+   * The member's notifications and email settings, and one-click unsubscribe (Postgres in
+   * production). The worker creates notifications and sends emails; the API never does.
+   */
+  readonly store: NotificationStore;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -84,14 +94,16 @@ export interface AppDeps {
   readonly secrets: SecretDeps;
   readonly proxy: ProxyDeps;
   readonly webhooks: WebhookDeps;
+  readonly notifications: NotificationDeps;
 }
 
 /**
  * Builds the API. Middleware order matters: the request ID comes first so every response and
  * error carries it; security headers wrap everything, errors included; CORS rejects foreign
  * origins before any work; rate limiting runs before routes; CSRF protection refuses forged
- * state-changing requests before any handler (`POST /hooks/<token>` is the one exemption: it is
- * authenticated by its token and an HMAC signature, never by cookies). Every route starts with an access guard
+ * state-changing requests before any handler (`POST /hooks/<token>` and
+ * `POST /email/unsubscribe/<token>` are the exemptions: they are authenticated by their tokens,
+ * never by cookies). Every route starts with an access guard
  * (`requireRole` or `allowAnonymous`); building the app fails if one does not.
  */
 export const createApp = (deps: AppDeps) => {
@@ -130,6 +142,7 @@ export const createApp = (deps: AppDeps) => {
     idempotency: deps.workbooks.store,
   });
   registerProxyRoutes(app, { proxy: deps.proxy.proxy, guards });
+  registerNotificationRoutes(app, { store: deps.notifications.store, guards });
   registerWebhookRoutes(app, {
     ...deps.webhooks,
     keys,

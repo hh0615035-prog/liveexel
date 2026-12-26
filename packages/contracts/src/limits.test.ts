@@ -100,6 +100,22 @@ describe('limits', () => {
         'webhookDedupeHours',
         'maxWebhookTokensPerCell',
         'maxWebhookEventKeyLength',
+        'notifyCellCooldownSeconds',
+        'notificationDedupeMinutes',
+        'notificationsPerUserPerHour',
+        'notificationsPerWorkspacePerHour',
+        'emailsPerWorkspacePerDay',
+        'emailReputationWindowDays',
+        'emailReputationMinSent',
+        'maxEmailBounceRatePercent',
+        'maxEmailComplaintRatePercent',
+        'emailBouncePollMinutes',
+        'maxEmailSendAttempts',
+        'emailRetryMillis',
+        'emailProviderTimeoutMillis',
+        'maxNotificationsListed',
+        'notificationPollMillis',
+        'notificationRetentionDays',
       ].sort(),
     );
   });
@@ -135,6 +151,10 @@ describe('limits', () => {
     expect(limits.defaultChangeThresholdPercent).toBe(0.1);
     expect(limits.minCellRunIntervalMillis).toBe(1_000);
     expect(limits.webhookDedupeHours).toBe(24);
+    expect(limits.maxNotifyMessageLength).toBe(200);
+    expect(limits.notificationsPerUserPerHour).toBeLessThanOrEqual(
+      limits.notificationsPerWorkspacePerHour,
+    );
   });
 
   it('keeps the retry backoff range in order', () => {

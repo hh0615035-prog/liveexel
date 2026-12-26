@@ -125,6 +125,11 @@ export function AppShell({
               setOpenTableId(tableId);
               canvasRef.current?.zoomToTable(tableId);
             }}
+            onLocate={(target) => {
+              setActive(CANVAS_TAB);
+              if (target.kind === 'table') canvasRef.current?.zoomToTable(target.tableId);
+              else canvasRef.current?.selectPosition(target.tableId, target.rowId, target.columnId);
+            }}
           />
         ) : null}
         <main className="main-area" id={MAIN_ID} tabIndex={-1}>

@@ -167,6 +167,15 @@ export interface CanvasHandle {
    * A cell that no longer exists selects nothing.
    */
   readonly selectCell: (cellId: CellId) => void;
+  /**
+   * Selects a grid position and focuses it (a change in the review panel). No row: the first
+   * row; no column: the first column. A table without that row or column is shown whole.
+   */
+  readonly selectPosition: (
+    tableId: string,
+    rowId: string | undefined,
+    columnId: string | undefined,
+  ) => void;
 }
 
 type DialogState =
@@ -455,7 +464,7 @@ export function Canvas({
   const toggleTable = (tableId: string) => {
     setModes((current) => toggleTableMode(current, tableId));
   };
-  const jumpTo = (place: CellPlace) => {
+  const jumpTo = (place: Omit<CellPlace, 'cellId'>) => {
     const table = tablesById.get(place.tableId);
     if (table === undefined) return;
     setView((current) => ensureVisible(current, tableRect(table), sizeRef.current));
@@ -468,6 +477,29 @@ export function Canvas({
     selectCell: (cellId) => {
       const place = places.get(cellId);
       if (place !== undefined) jumpTo(place);
+    },
+    selectPosition: (tableId, rowId, columnId) => {
+      const table = tablesById.get(tableId);
+      if (table === undefined) return;
+      const row =
+        rowId === undefined ? 0 : table.rows.findIndex((candidate) => candidate.id === rowId);
+      const col =
+        columnId === undefined
+          ? 0
+          : table.columns.findIndex((candidate) => candidate.id === columnId);
+      const rowAt = table.rows[row];
+      const columnAt = table.columns[col];
+      if (rowAt === undefined || columnAt === undefined) {
+        zoomToTable(tableId);
+        return;
+      }
+      jumpTo({
+        tableId,
+        rowId: rowAt.id,
+        columnId: columnAt.id,
+        row,
+        col,
+      });
     },
   }));
   const onCellFocus = (tableId: string, rowId: string, columnId: string) => {

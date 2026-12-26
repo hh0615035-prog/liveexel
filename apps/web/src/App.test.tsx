@@ -82,8 +82,9 @@ describe('App shell', () => {
     expect(html).toMatch(
       new RegExp(`role="tablist"[^>]*aria-label="${translate('en', 'leftPanel.tabs.label')}"`),
     );
-    expect(count(html, 'role="tab"')).toBe(2);
+    expect(count(html, 'role="tab"')).toBe(3);
     expect(html).toMatch(/role="tab" aria-selected="true"[^>]*>Tables</);
+    expect(html).toMatch(/role="tab" aria-selected="false"[^>]*>Changes</);
     expect(html).toContain(translate('en', 'leftPanel.tables.empty'));
   });
 
@@ -124,6 +125,7 @@ describe('App shell', () => {
     const visible: MessageKey[] = [
       'app.name',
       'leftPanel.tabs.tables',
+      'leftPanel.tabs.review',
       'main.canvas.empty',
       'terminal.title',
     ];

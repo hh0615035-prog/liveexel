@@ -1,4 +1,6 @@
 import { useI18n } from '../i18n/I18nProvider.js';
+import { WorkbookReview } from '../review/ReviewPanel.js';
+import type { ReviewTarget } from '../review/entries.js';
 import { Tabs } from '../ui/Tabs.js';
 import { EmptyState } from '../ui/states.js';
 import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
@@ -8,6 +10,8 @@ export interface LeftPanelProps {
   /** The table picked last (the canvas zoomed to it); none at first. */
   readonly openTableId?: string | undefined;
   readonly onOpenTable?: (tableId: string) => void;
+  /** Shows a reviewed change on the canvas. */
+  readonly onLocate?: (target: ReviewTarget) => void;
 }
 
 /** The loaded workbook's tables, as buttons that show them on the canvas. */
@@ -35,8 +39,8 @@ function TableList({ openTableId, onOpenTable }: LeftPanelProps) {
   );
 }
 
-/** The workbook's tables and custom blocks. */
-export function LeftPanel({ openTableId, onOpenTable }: LeftPanelProps) {
+/** The workbook's tables, custom blocks and the changes made since it was opened. */
+export function LeftPanel({ openTableId, onOpenTable, onLocate }: LeftPanelProps) {
   const { t } = useI18n();
   const store = useOptionalWorkbookStore();
   return (
@@ -61,6 +65,16 @@ export function LeftPanel({ openTableId, onOpenTable }: LeftPanelProps) {
             value: 'blocks',
             label: t('leftPanel.tabs.blocks'),
             content: <EmptyState message="leftPanel.blocks.empty" />,
+          },
+          {
+            value: 'review',
+            label: t('leftPanel.tabs.review'),
+            content:
+              store === undefined ? (
+                <EmptyState message="review.empty" />
+              ) : (
+                <WorkbookReview onLocate={onLocate} />
+              ),
           },
         ]}
       />

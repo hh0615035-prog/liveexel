@@ -433,6 +433,82 @@ body {
   font-weight: 600;
 }
 
+/* The review panel (Changes tab): filters, then the changes in groups. */
+.review {
+  display: grid;
+  gap: var(--space-2);
+}
+.review__intro,
+.review__empty,
+.review__count {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.review__filters {
+  display: grid;
+  gap: var(--space-2);
+}
+.review__kinds {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+.review__heading {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-ui-size);
+  font-weight: 600;
+}
+.review__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* The kind of change is a word (the badge) and a bar, never color alone. */
+.review__entry {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+.review__entry--added {
+  border-left-color: var(--color-status-ok);
+}
+.review__entry--changed {
+  border-left-color: var(--color-status-warn);
+}
+.review__entry--removed {
+  border-left-color: var(--color-status-error);
+}
+.review__badge {
+  color: var(--color-text-muted);
+  font-size: var(--font-ui-size);
+  font-weight: 600;
+}
+.review__locate {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.review__title {
+  font-weight: 600;
+}
+.review__detail {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-muted);
+}
+
 .table-view {
   display: flex;
   flex: 1;

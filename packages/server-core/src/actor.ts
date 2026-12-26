@@ -17,6 +17,8 @@ export type Actor = z.infer<typeof Actor>;
 export const ANY_ROLE: readonly Role[] = Role.options;
 /** Roles that may write outside drafts. Viewers never write (AGENTS.md invariant 20). */
 export const WRITER_ROLES: readonly Role[] = ['admin', 'member'];
+/** Roles whose workbook edits are stored on their own draft instead of main (P41). */
+export const DRAFT_ROLES: readonly Role[] = ['member'];
 /** Roles that may change the main version of a workbook, secrets and other admin data. */
 export const ADMIN_ROLES: readonly Role[] = ['admin'];
 

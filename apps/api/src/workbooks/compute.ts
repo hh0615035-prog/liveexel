@@ -6,6 +6,7 @@
 import {
   OperationId,
   Workbook,
+  type Change,
   maxCellsWithSchemaPerWorkbook,
   maxDepth,
   maxMillis,
@@ -25,6 +26,7 @@ import {
   changedCellsOf,
   compareIds,
   initialEvaluationState,
+  overlayDraft,
   recomputeWorkbook,
   type OperationError,
   type WorkbookGraphError,
@@ -239,6 +241,37 @@ export const applyBatch = (
   const tooBig = limitProblem(parsed.data);
   if (tooBig !== null) return { ok: false, problem: tooBig };
   return recomputeAndStore(parsed.data, [...changed].sort(compareIds), deps);
+};
+
+/** A member's view of a workbook: main with their open draft applied (P41). */
+export interface DraftView {
+  /** Main with the draft's Changes applied and the changed cells recomputed; main's revision. */
+  readonly workbook: Workbook;
+  /** Operations of Changes that no longer apply to main, left out of the view. */
+  readonly skipped: readonly OperationId[];
+}
+
+/**
+ * Builds a draft author's view: main with the draft's Changes applied in order (overlayDraft),
+ * the cells they changed and their dependents recomputed, as when the author made them. Nothing
+ * is stored: a draft keeps only its operations. The recompute requests no worker runs.
+ */
+export const draftView = (
+  main: Workbook,
+  changes: readonly Pick<Change, 'operation'>[],
+  deps: ComputeDeps,
+): DraftView => {
+  const settle = (workbook: Workbook, changed: readonly CellId[]): Workbook => {
+    const result = recomputeAndStore(workbook, [...changed].sort(compareIds), deps, false);
+    return result.ok ? result.workbook : workbook;
+  };
+  const overlay = overlayDraft(main, changes, { settle });
+  const settled =
+    overlay.unsettled.length === 0 ? overlay.workbook : settle(overlay.workbook, overlay.unsettled);
+  return {
+    workbook: { ...settled, revision: main.revision },
+    skipped: overlay.skipped.map((skip) => skip.operation.id),
+  };
 };
 
 /**

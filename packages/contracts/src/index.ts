@@ -20,6 +20,7 @@ export * from './webhooks.js';
 export * from './notifications.js';
 export * from './invitations.js';
 export * from './public-links.js';
+export * from './drafts.js';
 export * from './http-headers.js';
 export * from './proxy.js';
 export * from './settings.js';

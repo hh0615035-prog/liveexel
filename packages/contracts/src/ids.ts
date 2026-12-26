@@ -74,6 +74,14 @@ export type PublicLinkId = z.infer<typeof PublicLinkId>;
 export const AbuseReportId = opaqueId().brand<'AbuseReportId'>();
 export type AbuseReportId = z.infer<typeof AbuseReportId>;
 
+/** A draft branch of a workbook (P41): an author's overlay on main, awaiting approval. */
+export const BranchId = opaqueId().brand<'BranchId'>();
+export type BranchId = z.infer<typeof BranchId>;
+
+/** A named, immutable copy of a workbook's full state (P41). */
+export const SnapshotId = opaqueId().brand<'SnapshotId'>();
+export type SnapshotId = z.infer<typeof SnapshotId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

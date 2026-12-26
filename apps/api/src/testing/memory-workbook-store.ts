@@ -1,19 +1,25 @@
 // Test support only (excluded from the build): an in-memory WorkbookStore with the same rules as
 // the server-core repositories (workspace ownership, admin-only writes, soft delete, optimistic
 // concurrency, values versions and the run state of live cells, Idempotency-Keys per user and
-// workspace), which db.integration.test.ts checks against PostgreSQL. Membership and blocking
-// are left to the session guard here. Worker runs (failure counts) are not simulated.
+// workspace), members' open drafts and the operations log (P41), which db.integration.test.ts
+// checks against PostgreSQL. Membership and blocking are left to the session guard here. Worker
+// runs (failure counts) are not simulated.
 import {
   CellErrorCode,
+  maxChangesPerDraft,
+  type Branch,
+  type Change,
   type CellId,
   type CellValue,
   type IdempotencyKey,
+  type OperationLogEntry,
   type ServerCellState,
   type Workbook,
   type WorkbookId,
 } from '@livetables/contracts';
 import {
   ADMIN_ROLES,
+  DRAFT_ROLES,
   hasRole,
   type Actor,
   type CellRunUpdate,
@@ -101,11 +107,29 @@ export interface StoredKey {
   response: { readonly status: number; readonly body: unknown } | null;
 }
 
+/** A member's open draft of a workbook. */
+export interface StoredDraft {
+  branch: Branch;
+  changes: Change[];
+}
+
 export const createMemoryWorkbookStore = (now: () => number) => {
   const workbooks = new Map<WorkbookId, StoredWorkbook>();
   const keys = new Map<string, StoredKey>();
-  /** Runs inside every save, before the revision check (to simulate concurrent writers). */
-  const hooks: { beforeSave: (() => void) | null } = { beforeSave: null };
+  /** Open drafts by workspace, workbook and author. */
+  const drafts = new Map<string, StoredDraft>();
+  /** The operations log, in the order the saves happened. */
+  const log: OperationLogEntry[] = [];
+  /**
+   * Run inside every save before the revision check, and inside every draft append before its
+   * checks (to simulate concurrent writers).
+   */
+  const hooks: { beforeSave: (() => void) | null; beforeAppend: (() => void) | null } = {
+    beforeSave: null,
+    beforeAppend: null,
+  };
+  const draftKey = (actor: Actor, id: WorkbookId) =>
+    `${actor.workspaceId}\u0000${id}\u0000${actor.userId}`;
 
   const visible = (actor: Actor, id: WorkbookId): StoredWorkbook | undefined => {
     const stored = workbooks.get(id);
@@ -191,6 +215,10 @@ export const createMemoryWorkbookStore = (now: () => number) => {
     },
 
     saveWorkbookParts: (actor, previous, next, options = {}) => {
+      const operations = options.operations ?? [];
+      if (operations.length > 0 && next.revision !== previous.revision + 1) {
+        throw new RangeError('logged operations need a new revision');
+      }
       if (!hasRole(actor, ADMIN_ROLES)) return Promise.resolve({ status: 'forbidden' });
       hooks.beforeSave?.();
       const stored = visible(actor, next.id);
@@ -204,6 +232,17 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       stored.workbook = structuredClone({ ...next, workspaceId: actor.workspaceId });
       stored.updatedAt = new Date(now());
       const valuesVersion = recordValues(stored, previous, next, options.cells ?? []);
+      const appliedAt = new Date(now()).toISOString();
+      operations.forEach((operation, seq) => {
+        log.push({
+          workbookId: next.id,
+          revision: next.revision,
+          seq,
+          operation: structuredClone(operation),
+          authorId: actor.userId,
+          appliedAt,
+        });
+      });
       return Promise.resolve({
         status: 'saved',
         revision: next.revision,
@@ -218,6 +257,60 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       if (stored === undefined) return Promise.resolve({ status: 'not_found' });
       stored.deleted = true;
       return Promise.resolve({ status: 'deleted' });
+    },
+
+    loadOpenDraft: (actor, id) => {
+      if (visible(actor, id) === undefined) return Promise.resolve(null);
+      const draft = drafts.get(draftKey(actor, id));
+      return Promise.resolve(draft === undefined ? null : structuredClone(draft));
+    },
+
+    appendDraftChanges: (actor, id, input) => {
+      if (!hasRole(actor, DRAFT_ROLES)) return Promise.resolve({ status: 'forbidden' });
+      if (input.operations.length === 0) throw new RangeError('a draft append needs operations');
+      hooks.beforeAppend?.();
+      const stored = visible(actor, id);
+      if (stored === undefined) return Promise.resolve({ status: 'not_found' });
+      const revision = stored.workbook.revision;
+      if (revision !== input.baseRevision) return Promise.resolve({ status: 'conflict', revision });
+      const at = new Date(now()).toISOString();
+      const key = draftKey(actor, id);
+      const draft: StoredDraft = drafts.get(key) ?? {
+        branch: {
+          id: input.newBranchId,
+          workbookId: id,
+          authorId: actor.userId,
+          baseRevision: revision,
+          status: 'open',
+          createdAt: at,
+          updatedAt: at,
+        },
+        changes: [],
+      };
+      const count = draft.changes.length;
+      if (count !== input.expectedChanges) {
+        return Promise.resolve({ status: 'draft_changed', changes: count });
+      }
+      if (count + input.operations.length > maxChangesPerDraft) {
+        return Promise.resolve({ status: 'too_many', max: maxChangesPerDraft });
+      }
+      input.operations.forEach((operation, index) => {
+        draft.changes.push({
+          branchId: draft.branch.id,
+          seq: count + index + 1,
+          operation: structuredClone(operation),
+          authorId: actor.userId,
+          baseRevision: revision,
+          createdAt: at,
+        });
+      });
+      draft.branch.updatedAt = at;
+      drafts.set(key, draft);
+      return Promise.resolve({
+        status: 'appended',
+        branch: structuredClone(draft.branch),
+        changes: draft.changes.length,
+      });
     },
 
     claimIdempotencyKey: (actor, key, requestHash) => {
@@ -256,5 +349,9 @@ export const createMemoryWorkbookStore = (now: () => number) => {
     hooks,
     /** The stored workbook as it is, deleted or not (for assertions). */
     peek: (id: WorkbookId) => workbooks.get(id),
+    /** Open drafts by "workspace\u0000workbook\u0000author" (for assertions). */
+    drafts,
+    /** The operations log (for assertions). */
+    log,
   };
 };

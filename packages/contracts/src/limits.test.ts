@@ -126,6 +126,9 @@ describe('limits', () => {
         'publicViewRequestsPerMinutePerLink',
         'publicViewRequestsPerMinutePerIp',
         'maxCachedPublicViews',
+        'maxChangesPerDraft',
+        'maxSnapshotsPerWorkbook',
+        'maxOperationLogEntriesListed',
       ].sort(),
     );
   });

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { CellSchema, Edge, Port, SchemaNode } from './cell-schema.js';
 import { CustomBlock } from './custom-block.js';
+import { Branch, Change, OperationLogEntry, Snapshot } from './drafts.js';
 import { Effect } from './effect.js';
 import { ErrorCode, ErrorEnvelope } from './envelope.js';
 import { IdempotencyKey } from './idempotency.js';
 import {
+  BranchId,
   CellId,
   ColumnId,
   CustomBlockId,
@@ -14,6 +16,7 @@ import {
   RequestId,
   RowId,
   SecretRef,
+  SnapshotId,
   TableId,
   WorkbookId,
   WorkspaceId,
@@ -65,6 +68,12 @@ export const jsonSchemas = {
   ErrorCode: z.toJSONSchema(ErrorCode),
   ErrorEnvelope: z.toJSONSchema(ErrorEnvelope),
   IdempotencyKey: z.toJSONSchema(IdempotencyKey),
+  BranchId: z.toJSONSchema(BranchId),
+  SnapshotId: z.toJSONSchema(SnapshotId),
+  Branch: z.toJSONSchema(Branch),
+  Change: z.toJSONSchema(Change),
+  Snapshot: z.toJSONSchema(Snapshot),
+  OperationLogEntry: z.toJSONSchema(OperationLogEntry),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

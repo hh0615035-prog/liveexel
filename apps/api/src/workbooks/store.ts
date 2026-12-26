@@ -1,6 +1,8 @@
 import {
+  createBranchRepository,
   createIdempotencyRepository,
   createWorkbookRepository,
+  type BranchRepository,
   type Database,
   type IdempotencyRepository,
   type WorkbookRepository,
@@ -24,11 +26,13 @@ export type WorkbookStore = Pick<
   Pick<
     IdempotencyRepository,
     'claimIdempotencyKey' | 'completeIdempotencyKey' | 'releaseIdempotencyKey'
-  >;
+  > &
+  Pick<BranchRepository, 'loadOpenDraft' | 'appendDraftChanges'>;
 
 export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
   const workbooks = createWorkbookRepository(db);
   const idempotency = createIdempotencyRepository(db);
+  const branches = createBranchRepository(db);
   return {
     listWorkbooks: workbooks.listWorkbooks,
     createWorkbook: workbooks.createWorkbook,
@@ -40,5 +44,7 @@ export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
     claimIdempotencyKey: idempotency.claimIdempotencyKey,
     completeIdempotencyKey: idempotency.completeIdempotencyKey,
     releaseIdempotencyKey: idempotency.releaseIdempotencyKey,
+    loadOpenDraft: branches.loadOpenDraft,
+    appendDraftChanges: branches.appendDraftChanges,
   };
 };

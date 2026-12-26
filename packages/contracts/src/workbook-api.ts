@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CellId, WorkbookId } from './ids.js';
+import { DraftOverlayInfo } from './drafts.js';
+import { BranchId, CellId, WorkbookId } from './ids.js';
 import { maxNameLength, maxOperationsPerBatch } from './limits.js';
 import { applyMigrations } from './migrations.js';
 import { Operation } from './operation.js';
@@ -45,8 +46,14 @@ export type WorkbookSummary = z.infer<typeof WorkbookSummary>;
 export const WorkbookList = z.object({ workbooks: z.array(WorkbookSummary) }).strict();
 export type WorkbookList = z.infer<typeof WorkbookList>;
 
-/** Response data of `GET /workbooks/:id`: the workbook, upgraded to the current data format. */
-export const WorkbookDetail = z.object({ workbook: Workbook }).strict();
+/**
+ * Response data of `GET /workbooks/:id`: the workbook, upgraded to the current data format. For
+ * a member with an open draft (P41) it is main with the draft applied (its revision is main's),
+ * and `draft` says so; absent: main as it is.
+ */
+export const WorkbookDetail = z
+  .object({ workbook: Workbook, draft: DraftOverlayInfo.optional() })
+  .strict();
 export type WorkbookDetail = z.infer<typeof WorkbookDetail>;
 
 /**
@@ -93,6 +100,11 @@ export const WorkbookOperationsResult = z
     errors: z.array(z.object({ cellId: CellId, codes: z.array(CellErrorCode).min(1) }).strict()),
     /** Recomputed cells waiting for an external result; they keep their last good value. */
     pending: z.array(CellId),
+    /**
+     * Set when the batch was stored on the member's open draft (P41) instead of main: `revision`
+     * is then main's, unchanged, and the values are those of the member's view.
+     */
+    draftId: BranchId.optional(),
   })
   .strict();
 export type WorkbookOperationsResult = z.infer<typeof WorkbookOperationsResult>;

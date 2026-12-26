@@ -453,6 +453,115 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     expect(row).toEqual({ deleted: true });
   });
 
+  it('drafts: a member batch goes to their open draft, an admin batch is logged, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('dr-ada'), 'Ada');
+    const ws = ada.info.workspace.id;
+    const eve = await devSignIn(api, email('dr-eve'));
+    // Max (member) and Val (viewer) belong to Ada's workspace only.
+    for (const [who, role] of [
+      ['dr-max', 'member'],
+      ['dr-val', 'viewer'],
+    ] as const) {
+      const userId = devUserId(email(who));
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name) VALUES (${userId}, ${email(who)}, ${who})`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES (${ws}, ${userId}, ${role})`);
+    }
+    const max = await devSignIn(api, email('dr-max'));
+    const val = await devSignIn(api, email('dr-val'));
+    const created = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'dr-create-0000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await created.json()).data;
+    const quantity = (opId: string, from: string, to: string, baseRevision: number) => ({
+      baseRevision,
+      operations: [
+        {
+          id: opId,
+          at: '2026-01-01T00:00:00Z',
+          kind: 'setCellValue',
+          cell: {
+            tableId: 'order',
+            cellId: 'order-quantity-1',
+            rowId: 'order-r1',
+            columnId: 'order-quantity',
+          },
+          presence: 'existing',
+          from: { type: 'number', value: from },
+          to: { type: 'number', value: to },
+        },
+      ],
+    });
+    const post = (who: typeof ada, body: unknown, key: string) =>
+      who.request(`/workbooks/${id}/operations`, jsonMutation('POST', body, key));
+    const view = async (who: typeof ada) =>
+      successEnvelope(WorkbookDetail).parse(await (await who.request(`/workbooks/${id}`)).json())
+        .data;
+    const quantityOf = (detail: {
+      workbook: { tables: { cells: { id: string; value: unknown }[] }[] };
+    }) => detail.workbook.tables[1]?.cells.find((c) => c.id === 'order-quantity-1')?.value;
+
+    // Max's batch is stored on his draft; main stays at revision 0 with nothing logged.
+    const drafted = await post(max, quantity('dr-op-1', '2', '9', 0), 'dr-ops-max-00001');
+    expect(drafted.status).toBe(200);
+    const result = successEnvelope(WorkbookOperationsResult).parse(await drafted.json()).data;
+    expect(result.revision).toBe(0);
+    const [branch] = await db.query(sql`
+      SELECT id, author_id, base_revision, status FROM branches
+      WHERE workspace_id = ${ws} AND workbook_id = ${id}`);
+    expect(branch).toEqual({
+      id: result.draftId,
+      author_id: max.info.user.id,
+      base_revision: 0,
+      status: 'open',
+    });
+    expect(
+      await db.query(sql`
+        SELECT seq, operation->>'id' AS op, author_id, base_revision FROM branch_changes
+        WHERE workspace_id = ${ws} AND branch_id = ${result.draftId ?? ''}`),
+    ).toEqual([{ seq: 1, op: 'dr-op-1', author_id: max.info.user.id, base_revision: 0 }]);
+    expect(await db.query(sql`SELECT revision FROM workbooks WHERE id = ${id}`)).toEqual([
+      { revision: 0 },
+    ]);
+    expect(await db.query(sql`SELECT 1 FROM operations_log WHERE workbook_id = ${id}`)).toEqual([]);
+
+    // Only Max sees main plus his draft.
+    const maxView = await view(max);
+    expect(quantityOf(maxView)).toEqual({ type: 'number', value: '9' });
+    expect(maxView.draft).toMatchObject({ branchId: result.draftId, changes: 1, skipped: [] });
+    for (const who of [ada, val]) {
+      const other = await view(who);
+      expect(other.draft).toBeUndefined();
+      expect(quantityOf(other)).toEqual({ type: 'number', value: '2' });
+    }
+
+    // Val (viewer) cannot write; Eve (another workspace) does not find the workbook.
+    expect((await post(val, quantity('dr-op-2', '2', '5', 0), 'dr-ops-val-00001')).status).toBe(
+      403,
+    );
+    expect((await post(eve, quantity('dr-op-3', '2', '5', 0), 'dr-ops-eve-00001')).status).toBe(
+      404,
+    );
+    expect((await eve.request(`/workbooks/${id}`)).status).toBe(404);
+
+    // Ada's batch applies to main and is logged with the new revision and her as author.
+    expect((await post(ada, quantity('dr-op-4', '2', '4', 0), 'dr-ops-ada-00001')).status).toBe(
+      200,
+    );
+    expect(
+      await db.query(sql`
+        SELECT revision, seq, operation->>'id' AS op, author_id FROM operations_log
+        WHERE workspace_id = ${ws} AND workbook_id = ${id}`),
+    ).toEqual([{ revision: 1, seq: 0, op: 'dr-op-4', author_id: ada.info.user.id }]);
+    // Max's change no longer applies to main: his view leaves it out and says so.
+    const overtaken = await view(max);
+    expect(quantityOf(overtaken)).toEqual({ type: 'number', value: '4' });
+    expect(overtaken.draft).toMatchObject({ changes: 1, skipped: ['dr-op-1'] });
+  });
+
   it('secrets: stored encrypted, metadata only in responses, logged, IDOR', async () => {
     const api = app();
     const ada = await devSignIn(api, email('sec-ada'));

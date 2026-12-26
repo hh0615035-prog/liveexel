@@ -4,12 +4,14 @@ import {
   CellSchema,
   CreatedWorkbook,
   DeletedWorkbook,
+  OperationId,
   WORKBOOK_SCHEMA_VERSION,
   WorkbookDetail,
   WorkbookId,
   WorkbookList,
   WorkbookOperationsResult,
   WorkbookValues,
+  maxChangesPerDraft,
   maxValueWriteAttempts,
   maxWorkbookBytes,
   successEnvelope,
@@ -352,17 +354,22 @@ describe('POST /workbooks/:id/operations', () => {
     expect((await errorOf(res)).code).toBe('VALIDATION');
   });
 
-  it('refuses members and viewers; IDOR: another workspace gets 404 and nothing changes', async () => {
+  it('refuses viewers, keeps a member off main; IDOR: another workspace gets 404', async () => {
     const ctx = await team();
     const id = await createSeed(ctx);
     const body = { baseRevision: 0, operations: [setQuantity1('2', '9')] };
-    expect((await postOperations(ctx, id, body, 'ops-key-mia-0000001', 'mia')).status).toBe(403);
-    expect((await postOperations(ctx, id, body, 'ops-key-vic-0000001', 'vic')).status).toBe(403);
+    const vic = await postOperations(ctx, id, body, 'ops-key-vic-0000001', 'vic');
+    expect(vic.status).toBe(403);
+    expect((await errorOf(vic)).message).toBe('errors.auth.forbidden');
     const bob = await postOperations(ctx, id, body, 'ops-key-bob-0000001', 'bob');
     expect(bob.status).toBe(404);
+    // A member's batch goes to their draft (see "drafts" below), never to main.
+    expect((await postOperations(ctx, id, body, 'ops-key-mia-0000001', 'mia')).status).toBe(200);
     const stored = await load(ctx, id);
     expect(stored.revision).toBe(0);
     expect(cellValue(stored, 'order-quantity-1')).toEqual({ type: 'number', value: '2' });
+    expect(ctx.workbooks.drafts.size).toBe(1);
+    expect(ctx.workbooks.log).toEqual([]);
   });
 
   it('refuses a request without the CSRF token of the session', async () => {
@@ -652,5 +659,208 @@ describe('POST /workbooks/:id/operations with worker writes', () => {
     expect(res.status).toBe(409);
     expect((await errorOf(res)).details).toEqual({ revision: 0 });
     expect((await load(ctx, id)).revision).toBe(0);
+  });
+});
+
+describe('drafts and the operations log (P41)', () => {
+  const asMember = async (ctx: Team, id: string) => {
+    const res = await ctx.mia.request(`/workbooks/${id}`);
+    expect(res.status).toBe(200);
+    return Detail.parse(await res.json()).data;
+  };
+  const total = (workbook: Workbook) => {
+    const value = cellValue(workbook, 'order-total-1');
+    return value?.type === 'currency' ? Number(value.amount) : undefined;
+  };
+
+  it('logs an admin batch on main with its revision and author, once per batch', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const body = { baseRevision: 0, operations: [setQuantity1('2', '4')] };
+    expect((await postOperations(ctx, id, body)).status).toBe(200);
+    // A retry with the same key replays the answer: nothing is applied or logged again.
+    const replay = await postOperations(ctx, id, body);
+    expect(replay.headers.get(IDEMPOTENT_REPLAY_HEADER)).not.toBeNull();
+    expect(
+      ctx.workbooks.log.map((e) => [e.workbookId, e.revision, e.seq, e.operation.id, e.authorId]),
+    ).toEqual([[id, 1, 0, 'op-q1', devUserId('alice@example.com')]]);
+    // The server's computed values are not user operations: not in the log.
+    expect(ctx.workbooks.log.map((entry) => entry.operation.kind)).toEqual(['setCellValue']);
+    expect(ctx.workbooks.drafts.size).toBe(0);
+  });
+
+  it('stores a member batch on their open draft; only they see main plus the draft', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('2', '9')] },
+      'ops-key-mia-0000001',
+      'mia',
+    );
+    expect(res.status).toBe(200);
+    const result = Result.parse(await res.json()).data;
+    expect(result.revision).toBe(0);
+    expect(result.draftId).toBeDefined();
+    const shown = result.values.find((v) => v.cellId === 'order-total-1')?.value;
+    expect(shown?.type === 'currency' && Number(shown.amount)).toBe(31.5);
+
+    // Main, its revision and its log are untouched.
+    const main = await load(ctx, id);
+    expect(main.revision).toBe(0);
+    expect(cellValue(main, 'order-quantity-1')).toEqual({ type: 'number', value: '2' });
+    expect(total(main)).toBe(7);
+    expect(ctx.workbooks.log).toEqual([]);
+
+    // The author sees main with the draft applied and recomputed.
+    const view = await asMember(ctx, id);
+    expect(view.workbook.revision).toBe(0);
+    expect(cellValue(view.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '9' });
+    expect(total(view.workbook)).toBe(31.5);
+    expect(view.draft).toEqual({
+      branchId: result.draftId,
+      baseRevision: 0,
+      changes: 1,
+      skipped: [],
+    });
+
+    // Everyone else sees main.
+    for (const who of [ctx.vic, ctx.alice]) {
+      const other = Detail.parse(await (await who.request(`/workbooks/${id}`)).json()).data;
+      expect(other.draft).toBeUndefined();
+      expect(cellValue(other.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '2' });
+    }
+
+    // The next batch goes to the same draft, made on the member's view.
+    const second = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('9', '5', 'op-q2')] },
+      'ops-key-mia-0000002',
+      'mia',
+    );
+    expect(second.status).toBe(200);
+    expect(Result.parse(await second.json()).data.draftId).toBe(result.draftId);
+    const again = await asMember(ctx, id);
+    expect(cellValue(again.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '5' });
+    expect(again.draft?.changes).toBe(2);
+  });
+
+  it('leaves out draft changes main overtook, and answers a moved main with a CONFLICT', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const mia = (body: unknown, key: string) => postOperations(ctx, id, body, key, 'mia');
+    expect(
+      (await mia({ baseRevision: 0, operations: [setQuantity1('2', '9')] }, 'ops-key-mia-0000001'))
+        .status,
+    ).toBe(200);
+    // Alice changes the same cell on main.
+    const admin = await postOperations(ctx, id, {
+      baseRevision: 0,
+      operations: [setQuantity1('2', '4', 'op-admin')],
+    });
+    expect(admin.status).toBe(200);
+
+    const view = await asMember(ctx, id);
+    expect(view.workbook.revision).toBe(1);
+    expect(cellValue(view.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '4' });
+    expect(view.draft).toMatchObject({ baseRevision: 0, changes: 1, skipped: ['op-q1'] });
+
+    const stale = await mia(
+      { baseRevision: 0, operations: [setQuantity1('4', '7', 'op-q3')] },
+      'ops-key-mia-0000002',
+    );
+    expect(stale.status).toBe(409);
+    expect((await errorOf(stale)).details).toEqual({ revision: 1 });
+    const fresh = await mia(
+      { baseRevision: 1, operations: [setQuantity1('4', '7', 'op-q3')] },
+      'ops-key-mia-0000003',
+    );
+    expect(fresh.status).toBe(200);
+    const after = await asMember(ctx, id);
+    expect(cellValue(after.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '7' });
+    expect(after.draft).toMatchObject({ changes: 2, skipped: ['op-q1'] });
+  });
+
+  it('checks a member batch on their view: a stale change stores nothing', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const res = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('3', '9')] },
+      'ops-key-mia-0000001',
+      'mia',
+    );
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).message).toBe('errors.workbook.operationRejected');
+    expect(ctx.workbooks.drafts.size).toBe(0);
+    expect((await asMember(ctx, id)).draft).toBeUndefined();
+  });
+
+  it('builds the view again when another request of the member appended meanwhile', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const first = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('2', '9')] },
+      'ops-key-mia-0000001',
+      'mia',
+    );
+    expect(first.status).toBe(200);
+    ctx.workbooks.hooks.beforeAppend = () => {
+      ctx.workbooks.hooks.beforeAppend = null;
+      const draft = [...ctx.workbooks.drafts.values()][0];
+      const change = draft?.changes[0];
+      if (draft === undefined || change === undefined) throw new Error('no draft');
+      draft.changes.push({
+        ...change,
+        seq: 2,
+        operation: { ...change.operation, id: OperationId.parse('op-dup') },
+      });
+    };
+    const res = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('9', '5', 'op-q2')] },
+      'ops-key-mia-0000002',
+      'mia',
+    );
+    expect(res.status).toBe(200);
+    const view = await asMember(ctx, id);
+    expect(cellValue(view.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '5' });
+    expect(view.draft).toMatchObject({ changes: 3, skipped: ['op-dup'] });
+  });
+
+  it('refuses more than maxChangesPerDraft changes on one draft', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('2', '9')] },
+      'ops-key-mia-0000001',
+      'mia',
+    );
+    const draft = [...ctx.workbooks.drafts.values()][0];
+    const change = draft?.changes[0];
+    if (draft === undefined || change === undefined) throw new Error('no draft');
+    while (draft.changes.length < maxChangesPerDraft) {
+      draft.changes.push({ ...change, seq: draft.changes.length + 1 });
+    }
+    const res = await postOperations(
+      ctx,
+      id,
+      { baseRevision: 0, operations: [setQuantity1('9', '5', 'op-q2')] },
+      'ops-key-mia-0000002',
+      'mia',
+    );
+    expect(res.status).toBe(400);
+    const error = await errorOf(res);
+    expect(error.message).toBe('errors.workbook.limitExceeded');
+    expect(error.details).toEqual({ limit: 'maxChangesPerDraft', max: maxChangesPerDraft });
+    expect(draft.changes).toHaveLength(maxChangesPerDraft);
   });
 });

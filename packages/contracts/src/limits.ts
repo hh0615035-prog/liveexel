@@ -416,3 +416,14 @@ export const publicViewRequestsPerMinutePerIp = 30;
 
 /** Computed public views kept in memory per API process (one per workbook version and scope). */
 export const maxCachedPublicViews = 100;
+
+// Drafts, snapshots and the operations log (P41).
+
+/** Most Changes (stored operations) one draft holds; its author's next edits are refused. */
+export const maxChangesPerDraft = 10_000;
+
+/** Most snapshots of one workbook. */
+export const maxSnapshotsPerWorkbook = 100;
+
+/** Most operations log entries one read returns, oldest first. */
+export const maxOperationLogEntriesListed = 1_000;

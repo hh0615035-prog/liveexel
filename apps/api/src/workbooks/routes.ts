@@ -1,15 +1,18 @@
 import {
+  BranchId,
   ErrorDetails,
   IncomingWorkbook,
   ValuesSinceParam,
   WorkbookId,
   WorkbookOperationsRequest,
+  maxChangesPerDraft,
   maxValueWriteAttempts,
   maxWorkbookBytes,
   newId,
   secretRefsOfWorkbook,
   stripWorkbookSecretRefs,
   type CreatedWorkbook,
+  type DraftOverlayInfo,
   type DeletedWorkbook,
   type IdGenerator,
   type Workbook,
@@ -21,7 +24,11 @@ import {
 import {
   ADMIN_ROLES,
   ANY_ROLE,
+  DRAFT_ROLES,
+  WRITER_ROLES,
+  hasRole,
   type Actor,
+  type AppendDraftResult,
   type CellRunUpdate,
   type SaveWorkbookResult,
 } from '@livetables/server-core';
@@ -32,6 +39,7 @@ import { limitBody } from '../middleware/body-limit.js';
 import { errorResponse, successResponse } from '../respond.js';
 import {
   applyBatch,
+  draftView,
   prepareNewWorkbook,
   type LiveCellRun,
   type WorkbookProblem,
@@ -107,7 +115,9 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
  *   revision 0, and every cell is computed by the server before it is stored (admins only).
  *   Its secretRefs are removed first (stripSecretRefs): a workbook from outside must never point
  *   at this workspace's secrets; an admin picks them again.
- * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role).
+ * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role). A member
+ *   with an open draft gets main with the draft applied (draftView) and `draft` describing it;
+ *   everyone else, and a member without a draft, gets main (P41).
  * - GET /workbooks/:id/values?since=N: the values and errors of the live cells that changed
  *   after values version N (worker runs and server recomputes), with the current values version
  *   to ask with next time (any role). No cells when nothing changed.
@@ -117,8 +127,13 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
  *   increases the revision (the values version too, when a value changed). Answers with the new
  *   revision and the server's values and errors. Recomputed httpGet cells are left to the worker.
  *   Another stored revision is a CONFLICT with `{ revision }`. A secretRef the batch adds must
- *   be a secret of the workspace, else VALIDATION `{ secretRefs }` (admins only; members will
- *   edit through drafts, viewers never write).
+ *   be a secret of the workspace, else VALIDATION `{ secretRefs }`. Routing (P41, AGENTS.md
+ *   invariant 20): an admin's batch applies to main and is appended to the operations log with
+ *   the new revision and the admin as author; a member's batch is checked the same way on their
+ *   view (main with their open draft) and stored as Changes on that draft, created with the
+ *   first one; main, its revision and its values are not touched, and the answer has `draftId`
+ *   and main's revision. At most maxChangesPerDraft Changes (VALIDATION, limit
+ *   `maxChangesPerDraft`). Viewers cannot write (FORBIDDEN).
  * Mutations need an Idempotency-Key header; a retry with the same key gets the stored response.
  */
 export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDeps) => {
@@ -190,9 +205,22 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
   app.get('/workbooks/:id', guards.requireRole(ANY_ROLE), async (c) => {
     const id = workbookIdOf(c);
     if (id === null) return errorResponse(c, 'VALIDATION', 'errors.validation');
-    const workbook = await store.loadWorkbook(c.get('actor'), id);
+    const actor = c.get('actor');
+    const workbook = await store.loadWorkbook(actor, id);
     if (workbook === null) return errorResponse(c, 'NOT_FOUND', 'errors.workbook.notFound');
-    const detail: WorkbookDetail = { workbook };
+    const draft = hasRole(actor, DRAFT_ROLES) ? await store.loadOpenDraft(actor, id) : null;
+    if (draft === null) {
+      const detail: WorkbookDetail = { workbook };
+      return successResponse(c, detail);
+    }
+    const view = draftView(workbook, draft.changes, deps);
+    const info: DraftOverlayInfo = {
+      branchId: draft.branch.id,
+      baseRevision: draft.branch.baseRevision,
+      changes: draft.changes.length,
+      skipped: [...view.skipped],
+    };
+    const detail: WorkbookDetail = { workbook: view.workbook, draft: info };
     return successResponse(c, detail);
   });
 
@@ -227,12 +255,88 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
     }),
   );
 
-  app.post('/workbooks/:id/operations', guards.requireRole(ADMIN_ROLES), sizeLimit, (c) =>
+  /**
+   * A member's batch: checked on their view (main with their open draft) like an admin's batch
+   * on main, then stored as Changes on the draft. Another append of the same member meanwhile
+   * (the draft changed) is answered by building the view again.
+   */
+  const saveToDraft = async (
+    c: Context<AppEnv>,
+    actor: Actor,
+    id: WorkbookId,
+    body: WorkbookOperationsRequest,
+  ): Promise<Outcome> => {
+    let appended: AppendDraftResult = { status: 'not_found' };
+    let report: WorkbookOperationsResult | null = null;
+    for (let attempt = 0; attempt < maxValueWriteAttempts; attempt += 1) {
+      const state = await store.loadWorkbookState(actor, id);
+      if (state === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+      const main = state.workbook;
+      if (main.revision !== body.baseRevision) {
+        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+          revision: main.revision,
+        });
+      }
+      const draft = await store.loadOpenDraft(actor, id);
+      const changes = draft?.changes ?? [];
+      if (changes.length + body.operations.length > maxChangesPerDraft) {
+        return failure(c, 'VALIDATION', 'errors.workbook.limitExceeded', {
+          limit: 'maxChangesPerDraft',
+          max: maxChangesPerDraft,
+        });
+      }
+      const view = draftView(main, changes, deps).workbook;
+      const computed = applyBatch(view, body.operations, deps);
+      if (!computed.ok) return problemOutcome(c, computed.problem);
+      const unknown = await unknownSecretRefs(actor, view, computed.workbook);
+      if (unknown.length > 0) {
+        return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
+          secretRefs: unknown,
+        });
+      }
+      appended = await store.appendDraftChanges(actor, id, {
+        newBranchId: newId(BranchId, deps.generateId),
+        baseRevision: main.revision,
+        expectedChanges: changes.length,
+        operations: body.operations,
+      });
+      report = { revision: main.revision, ...computed.report };
+      if (appended.status !== 'draft_changed') break;
+    }
+    switch (appended.status) {
+      case 'appended': {
+        if (report === null) throw new Error('appended without a report');
+        const data: WorkbookOperationsResult = { ...report, draftId: appended.branch.id };
+        return success(c, data);
+      }
+      case 'conflict':
+        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+          revision: appended.revision,
+        });
+      case 'draft_changed':
+        // The member's other requests kept appending meanwhile: the client retries.
+        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
+          revision: body.baseRevision,
+        });
+      case 'too_many':
+        return failure(c, 'VALIDATION', 'errors.workbook.limitExceeded', {
+          limit: 'maxChangesPerDraft',
+          max: appended.max,
+        });
+      case 'forbidden':
+        return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
+      case 'not_found':
+        return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+    }
+  };
+
+  app.post('/workbooks/:id/operations', guards.requireRole(WRITER_ROLES), sizeLimit, (c) =>
     runIdempotent(c, store, async (raw) => {
       const actor = c.get('actor');
       const id = workbookIdOf(c);
       const body = parseJsonBody(c, raw, WorkbookOperationsRequest);
       if (id === null || body === null) return failure(c, 'VALIDATION', 'errors.validation');
+      if (!hasRole(actor, ADMIN_ROLES)) return saveToDraft(c, actor, id, body);
 
       // The worker may write values between the load and the save (keeping the revision): the
       // save is then refused with values_changed, and the batch is applied again on them.
@@ -260,6 +364,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
         saved = await store.saveWorkbookParts(actor, loaded, next, {
           valuesVersion: state.valuesVersion,
           cells: runUpdates(computed.runs),
+          operations: body.operations,
         });
         report = { revision: next.revision, ...computed.report };
         if (saved.status !== 'values_changed') break;

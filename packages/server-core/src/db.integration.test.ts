@@ -4,7 +4,10 @@
 import { createHash } from 'node:crypto';
 import {
   AbuseReportId,
+  BranchId,
   CellId,
+  Operation,
+  SnapshotId,
   IdempotencyKey,
   InvitationId,
   PublicLinkId,
@@ -36,6 +39,7 @@ import { createDatabase, type Database, type Queryable } from './db/database.js'
 import { sql, type SqlQuery } from './db/sql.js';
 import { runMigrations } from './migrate.js';
 import { createAuthRepository, type VerifiedIdentity } from './repositories/auth.js';
+import { createBranchRepository } from './repositories/branches.js';
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createEmailUnsubscribeRepository } from './repositories/email-unsubscribe.js';
 import { createIdempotencyRepository } from './repositories/idempotency.js';
@@ -46,12 +50,14 @@ import {
   type NotifyRequestInput,
 } from './repositories/notification-delivery.js';
 import { createNotificationRepository } from './repositories/notifications.js';
+import { createOperationLogRepository } from './repositories/operations-log.js';
 import { createPublicLinkRepository } from './repositories/public-links.js';
 import { createPublicViewRepository } from './repositories/public-view.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
 import { createSecretRotationRepository } from './repositories/secret-rotation.js';
 import { createSecretRepository } from './repositories/secrets.js';
 import { createSecurityLogRepository } from './repositories/security-log.js';
+import { createSnapshotRepository } from './repositories/snapshots.js';
 import { createWebhookDeliveryRepository } from './repositories/webhook-delivery.js';
 import { createWebhookRepository } from './repositories/webhooks.js';
 import { createWorkbookRepository } from './repositories/workbooks.js';
@@ -167,6 +173,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         WHERE table_schema = 'public' ORDER BY table_name`);
       expect(rows.map((r) => (r as { table_name: string }).table_name)).toEqual([
         'abuse_reports',
+        'branch_changes',
+        'branches',
         'cell_history',
         'cell_schemas',
         'email_bounces',
@@ -175,12 +183,14 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'invitations',
         'members',
         'notifications',
+        'operations_log',
         'pgmigrations',
         'public_links',
         'request_log',
         'secrets',
         'security_log',
         'sessions',
+        'snapshots',
         'tables',
         'users',
         'value_chunks',
@@ -1517,6 +1527,242 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('drafts, snapshots and the operations log', () => {
+    const drafts = () => createBranchRepository(db);
+    const snapshots = () => createSnapshotRepository(db);
+    const log = () => createOperationLogRepository(db);
+    const op = (id: string, to: string) =>
+      Operation.parse({
+        id,
+        at: '2026-12-26T10:00:00Z',
+        kind: 'setCellValue',
+        cell: { tableId: 'prices', cellId: 'prices-item-1', rowId: 'r1', columnId: 'item' },
+        presence: 'existing',
+        from: { type: 'text', value: 'x' },
+        to: { type: 'text', value: to },
+      });
+    /** A fresh workbook stored for Alice. */
+    const stored = async () => {
+      const base = freshWorkbook();
+      await createWorkbookRepository(db).createWorkbook(alice, base);
+      return base;
+    };
+    let branches = 0;
+    const append = (
+      who: Actor,
+      workbookId: WorkbookId,
+      expectedChanges: number,
+      operations: readonly Operation[],
+      baseRevision = 0,
+    ) => {
+      branches += 1;
+      return drafts().appendDraftChanges(who, workbookId, {
+        newBranchId: BranchId.parse(`test-br-${String(branches)}`),
+        baseRevision,
+        expectedChanges,
+        operations,
+      });
+    };
+
+    it('logs every operation applied to main with its revision and author, with the save', async () => {
+      const base = await stored();
+      const workbooks = createWorkbookRepository(db);
+      const next = { ...withCellValue(base, 'prices-item-1', text('Tea')), revision: 1 };
+      const batch = [op('test-op-a', 'Tea'), op('test-op-b', 'Coffee')];
+      expect(
+        await workbooks.saveWorkbookParts(alice, base, next, { operations: batch }),
+      ).toMatchObject({ status: 'saved', revision: 1 });
+      const entries = await log().listOperationLog(carol, base.id);
+      expect(entries).toEqual([
+        expect.objectContaining({
+          revision: 1,
+          seq: 0,
+          operation: batch[0],
+          authorId: alice.userId,
+        }),
+        expect.objectContaining({
+          revision: 1,
+          seq: 1,
+          operation: batch[1],
+          authorId: alice.userId,
+        }),
+      ]);
+      expect(await log().listOperationLog(carol, base.id, 1)).toEqual([]);
+
+      // A refused save logs nothing: the log is written in the save's transaction.
+      const stale = { ...withCellValue(base, 'prices-item-1', text('Milk')), revision: 1 };
+      expect(
+        await workbooks.saveWorkbookParts(alice, base, stale, {
+          operations: [op('test-op-c', 'M')],
+        }),
+      ).toEqual({ status: 'conflict', revision: 1 });
+      // A value update that keeps the revision (the worker's kind of save) logs nothing either.
+      const values = withCellValue(next, 'prices-item-1', text('Tea!'));
+      expect(await workbooks.saveWorkbookParts(alice, next, values)).toMatchObject({
+        status: 'saved',
+      });
+      expect(await log().listOperationLog(alice, base.id)).toHaveLength(2);
+
+      // Other workspaces see nothing, forged sessions neither.
+      expect(await log().listOperationLog(bob, base.id)).toEqual([]);
+      expect(await log().listOperationLog(forged, base.id)).toEqual([]);
+    });
+
+    it('stores member operations as changes on their own open draft, main untouched', async () => {
+      const base = await stored();
+      const first = await append(dave, base.id, 0, [op('test-d-1', 'A')]);
+      expect(first).toMatchObject({
+        status: 'appended',
+        changes: 1,
+        branch: { authorId: dave.userId, workbookId: base.id, baseRevision: 0, status: 'open' },
+      });
+      if (first.status !== 'appended') throw new Error('not appended');
+      // The next append finds the same open draft (no second one is made).
+      const second = await append(dave, base.id, 1, [op('test-d-2', 'B'), op('test-d-3', 'C')]);
+      expect(second).toMatchObject({
+        status: 'appended',
+        changes: 3,
+        branch: { id: first.branch.id },
+      });
+
+      const draft = await drafts().loadOpenDraft(dave, base.id);
+      expect(draft?.branch.id).toBe(first.branch.id);
+      expect(
+        draft?.changes.map((c) => [c.seq, c.operation.id, c.authorId, c.baseRevision]),
+      ).toEqual([
+        [1, 'test-d-1', dave.userId, 0],
+        [2, 'test-d-2', dave.userId, 0],
+        [3, 'test-d-3', dave.userId, 0],
+      ]);
+
+      // Main is unchanged and logs nothing.
+      const main = await createWorkbookRepository(db).loadWorkbook(alice, base.id);
+      expect(main?.revision).toBe(0);
+      expect(main).toEqual(inStoredOrder(base));
+      expect(await log().listOperationLog(alice, base.id)).toEqual([]);
+
+      // An outdated view: the draft or main moved.
+      expect(await append(dave, base.id, 1, [op('test-d-4', 'D')])).toEqual({
+        status: 'draft_changed',
+        changes: 3,
+      });
+      expect(await append(dave, base.id, 3, [op('test-d-5', 'E')], 4)).toEqual({
+        status: 'conflict',
+        revision: 0,
+      });
+      expect((await drafts().loadOpenDraft(dave, base.id))?.changes).toHaveLength(3);
+    });
+
+    it('keeps drafts to their author and refuses admins, viewers and other workspaces', async () => {
+      const base = await stored();
+      await append(dave, base.id, 0, [op('test-e-1', 'A')]);
+      // Only the author sees the draft.
+      expect(await drafts().loadOpenDraft(alice, base.id)).toBeNull();
+      expect(await drafts().loadOpenDraft(carol, base.id)).toBeNull();
+      expect(await drafts().loadOpenDraft(bob, base.id)).toBeNull();
+      expect(await drafts().loadOpenDraft(forged, base.id)).toBeNull();
+
+      expect(await append(alice, base.id, 0, [op('test-e-2', 'B')])).toEqual({
+        status: 'forbidden',
+      });
+      expect(await append(carol, base.id, 0, [op('test-e-3', 'C')])).toEqual({
+        status: 'forbidden',
+      });
+      // A session that says member while the database says viewer writes nothing.
+      expect(await append({ ...carol, role: 'member' }, base.id, 0, [op('test-e-4', 'D')])).toEqual(
+        { status: 'forbidden' },
+      );
+      // Another workspace's member never finds the workbook.
+      expect(
+        await append({ ...forged, role: 'member' }, base.id, 0, [op('test-e-5', 'E')]),
+      ).toEqual({ status: 'not_found' });
+      const rows = await db.query(sql`
+        SELECT author_id FROM branches WHERE workspace_id = ${aliceWs} AND workbook_id = ${base.id}`);
+      expect(rows).toEqual([{ author_id: dave.userId }]);
+
+      // At most one open draft per author and workbook.
+      await expect(
+        db.query(sql`
+          INSERT INTO branches (workspace_id, id, workbook_id, author_id, base_revision)
+          VALUES (${aliceWs}, 'test-br-dup', ${base.id}, ${dave.userId}, 0)`),
+      ).rejects.toThrow();
+
+      // A deleted workbook hides its draft.
+      await createWorkbookRepository(db).deleteWorkbook(alice, base.id);
+      expect(await drafts().loadOpenDraft(dave, base.id)).toBeNull();
+      expect(await append(dave, base.id, 1, [op('test-e-6', 'F')])).toEqual({
+        status: 'not_found',
+      });
+    });
+
+    it('takes immutable snapshots of main, which any member reads', async () => {
+      const base = await stored();
+      const id = SnapshotId.parse(`snap-${base.id}`);
+      const created = await snapshots().createSnapshot(alice, {
+        id,
+        workbookId: base.id,
+        name: 'Before',
+      });
+      expect(created).toMatchObject({
+        status: 'created',
+        snapshot: { id, workbookId: base.id, name: 'Before', revision: 0, createdBy: alice.userId },
+      });
+      expect(
+        await snapshots().createSnapshot(alice, { id, workbookId: base.id, name: 'Again' }),
+      ).toEqual({ status: 'id_taken' });
+      for (const who of [dave, carol, demoted]) {
+        expect(
+          await snapshots().createSnapshot(who, {
+            id: SnapshotId.parse(`snap2-${base.id}`),
+            workbookId: base.id,
+            name: 'X',
+          }),
+        ).toEqual({ status: 'forbidden' });
+      }
+
+      expect((await snapshots().listSnapshots(carol, base.id)).map((s) => s.id)).toEqual([id]);
+      const read = await snapshots().loadSnapshot(carol, base.id, id);
+      expect(read?.workbook).toEqual(
+        await createWorkbookRepository(db).loadWorkbook(alice, base.id),
+      );
+      expect(await snapshots().listSnapshots(bob, base.id)).toEqual([]);
+      expect(await snapshots().loadSnapshot(bob, base.id, id)).toBeNull();
+      expect(await snapshots().loadSnapshot(forged, base.id, id)).toBeNull();
+
+      // Immutable: the database refuses any change.
+      await expect(
+        db.query(
+          sql`UPDATE snapshots SET name = 'Changed' WHERE workspace_id = ${aliceWs} AND id = ${id}`,
+        ),
+      ).rejects.toThrow(/immutable/);
+      await expect(
+        db.query(sql`
+          UPDATE snapshots SET state = jsonb_set(state, '{name}', '"Changed"')
+          WHERE workspace_id = ${aliceWs} AND id = ${id}`),
+      ).rejects.toThrow(/immutable/);
+      // Main moves on; the snapshot stays as it was.
+      const next = { ...withCellValue(base, 'prices-item-1', text('Later')), revision: 1 };
+      await createWorkbookRepository(db).saveWorkbookParts(alice, base, next);
+      expect((await snapshots().loadSnapshot(alice, base.id, id))?.workbook.revision).toBe(0);
+    });
+
+    it('keeps a snapshot when the account that took it is deleted', async () => {
+      const base = await stored();
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name)
+        VALUES ('test-snap-admin', 'snap-admin@example.com', 'Snap')`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role)
+        VALUES (${aliceWs}, 'test-snap-admin', 'admin')`);
+      const admin: Actor = { ...alice, userId: UserId.parse('test-snap-admin') };
+      const id = SnapshotId.parse(`snap-user-${base.id}`);
+      await snapshots().createSnapshot(admin, { id, workbookId: base.id, name: 'Kept' });
+      await db.query(sql`DELETE FROM users WHERE id = 'test-snap-admin'`);
+      const [summary] = await snapshots().listSnapshots(alice, base.id);
+      expect(summary).toMatchObject({ id, name: 'Kept', createdBy: null });
+    });
+  });
+
   describe('invitations', () => {
     const invWs = WorkspaceId.parse('test-inv-ws');
     const invAdmin: Actor = {
@@ -2586,8 +2832,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(23);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(23);
+      expect(reverted).toHaveLength(26);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(26);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

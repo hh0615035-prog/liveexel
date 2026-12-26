@@ -2,7 +2,12 @@
 // real queries run against PostgreSQL in db.integration.test.ts.
 import {
   AbuseReportId,
+  BranchId,
   CellId,
+  Operation,
+  SnapshotId,
+  maxChangesPerDraft,
+  maxSnapshotsPerWorkbook,
   IdempotencyKey,
   PublicLinkId,
   abuseReportsToDisableLink,
@@ -29,6 +34,7 @@ import type { Database, Queryable } from '../db/database.js';
 import type { SqlQuery } from '../db/sql.js';
 import { SEED_WORKBOOK } from '../seed.js';
 import { createAuthRepository } from './auth.js';
+import { createBranchRepository } from './branches.js';
 import { createCellHistoryRepository } from './cell-history.js';
 import { createEmailUnsubscribeRepository } from './email-unsubscribe.js';
 import { createIdempotencyRepository } from './idempotency.js';
@@ -36,12 +42,14 @@ import { createInvitationDeliveryRepository } from './invitation-delivery.js';
 import { createInvitationRepository } from './invitations.js';
 import { createNotificationDeliveryRepository, messageHash } from './notification-delivery.js';
 import { createNotificationRepository } from './notifications.js';
+import { createOperationLogRepository } from './operations-log.js';
 import { createPublicLinkRepository } from './public-links.js';
 import { createPublicViewRepository } from './public-view.js';
 import { pageSize } from './page.js';
 import { createRequestLogRepository, hostAndPath } from './request-log.js';
 import { createSecretRepository } from './secrets.js';
 import { createSecurityLogRepository } from './security-log.js';
+import { createSnapshotRepository } from './snapshots.js';
 import { createWebhookDeliveryRepository } from './webhook-delivery.js';
 import { createWebhookRepository } from './webhooks.js';
 import { createWorkbookRepository } from './workbooks.js';
@@ -139,6 +147,35 @@ const publicLink = {
   tokenHash: hash,
 };
 
+/** A user's operation (the repositories store it as it is; they never apply it). */
+const operation = Operation.parse({
+  id: 'op1',
+  at: '2026-12-26T10:00:00Z',
+  kind: 'setCellValue',
+  cell: { tableId: 't', cellId: 'c', rowId: 'r', columnId: 'k' },
+  presence: 'existing',
+  from: { type: 'number', value: '1' },
+  to: { type: 'number', value: '2' },
+});
+
+const draftInput = {
+  newBranchId: BranchId.parse('br-new'),
+  baseRevision: 3,
+  expectedChanges: 2,
+  operations: [operation],
+};
+
+/** A draft row as the database returns it. */
+const BRANCH_ROW = {
+  id: 'br1',
+  workbook_id: 'wb',
+  author_id: 'user-under-test',
+  base_revision: 3,
+  status: 'open',
+  created_at: new Date(0),
+  updated_at: new Date(1000),
+};
+
 /** Runs every repository method once as `who`, against a fake database. */
 const callEveryMethod = async (who: Actor) => {
   const { db, statements } = fakeDatabase(writesSucceed);
@@ -150,6 +187,9 @@ const callEveryMethod = async (who: Actor) => {
   await workbooks.loadWorkbookState(who, SEED_WORKBOOK.id);
   await workbooks.loadWorkbookValues(who, SEED_WORKBOOK.id, 0);
   await workbooks.saveWorkbookParts(who, SEED_WORKBOOK, next).catch(() => undefined);
+  await workbooks
+    .saveWorkbookParts(who, SEED_WORKBOOK, next, { operations: [operation] })
+    .catch(() => undefined);
   await workbooks.deleteWorkbook(who, SEED_WORKBOOK.id);
   const workspaces = createWorkspaceRepository(db);
   await workspaces.getCurrentUser(who);
@@ -205,6 +245,18 @@ const callEveryMethod = async (who: Actor) => {
   await links.createPublicLink(who, publicLink);
   await links.listPublicLinks(who, cell.workbookId);
   await links.revokePublicLink(who, cell.workbookId, publicLink.id);
+  const drafts = createBranchRepository(db);
+  await drafts.loadOpenDraft(who, cell.workbookId);
+  await drafts.appendDraftChanges({ ...who, role: 'member' }, cell.workbookId, draftInput);
+  const snapshots = createSnapshotRepository(db);
+  await snapshots.createSnapshot(who, {
+    id: SnapshotId.parse('sn'),
+    workbookId: cell.workbookId,
+    name: 'Before',
+  });
+  await snapshots.listSnapshots(who, cell.workbookId);
+  await snapshots.loadSnapshot(who, cell.workbookId, SnapshotId.parse('sn'));
+  await createOperationLogRepository(db).listOperationLog(who, cell.workbookId);
   return statements;
 };
 
@@ -222,6 +274,7 @@ describe('every repository statement', () => {
         'DELETE FROM cell_schemas',
         'UPDATE workbooks w',
         'WITH u AS',
+        'INSERT INTO operations_log',
       ]),
     );
     for (const statement of statements) {
@@ -1072,5 +1125,266 @@ describe('public view', () => {
         reporterHash: '127.0.0.1',
       }),
     ).rejects.toThrow(TypeError);
+  });
+});
+
+describe('operations log', () => {
+  const { db } = fakeDatabase();
+  const workbooks = createWorkbookRepository(db);
+
+  it('logs operations only with a new revision', async () => {
+    await expect(
+      workbooks.saveWorkbookParts(actor('admin'), SEED_WORKBOOK, SEED_WORKBOOK, {
+        operations: [operation],
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('appends the batch in the save, as the new revision, by the actor', async () => {
+    const { db: recording, statements } = fakeDatabase(writesSucceed);
+    const next = { ...edited, revision: SEED_WORKBOOK.revision + 1 };
+    const saved = await createWorkbookRepository(recording).saveWorkbookParts(
+      actor('admin'),
+      SEED_WORKBOOK,
+      next,
+      { operations: [operation] },
+    );
+    expect(saved).toMatchObject({ status: 'saved', revision: next.revision });
+    const log = statements.find((s) => s.text.includes('INSERT INTO operations_log'));
+    expect(log?.text).toContain('FROM members m');
+    expect(log?.values).toEqual(
+      expect.arrayContaining([
+        'workspace-under-test',
+        SEED_WORKBOOK.id,
+        next.revision,
+        'user-under-test',
+        JSON.stringify([operation]),
+      ]),
+    );
+    // The log is written last, after the parts, in the same transaction.
+    expect(statements.at(-1)).toBe(log);
+  });
+
+  it('logs nothing for a save without operations (such as a worker value update)', async () => {
+    const { db: recording, statements } = fakeDatabase(writesSucceed);
+    await createWorkbookRepository(recording).saveWorkbookParts(
+      actor('admin'),
+      SEED_WORKBOOK,
+      edited,
+    );
+    expect(statements.some((s) => s.text.includes('operations_log'))).toBe(false);
+  });
+
+  it('reads entries of the actor workspace with the contract', async () => {
+    const { db: answering, statements } = fakeDatabase(() => [
+      {
+        workbook_id: 'wb',
+        revision: 4,
+        seq: 0,
+        operation,
+        author_id: null,
+        applied_at: new Date(0),
+      },
+    ]);
+    const entries = await createOperationLogRepository(answering).listOperationLog(
+      actor('viewer'),
+      cell.workbookId,
+      3,
+    );
+    expect(entries).toEqual([
+      {
+        workbookId: 'wb',
+        revision: 4,
+        seq: 0,
+        operation,
+        authorId: null,
+        appliedAt: new Date(0).toISOString(),
+      },
+    ]);
+    expect(statements[0]?.values).toEqual(expect.arrayContaining(['workspace-under-test', 3]));
+  });
+});
+
+describe('drafts', () => {
+  /** Answers an append: main at `revision`, the open draft, `changes` Changes stored. */
+  const appendAnswers =
+    ({ revision = 3, ok = true, changes = 2, branch = true } = {}) =>
+    (statement: SqlQuery) => {
+      if (statement.text.includes('AS ok FROM workbooks w')) return [{ revision, ok }];
+      if (statement.text.includes('INSERT INTO branches')) return [];
+      if (statement.text.includes('FOR UPDATE OF b')) return branch ? [BRANCH_ROW] : [];
+      if (statement.text.includes('AS changes')) return [{ changes }];
+      if (statement.text.includes('INSERT INTO branch_changes')) return [{ seq: changes + 1 }];
+      if (statement.text.includes('UPDATE branches b')) return [BRANCH_ROW];
+      return [];
+    };
+  const member = actor('member');
+
+  it('stores a member operations on their open draft, creating it when needed', async () => {
+    const { db, statements } = fakeDatabase(appendAnswers());
+    const result = await createBranchRepository(db).appendDraftChanges(
+      member,
+      cell.workbookId,
+      draftInput,
+    );
+    expect(result).toEqual({
+      status: 'appended',
+      changes: 3,
+      branch: {
+        id: 'br1',
+        workbookId: 'wb',
+        authorId: 'user-under-test',
+        baseRevision: 3,
+        status: 'open',
+        createdAt: new Date(0).toISOString(),
+        updatedAt: new Date(1000).toISOString(),
+      },
+    });
+    expect(statements.map((s) => /^\s*(\S+ \S+ \S+)/.exec(s.text)?.[1])).toEqual([
+      'SELECT w.revision, EXISTS',
+      'INSERT INTO branches',
+      'SELECT b.id, b.workbook_id,',
+      'SELECT count(*) AS',
+      'INSERT INTO branch_changes',
+      'UPDATE branches b',
+    ]);
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.values).toContain('workspace-under-test');
+      expect(statement.text).not.toContain('op1');
+    }
+    // Main's row is held, the draft's row locked; the operations travel as one JSON parameter.
+    expect(statements[0]?.text).toContain('FOR SHARE OF w');
+    const insert = statements[4];
+    expect(insert?.values).toEqual(
+      expect.arrayContaining([JSON.stringify([operation]), 'user-under-test', 3, 2]),
+    );
+    expect(statements[1]?.values).toContain('br-new');
+  });
+
+  it('refuses when main moved, the draft changed, or it would get too many changes', async () => {
+    const append = (answers: Parameters<typeof appendAnswers>[0]) =>
+      createBranchRepository(fakeDatabase(appendAnswers(answers)).db).appendDraftChanges(
+        member,
+        cell.workbookId,
+        draftInput,
+      );
+    expect(await append({ revision: 4 })).toEqual({ status: 'conflict', revision: 4 });
+    expect(await append({ changes: 5 })).toEqual({ status: 'draft_changed', changes: 5 });
+    const full = await createBranchRepository(
+      fakeDatabase(appendAnswers({ changes: maxChangesPerDraft })).db,
+    ).appendDraftChanges(member, cell.workbookId, {
+      ...draftInput,
+      expectedChanges: maxChangesPerDraft,
+    });
+    expect(full).toEqual({ status: 'too_many', max: maxChangesPerDraft });
+    expect(await append({ ok: false })).toEqual({ status: 'forbidden' });
+    expect(await append({ branch: false })).toEqual({ status: 'forbidden' });
+  });
+
+  it('does not find a workbook of another workspace or a deleted one', async () => {
+    const { db } = fakeDatabase();
+    expect(
+      await createBranchRepository(db).appendDraftChanges(member, cell.workbookId, draftInput),
+    ).toEqual({ status: 'not_found' });
+  });
+
+  it('never stores drafts of admins or viewers, without touching the database', async () => {
+    const { db, statements } = fakeDatabase(appendAnswers());
+    const drafts = createBranchRepository(db);
+    for (const role of ['admin', 'viewer'] as const) {
+      expect(await drafts.appendDraftChanges(actor(role), cell.workbookId, draftInput)).toEqual({
+        status: 'forbidden',
+      });
+    }
+    expect(statements).toEqual([]);
+    await expect(
+      drafts.appendDraftChanges(member, cell.workbookId, { ...draftInput, operations: [] }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('reads only the actor own open draft, with its changes in order', async () => {
+    const { db, statements } = fakeDatabase((statement) => {
+      if (statement.text.includes('FROM branches b')) return [BRANCH_ROW];
+      return [
+        {
+          branch_id: 'br1',
+          seq: 1,
+          operation,
+          author_id: 'user-under-test',
+          base_revision: 3,
+          created_at: new Date(0),
+        },
+      ];
+    });
+    const draft = await createBranchRepository(db).loadOpenDraft(member, cell.workbookId);
+    expect(draft?.branch.id).toBe('br1');
+    expect(draft?.changes).toEqual([
+      {
+        branchId: 'br1',
+        seq: 1,
+        operation,
+        authorId: 'user-under-test',
+        baseRevision: 3,
+        createdAt: new Date(0).toISOString(),
+      },
+    ]);
+    expect(statements[0]?.text).toContain("b.status = 'open'");
+    expect(statements[0]?.values).toEqual(
+      expect.arrayContaining(['workspace-under-test', 'user-under-test', 'wb']),
+    );
+    expect(
+      await createBranchRepository(fakeDatabase().db).loadOpenDraft(member, cell.workbookId),
+    ).toBeNull();
+  });
+});
+
+describe('snapshots', () => {
+  const input = { id: SnapshotId.parse('sn'), workbookId: cell.workbookId, name: 'Before' };
+
+  it('lets only admins take snapshots', async () => {
+    const { db, statements } = fakeDatabase();
+    const snapshots = createSnapshotRepository(db);
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await snapshots.createSnapshot(actor(role), input)).toEqual({ status: 'forbidden' });
+    }
+    expect(statements).toEqual([]);
+  });
+
+  it('refuses a demoted admin, an unknown workbook and one snapshot too many', async () => {
+    const answers =
+      (admin: boolean, snapshots: number) =>
+      (statement: SqlQuery): unknown[] => {
+        if (statement.text.includes('AS admin FROM workbooks w')) return [{ admin }];
+        if (statement.text.includes('AS snapshots')) return [{ snapshots }];
+        return [];
+      };
+    const take = (admin: boolean, count: number) =>
+      createSnapshotRepository(fakeDatabase(answers(admin, count)).db).createSnapshot(
+        actor('admin'),
+        input,
+      );
+    expect(await take(false, 0)).toEqual({ status: 'forbidden' });
+    expect(await take(true, maxSnapshotsPerWorkbook)).toEqual({
+      status: 'too_many',
+      max: maxSnapshotsPerWorkbook,
+    });
+    // The workbook's parts are not found by the fake: nothing to copy.
+    expect(await take(true, 0)).toEqual({ status: 'not_found' });
+    expect(
+      await createSnapshotRepository(fakeDatabase().db).createSnapshot(actor('admin'), input),
+    ).toEqual({ status: 'not_found' });
+  });
+
+  it('lists and reads snapshots of the actor workspace only', async () => {
+    const { db, statements } = fakeDatabase();
+    const snapshots = createSnapshotRepository(db);
+    expect(await snapshots.listSnapshots(actor('viewer'), cell.workbookId)).toEqual([]);
+    expect(await snapshots.loadSnapshot(actor('viewer'), cell.workbookId, input.id)).toBeNull();
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.text).toContain('w.deleted_at IS NULL');
+      expect(statement.values).toContain('workspace-under-test');
+    }
   });
 });

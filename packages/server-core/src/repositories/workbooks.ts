@@ -4,6 +4,7 @@ import {
   Workbook,
   WorkbookId,
   type CellValue,
+  type Operation,
   type WorkspaceId,
   type ServerCellState,
   type WorkbookValues,
@@ -19,6 +20,7 @@ import {
   updateCellRuns,
   type CellRunUpdate,
 } from './cell-runs.js';
+import { appendOperationLog } from './operations-log.js';
 import {
   assembleWorkbook,
   diffParts,
@@ -68,6 +70,11 @@ export interface SaveOptions {
   readonly valuesVersion?: number;
   /** The run state of the live cells this save recomputed or ran. */
   readonly cells?: readonly CellRunUpdate[];
+  /**
+   * The user's operations this save applied (P41), appended to the operations log as revision
+   * `next.revision` with the actor as author, in the same transaction. Only with a new revision.
+   */
+  readonly operations?: readonly Operation[];
 }
 
 export type SaveWorkbookResult =
@@ -486,6 +493,10 @@ export const createWorkbookRepository = (db: Database) => ({
     if (next.revision !== previous.revision && next.revision !== previous.revision + 1) {
       throw new RangeError('next.revision must equal previous.revision or previous.revision + 1');
     }
+    const operations = options.operations ?? [];
+    if (operations.length > 0 && next.revision !== previous.revision + 1) {
+      throw new RangeError('logged operations need a new revision');
+    }
     if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
     const previousParts = splitWorkbook(previous);
     const nextParts = splitWorkbook(next);
@@ -543,6 +554,7 @@ export const createWorkbookRepository = (db: Database) => ({
         options.cells ?? [],
         true,
       );
+      await appendOperationLog(tx, actor, id, next.revision, operations);
       return {
         status: 'saved',
         revision: next.revision,

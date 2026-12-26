@@ -16,6 +16,8 @@ import {
   InvitationId,
   PublicLinkId,
   AbuseReportId,
+  BranchId,
+  SnapshotId,
   WorkbookId,
   WorkspaceId,
   newId,
@@ -42,6 +44,8 @@ const idSchemas = {
   InvitationId,
   PublicLinkId,
   AbuseReportId,
+  BranchId,
+  SnapshotId,
 };
 
 const counter = (prefix: string): IdGenerator => {

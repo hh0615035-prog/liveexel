@@ -11,6 +11,16 @@ import type { AuthStore } from './store.js';
 /** Methods that never change state. Every other method is checked for CSRF. */
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+/**
+ * The only CSRF exemption: `POST /hooks/<token>` (P37). Other servers call it, not browsers;
+ * it never reads a cookie and is authenticated by its token and the HMAC signature of the body.
+ */
+const CSRF_EXEMPT = /^\/hooks\/[^/]+$/;
+
+/** Whether a request skips the CSRF check (only POST to a webhook URL). */
+export const isCsrfExempt = (method: string, path: string): boolean =>
+  method === 'POST' && CSRF_EXEMPT.test(path);
+
 /** Access guards: `requireRole(...)` and `allowAnonymous()`. Every route starts with one. */
 const accessGuards = new WeakSet<MiddlewareHandler<AppEnv>>();
 
@@ -79,10 +89,11 @@ export type Guards = ReturnType<typeof createGuards>;
  * - without one, the X-CSRF-Token header must still be present: a page on another origin cannot
  *   send a custom header without a CORS preflight, which the CORS middleware refuses.
  * Together with SameSite=Lax cookies and the strict CORS allowlist. 403 `errors.csrf.invalid`.
+ * `POST /hooks/<token>` is exempt (see `isCsrfExempt`).
  */
 export const csrfProtection = (keys: AuthKeys): MiddlewareHandler<AppEnv> =>
   createMiddleware<AppEnv>(async (c, next) => {
-    if (SAFE_METHODS.has(c.req.method)) {
+    if (SAFE_METHODS.has(c.req.method) || isCsrfExempt(c.req.method, c.req.path)) {
       await next();
       return;
     }

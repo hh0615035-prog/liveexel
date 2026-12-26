@@ -23,6 +23,7 @@ describe('formOfSettings', () => {
       timeZone: 'Asia/Yerevan',
       paused: false,
       triggerOnDependencyChange: true,
+      webhookTrigger: false,
       threshold: '',
     });
   });
@@ -108,6 +109,21 @@ describe('settingsOfForm', () => {
     expect(settingsOfForm(form({ threshold: '0' }), undefined)).toMatchObject({
       ok: true,
       settings: { changeThresholdPercent: 0 },
+    });
+  });
+
+  it('stores whether webhook runs are allowed, and shows it as stored', () => {
+    const allowed = settingsOfForm(form({ webhookTrigger: true }), undefined);
+    expect(allowed).toEqual({
+      ok: true,
+      settings: { ...DEFAULT_CELL_SETTINGS, webhookTrigger: true },
+    });
+    if (!allowed.ok) throw new Error('expected settings');
+    expect(formOfSettings(allowed.settings, 'UTC').webhookTrigger).toBe(true);
+    const current: CellSettings = { ...DEFAULT_CELL_SETTINGS, webhookTrigger: true };
+    expect(settingsOfForm(form({ webhookTrigger: false }), current)).toMatchObject({
+      ok: true,
+      settings: { webhookTrigger: false },
     });
   });
 

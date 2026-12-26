@@ -1,15 +1,18 @@
 // Runs the migrations and every repository against a real PostgreSQL database, with access
 // (IDOR) tests. Skipped unless TEST_DATABASE_URL is set; it then DELETES EVERYTHING in that
 // database, so it refuses any database whose name does not end in "_test".
+import { createHash } from 'node:crypto';
 import {
   CellId,
   IdempotencyKey,
   SecretRef,
   TableId,
   UserId,
+  WebhookId,
   Workbook,
   WorkbookId,
   WorkspaceId,
+  maxWebhookTokensPerCell,
   type Cell,
   type CellValue,
 } from '@livetables/contracts';
@@ -26,6 +29,8 @@ import { createRequestLogRepository } from './repositories/request-log.js';
 import { createSecretRotationRepository } from './repositories/secret-rotation.js';
 import { createSecretRepository } from './repositories/secrets.js';
 import { createSecurityLogRepository } from './repositories/security-log.js';
+import { createWebhookDeliveryRepository } from './repositories/webhook-delivery.js';
+import { createWebhookRepository } from './repositories/webhooks.js';
 import { createWorkbookRepository } from './repositories/workbooks.js';
 import { createWorkerRepository } from './repositories/worker.js';
 import { createWorkspaceRepository } from './repositories/workspaces.js';
@@ -150,6 +155,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'tables',
         'users',
         'value_chunks',
+        'webhook_events',
+        'webhook_tokens',
         'workbooks',
         'workspaces',
       ]);
@@ -673,6 +680,189 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect(hosts.map((r) => (r as { host: string }).host)).not.toContain('old.example');
       const events = await db.query(sql`SELECT event FROM security_log WHERE event LIKE 'test.%'`);
       expect(events.map((r) => (r as { event: string }).event)).toEqual(['test.new']);
+    });
+  });
+
+  describe('webhook tokens and deliveries', () => {
+    const workbooks = () => createWorkbookRepository(db);
+    const webhooks = () => createWebhookRepository(db);
+    const delivery = () => createWebhookDeliveryRepository(db);
+    const live = CellId.parse('order-total-1');
+    const allowing = {
+      paused: false,
+      triggerOnDependencyChange: true,
+      webhookTrigger: true,
+      historyEnabled: false,
+    };
+    let hashes = 0;
+    /** A new 64-hex-digit token hash. */
+    const nextHash = () => {
+      hashes += 1;
+      return createHash('sha256')
+        .update(`test-webhook-${String(hashes)}`)
+        .digest('hex');
+    };
+    /** A fresh workbook whose order-total-1 allows webhook runs (or not), stored for Alice. */
+    const stored = async (webhookTrigger = true) => {
+      const base = withCell(freshWorkbook(), live, (c) => ({
+        ...c,
+        settings: { ...allowing, webhookTrigger },
+      }));
+      await workbooks().createWorkbook(alice, base);
+      return base;
+    };
+    const create = async (workbookId: WorkbookId, who: Actor = alice, cellId = live) => {
+      const tokenHash = nextHash();
+      const result = await webhooks().createWebhookToken(who, {
+        id: WebhookId.parse(`test-wh-${String(hashes)}`),
+        workbookId,
+        cellId,
+        tokenHash,
+      });
+      return { result, tokenHash };
+    };
+    const requestedAt = async (workbookId: WorkbookId): Promise<Date | null> => {
+      const [row] = await db.query(sql`
+        SELECT run_requested_at FROM cell_schemas
+        WHERE workbook_id = ${workbookId} AND cell_id = ${live}`);
+      return (row as { run_requested_at: Date | null } | undefined)?.run_requested_at ?? null;
+    };
+
+    it('creates, lists and revokes tokens of a live cell; a retry finds the same token', async () => {
+      const base = await stored();
+      const { result } = await create(base.id);
+      if (result.status !== 'created') throw new Error(`expected created, got ${result.status}`);
+      expect(result.webhook).toMatchObject({
+        workbookId: base.id,
+        tableId: 'order',
+        cellId: live,
+        lastUsedAt: null,
+        revokedAt: null,
+      });
+      const [row] = await db.query(sql`
+        SELECT token_hash, created_by FROM webhook_tokens WHERE id = ${result.webhook.id}`);
+      expect(row).toMatchObject({ created_by: alice.userId });
+      // A retry with the same id changes nothing, whatever hash it brings.
+      const retry = await webhooks().createWebhookToken(alice, {
+        id: result.webhook.id,
+        workbookId: base.id,
+        cellId: live,
+        tokenHash: nextHash(),
+      });
+      expect(retry).toEqual({ status: 'id_taken', webhook: result.webhook });
+      expect(await webhooks().listWebhookTokens(carol, base.id, live)).toEqual([result.webhook]);
+
+      const revoked = await webhooks().revokeWebhookToken(alice, base.id, live, result.webhook.id);
+      expect(revoked).toMatchObject({ status: 'revoked', webhook: { id: result.webhook.id } });
+      expect(await webhooks().listWebhookTokens(alice, base.id, live)).toEqual([]);
+      // Revoking again is no error.
+      expect(
+        (await webhooks().revokeWebhookToken(alice, base.id, live, result.webhook.id)).status,
+      ).toBe('revoked');
+    });
+
+    it(`allows ${String(maxWebhookTokensPerCell)} active tokens per cell, and only on live cells`, async () => {
+      const base = await stored();
+      const made = [];
+      for (let i = 0; i < maxWebhookTokensPerCell; i += 1)
+        made.push((await create(base.id)).result);
+      expect(made.every((r) => r.status === 'created')).toBe(true);
+      expect((await create(base.id)).result).toEqual({ status: 'too_many' });
+      const first = made[0];
+      if (first?.status !== 'created') throw new Error('expected created');
+      await webhooks().revokeWebhookToken(alice, base.id, live, first.webhook.id);
+      expect((await create(base.id)).result.status).toBe('created');
+      // order-quantity-1 has no schema; a missing workbook neither.
+      expect((await create(base.id, alice, CellId.parse('order-quantity-1'))).result).toEqual({
+        status: 'not_found',
+      });
+      expect((await create(WorkbookId.parse('test-no-such-wb'))).result).toEqual({
+        status: 'not_found',
+      });
+    });
+
+    it('IDOR: other workspaces, forged sessions, members and viewers cannot manage tokens', async () => {
+      const base = await stored();
+      const { result } = await create(base.id);
+      if (result.status !== 'created') throw new Error('expected created');
+      const id = result.webhook.id;
+      for (const who of [forged, demoted]) {
+        expect((await create(base.id, who)).result.status).toMatch(/^(not_found|forbidden)$/);
+        expect(await webhooks().revokeWebhookToken(who, base.id, live, id)).toEqual({
+          status: 'not_found',
+        });
+      }
+      expect(await webhooks().listWebhookTokens(forged, base.id, live)).toEqual([]);
+      // Bob's own workspace has no such workbook.
+      expect(await webhooks().listWebhookTokens(bob, base.id, live)).toEqual([]);
+      expect(await webhooks().revokeWebhookToken(bob, base.id, live, id)).toEqual({
+        status: 'not_found',
+      });
+      expect((await create(base.id, bob)).result).toEqual({ status: 'not_found' });
+      expect(await webhooks().listWebhookTokens(alice, base.id, live)).toHaveLength(1);
+    });
+
+    it('requests a run once per event key within 24 hours', async () => {
+      const base = await stored();
+      const { result, tokenHash } = await create(base.id);
+      if (result.status !== 'created') throw new Error('expected created');
+      const at = new Date('2026-12-26T10:00:00.000Z');
+      expect(await requestedAt(base.id)).toBeNull();
+      expect(await delivery().deliverWebhook(tokenHash, 'evt-1', at)).toEqual({ status: 'queued' });
+      expect(await requestedAt(base.id)).toEqual(at);
+      const later = new Date(at.getTime() + 23 * 3_600_000);
+      expect(await delivery().deliverWebhook(tokenHash, 'evt-1', later)).toEqual({
+        status: 'duplicate',
+      });
+      expect(await requestedAt(base.id)).toEqual(at);
+      expect(await delivery().deliverWebhook(tokenHash, 'evt-2', later)).toEqual({
+        status: 'queued',
+      });
+      const dayLater = new Date(at.getTime() + 24 * 3_600_000);
+      expect(await delivery().deliverWebhook(tokenHash, 'evt-1', dayLater)).toEqual({
+        status: 'queued',
+      });
+      const [token] = await webhooks().listWebhookTokens(alice, base.id, live);
+      expect(token?.lastUsedAt).toEqual(dayLater);
+
+      // The worker's clean-up forgets keys older than 24 hours.
+      const deleted = await createWorkerRepository(db).deleteExpiredLogs(
+        new Date(dayLater.getTime() + 24 * 3_600_000 + 1),
+      );
+      expect(deleted.webhookEvents).toBeGreaterThanOrEqual(2);
+      const [left] = await db.query(sql`
+        SELECT count(*)::int AS n FROM webhook_events WHERE token_id = ${result.webhook.id}`);
+      expect(left).toEqual({ n: 0 });
+    });
+
+    it('refuses revoked and unknown tokens, deleted workbooks and cells without webhook runs', async () => {
+      const at = new Date('2026-12-26T10:00:00.000Z');
+      expect(await delivery().deliverWebhook(nextHash(), 'evt', at)).toEqual({
+        status: 'not_found',
+      });
+
+      const off = await stored(false);
+      const offToken = await create(off.id);
+      expect(await delivery().deliverWebhook(offToken.tokenHash, 'evt', at)).toEqual({
+        status: 'trigger_off',
+      });
+      expect(await requestedAt(off.id)).toBeNull();
+
+      const base = await stored();
+      const { result, tokenHash } = await create(base.id);
+      if (result.status !== 'created') throw new Error('expected created');
+      await webhooks().revokeWebhookToken(alice, base.id, live, result.webhook.id);
+      expect(await delivery().deliverWebhook(tokenHash, 'evt', at)).toEqual({
+        status: 'not_found',
+      });
+
+      const gone = await stored();
+      const goneToken = await create(gone.id);
+      await workbooks().deleteWorkbook(alice, gone.id);
+      expect(await delivery().deliverWebhook(goneToken.tokenHash, 'evt', at)).toEqual({
+        status: 'not_found',
+      });
+      expect(await webhooks().listWebhookTokens(alice, gone.id, live)).toEqual([]);
     });
   });
 
@@ -1444,8 +1634,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(18);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(18);
+      expect(reverted).toHaveLength(19);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(19);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

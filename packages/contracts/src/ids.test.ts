@@ -11,6 +11,7 @@ import {
   SecretRef,
   TableId,
   UserId,
+  WebhookId,
   WorkbookId,
   WorkspaceId,
   newId,
@@ -32,6 +33,7 @@ const idSchemas = {
   CustomBlockId,
   RequestId,
   OperationId,
+  WebhookId,
 };
 
 const counter = (prefix: string): IdGenerator => {

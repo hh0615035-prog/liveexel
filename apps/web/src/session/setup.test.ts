@@ -39,6 +39,14 @@ describe('createSessionSetup', () => {
     });
   });
 
+  it('builds the webhook URLs of the API from its base URL', () => {
+    const { fetch } = recordingFetch({ data: SESSION, requestId: 'req_1' });
+    const setup = createSessionSetup({ apiUrl: 'http://localhost:8787', fetch, devLogin: false });
+    expect(setup?.webhooks?.hookUrl(`/hooks/${'A'.repeat(43)}`)).toBe(
+      `http://localhost:8787/hooks/${'A'.repeat(43)}`,
+    );
+  });
+
   it('shows the login page when the API has no session', async () => {
     const { fetch } = recordingFetch(
       { error: { code: 'UNAUTHENTICATED', message: 'errors.auth.required', requestId: 'req_1' } },

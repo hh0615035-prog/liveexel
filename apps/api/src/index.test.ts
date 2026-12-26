@@ -2,6 +2,7 @@ import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
 import { createMemorySecretStore } from './testing/memory-secret-store.js';
+import { createMemoryWebhookStore } from './testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './testing/memory-workbook-store.js';
 import { createTestProxy } from './testing/fake-proxy.js';
 import { testAuth } from './testing/test-app.js';
@@ -25,6 +26,11 @@ const app = createApp({
   workbooks: { store: createMemoryWorkbookStore(now).store, now },
   secrets: { store: createMemorySecretStore(now, auth.store).store },
   proxy: { proxy: createTestProxy().proxy },
+  webhooks: {
+    enabled: false,
+    store: createMemoryWebhookStore(now, () => undefined).store,
+    limiter: limiter(),
+  },
 });
 
 describe('GET /health', () => {

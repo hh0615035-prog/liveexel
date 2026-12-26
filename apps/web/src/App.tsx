@@ -13,6 +13,7 @@ import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
 import { routeOf, serverPageOf } from './routes.js';
 import { ProxyTesterProvider } from './schema-editor/HttpTest.js';
+import { WebhooksApiProvider } from './webhooks/WebhookSection.js';
 import { SessionGate } from './session/SessionGate.js';
 import { SecretsPage } from './secrets/SecretsPage.js';
 import { createSecretListStore, type SecretListStore } from './secrets/secret-list.js';
@@ -266,7 +267,9 @@ export function App({
           ) : (
             <SessionProvider setup={session}>
               <ProxyTesterProvider value={session.proxy}>
-                <SessionGate>{page}</SessionGate>
+                <WebhooksApiProvider value={session.webhooks}>
+                  <SessionGate>{page}</SessionGate>
+                </WebhooksApiProvider>
               </ProxyTesterProvider>
             </SessionProvider>
           )}

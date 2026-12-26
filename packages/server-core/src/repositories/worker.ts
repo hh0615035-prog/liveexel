@@ -12,6 +12,7 @@ import {
   WorkspaceId,
   requestLogRetentionDays,
   securityLogRetentionDays,
+  webhookDedupeHours,
 } from '@livetables/contracts';
 import { z } from 'zod';
 import type { Actor } from '../actor.js';
@@ -52,6 +53,8 @@ export interface RunnableCursor {
 export interface DeletedLogs {
   readonly requestLog: number;
   readonly securityLog: number;
+  /** Webhook event keys older than webhookDedupeHours (P37). */
+  readonly webhookEvents: number;
 }
 
 const RunnableRow = z.object({
@@ -68,7 +71,8 @@ const RunnableRow = z.object({
 const AdminRow = z.object({ user_id: UserId });
 const CountRow = z.object({ deleted: z.coerce.number().int() });
 
-const DAY_MILLIS = 24 * 60 * 60 * 1000;
+const HOUR_MILLIS = 60 * 60 * 1000;
+const DAY_MILLIS = 24 * HOUR_MILLIS;
 
 export const createWorkerRepository = (db: Database) => ({
   /**
@@ -129,20 +133,26 @@ export const createWorkerRepository = (db: Database) => ({
 
   /**
    * Deletes request_log rows older than requestLogRetentionDays and security_log rows older than
-   * securityLogRetentionDays, counted back from `now`.
+   * securityLogRetentionDays, and webhook event keys older than webhookDedupeHours (they no
+   * longer count as repeats), counted back from `now`.
    */
   deleteExpiredLogs: async (now: Date): Promise<DeletedLogs> => {
     const requestCutoff = new Date(now.getTime() - requestLogRetentionDays * DAY_MILLIS);
     const securityCutoff = new Date(now.getTime() - securityLogRetentionDays * DAY_MILLIS);
+    const eventCutoff = new Date(now.getTime() - webhookDedupeHours * HOUR_MILLIS);
     const [requests] = await db.query(sql`
       WITH d AS (DELETE FROM request_log WHERE created_at < ${requestCutoff} RETURNING 1)
       SELECT count(*) AS deleted FROM d`);
     const [security] = await db.query(sql`
       WITH d AS (DELETE FROM security_log WHERE created_at < ${securityCutoff} RETURNING 1)
       SELECT count(*) AS deleted FROM d`);
+    const [events] = await db.query(sql`
+      WITH d AS (DELETE FROM webhook_events WHERE received_at < ${eventCutoff} RETURNING 1)
+      SELECT count(*) AS deleted FROM d`);
     return {
       requestLog: CountRow.parse(requests).deleted,
       securityLog: CountRow.parse(security).deleted,
+      webhookEvents: CountRow.parse(events).deleted,
     };
   },
 });

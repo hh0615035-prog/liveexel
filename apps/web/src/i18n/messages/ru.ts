@@ -326,6 +326,17 @@ export const ru: Messages = {
   'errors.secret.nameTaken': 'Секрет с таким названием уже есть.',
   'errors.secret.notFound': 'Этого секрета нет или он удалён.',
   'errors.secret.tooLarge': 'Значение слишком длинное для хранения.',
+  'errors.webhook.disabled': 'Вебхуки на этом сервере выключены.',
+  'errors.webhook.notFound': 'Этого вебхука нет или он отозван.',
+  'errors.webhook.cellNotFound':
+    'У этой ячейки ещё нет схемы на сервере. Дождитесь сохранения книги и попробуйте снова.',
+  'errors.webhook.tooMany': 'У этой ячейки уже максимум вебхуков. Сначала отзовите один.',
+  'errors.webhook.shownOnce':
+    'Вебхук создан, но его адрес больше нельзя показать. Отзовите его и создайте новый.',
+  'errors.webhook.triggerOff': 'Эта ячейка не разрешает запуск по вебхуку.',
+  'errors.webhook.signature': 'Подпись вебхука отсутствует или неверна.',
+  'errors.webhook.tooLarge': 'Запрос вебхука слишком большой.',
+  'errors.webhook.eventKey': 'Ключ события вебхука недопустим.',
   'errors.proxy.invalid': 'Введите URL с https. Для своих заголовков нужен секрет.',
   'errors.proxy.invalidUrl': 'Это не корректный URL.',
   'errors.proxy.httpsRequired': 'Можно вызывать только URL с https.',
@@ -505,6 +516,32 @@ export const ru: Messages = {
   'table.cellSettings.error.timeZone':
     'Введите название часового пояса, например Europe/Moscow или UTC.',
   'table.cellSettings.error.threshold': 'Введите число от 0, например 0,5.',
+  'table.cellSettings.webhookTrigger': 'Разрешить запуск по вебхуку',
+  'table.cellSettings.webhooks.title': 'Вебхуки',
+  'table.cellSettings.webhooks.intro':
+    'Другие сервисы запускают эту ячейку подписанным POST-запросом на адрес вебхука. Для запуска нужно включить «Разрешить запуск по вебхуку» и нажать «Применить».',
+  'table.cellSettings.webhooks.loading': 'Загрузка вебхуков…',
+  'table.cellSettings.webhooks.empty': 'У этой ячейки нет вебхуков.',
+  'table.cellSettings.webhooks.disabled': 'Вебхуки на этом сервере выключены.',
+  'table.cellSettings.webhooks.adminsOnly':
+    'Создавать и отзывать вебхуки могут только администраторы.',
+  'table.cellSettings.webhooks.create': 'Создать адрес вебхука',
+  'table.cellSettings.webhooks.created': 'Создан {date}',
+  'table.cellSettings.webhooks.neverUsed': 'Ещё не использовался',
+  'table.cellSettings.webhooks.lastUsed': 'Последний вызов {date}',
+  'table.cellSettings.webhooks.revoke': 'Отозвать вебхук, созданный {date}',
+  'table.cellSettings.webhooks.shownOnce':
+    'Скопируйте адрес и ключ подписи сейчас: они показываются только один раз.',
+  'table.cellSettings.webhooks.url': 'Адрес вебхука',
+  'table.cellSettings.webhooks.signingKey': 'Ключ подписи',
+  'table.cellSettings.webhooks.signingHint':
+    'Подпишите исходное тело запроса HMAC-SHA256 с ключом подписи и отправьте результат в шестнадцатеричном виде в заголовке X-LiveTables-Signature как sha256=<hex>. Необязательный заголовок X-LiveTables-Event-Key запускает каждое событие один раз за 24 часа.',
+  'table.cellSettings.webhooks.copyUrl': 'Копировать адрес',
+  'table.cellSettings.webhooks.copyKey': 'Копировать ключ подписи',
+  'table.cellSettings.webhooks.copied': 'Скопировано.',
+  'table.cellSettings.webhooks.copyFailed':
+    'Не удалось скопировать. Выделите текст и скопируйте его.',
+  'table.cellSettings.webhooks.hide': 'Скрыть адрес и ключ',
   'table.style.fill': 'Залить ячейки цветом',
   'table.style.fillColor': 'Цвет заливки',
   'table.style.border': 'Рамка',

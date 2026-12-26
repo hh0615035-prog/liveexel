@@ -70,6 +70,11 @@ describe('describeError', () => {
     ['UPSTREAM_FAILED', 'errors.proxy.timeout', 'error.upstreamFailed.action'],
     ['NOT_FOUND', 'errors.proxy.secretNotFound', 'error.notFound.action'],
     ['RATE_LIMITED', 'errors.proxy.rateLimited', 'error.rateLimited.action'],
+    ['NOT_FOUND', 'errors.webhook.disabled', 'error.notFound.action'],
+    ['NOT_FOUND', 'errors.webhook.notFound', 'error.notFound.action'],
+    ['NOT_FOUND', 'errors.webhook.cellNotFound', 'error.notFound.action'],
+    ['CONFLICT', 'errors.webhook.tooMany', 'error.conflict.action'],
+    ['CONFLICT', 'errors.webhook.shownOnce', 'error.conflict.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,

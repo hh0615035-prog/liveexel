@@ -95,6 +95,11 @@ describe('limits', () => {
         'defaultChangeThresholdPercent',
         'failureBackoffBaseMillis',
         'failureBackoffMaxMillis',
+        'maxWebhookPayloadBytes',
+        'webhookRequestsPerMinute',
+        'webhookDedupeHours',
+        'maxWebhookTokensPerCell',
+        'maxWebhookEventKeyLength',
       ].sort(),
     );
   });
@@ -129,6 +134,7 @@ describe('limits', () => {
     expect(limits.clockPrecisionMillis).toBe(60_000);
     expect(limits.defaultChangeThresholdPercent).toBe(0.1);
     expect(limits.minCellRunIntervalMillis).toBe(1_000);
+    expect(limits.webhookDedupeHours).toBe(24);
   });
 
   it('keeps the retry backoff range in order', () => {

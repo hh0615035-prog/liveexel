@@ -9,8 +9,10 @@ import {
   SecretRef,
   TableId,
   UserId,
+  WebhookId,
   WorkbookId,
   WorkspaceId,
+  maxWebhookTokensPerCell,
   type Cell,
   type Role,
 } from '@livetables/contracts';
@@ -26,6 +28,8 @@ import { pageSize } from './page.js';
 import { createRequestLogRepository, hostAndPath } from './request-log.js';
 import { createSecretRepository } from './secrets.js';
 import { createSecurityLogRepository } from './security-log.js';
+import { createWebhookDeliveryRepository } from './webhook-delivery.js';
+import { createWebhookRepository } from './webhooks.js';
 import { createWorkbookRepository } from './workbooks.js';
 import { createWorkspaceRepository } from './workspaces.js';
 
@@ -76,6 +80,10 @@ const RETURNED = {
   created_at: new Date(0),
   updated_at: new Date(0),
   last_used_at: null,
+  workbook_id: 'wb',
+  table_id: 't',
+  cell_id: 'c',
+  revoked_at: null,
 };
 /** Pretends every write succeeded (RETURNING gives a row); reads find nothing. */
 const writesSucceed = (statement: SqlQuery) =>
@@ -140,6 +148,15 @@ const callEveryMethod = async (who: Actor) => {
   await idempotency.claimIdempotencyKey(who, key, hash);
   await idempotency.completeIdempotencyKey(who, key, { status: 200, body: {} });
   await idempotency.releaseIdempotencyKey(who, key);
+  const webhooks = createWebhookRepository(db);
+  await webhooks.createWebhookToken(who, {
+    id: WebhookId.parse('wh'),
+    workbookId: cell.workbookId,
+    cellId: cell.cellId,
+    tokenHash: hash,
+  });
+  await webhooks.listWebhookTokens(who, cell.workbookId, cell.cellId);
+  await webhooks.revokeWebhookToken(who, cell.workbookId, cell.cellId, WebhookId.parse('wh'));
   return statements;
 };
 
@@ -421,6 +438,146 @@ describe('logRequest input', () => {
       }),
     ).rejects.toThrow(TypeError);
     expect(statements).toEqual([]);
+  });
+});
+
+describe('webhook tokens', () => {
+  const input = {
+    id: WebhookId.parse('wh'),
+    workbookId: cell.workbookId,
+    cellId: cell.cellId,
+    tokenHash: hash,
+  };
+  /** Answers the create path: no token with this id, the live cell, `active` tokens, insert. */
+  const createAnswers = (active: number) => (statement: SqlQuery) => {
+    if (statement.text.includes('FROM cell_schemas cs')) return [{ table_id: 't' }];
+    if (statement.text.includes('count(*)')) return [{ active }];
+    return statement.text.includes('RETURNING') ? [RETURNED] : [];
+  };
+
+  it('creates a token for a live cell, checking membership in every statement', async () => {
+    const { db, statements } = fakeDatabase(createAnswers(0));
+    const result = await createWebhookRepository(db).createWebhookToken(actor('admin'), input);
+    expect(result).toMatchObject({ status: 'created', webhook: { id: 'returned', cellId: 'c' } });
+    expect(statements.map((s) => /^\s*(\w+ \w+)/.exec(s.text)?.[1])).toEqual([
+      'SELECT wt',
+      'SELECT cs',
+      'SELECT count',
+      'INSERT INTO',
+    ]);
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.text).not.toContain(hash);
+      expect(statement.values).toContain('workspace-under-test');
+    }
+  });
+
+  it(`refuses a token past maxWebhookTokensPerCell (${String(maxWebhookTokensPerCell)})`, async () => {
+    const { db, statements } = fakeDatabase(createAnswers(maxWebhookTokensPerCell));
+    expect(await createWebhookRepository(db).createWebhookToken(actor('admin'), input)).toEqual({
+      status: 'too_many',
+    });
+    expect(statements.some((s) => s.text.includes('INSERT'))).toBe(false);
+  });
+
+  it('reports a cell without a schema, and lets only admins create and revoke', async () => {
+    const { db, statements } = fakeDatabase();
+    const webhooks = createWebhookRepository(db);
+    expect(await webhooks.createWebhookToken(actor('admin'), input)).toEqual({
+      status: 'not_found',
+    });
+    statements.length = 0;
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await webhooks.createWebhookToken(actor(role), input)).toEqual({
+        status: 'forbidden',
+      });
+      expect(
+        await webhooks.revokeWebhookToken(actor(role), cell.workbookId, cell.cellId, input.id),
+      ).toEqual({ status: 'forbidden' });
+    }
+    expect(statements).toEqual([]);
+  });
+
+  it('refuses anything but a 64-digit hex hash without querying', async () => {
+    const { db, statements } = fakeDatabase();
+    await expect(
+      createWebhookRepository(db).createWebhookToken(actor('admin'), {
+        ...input,
+        tokenHash: 'raw-token',
+      }),
+    ).rejects.toThrow(TypeError);
+    const delivery = createWebhookDeliveryRepository(db);
+    expect(await delivery.deliverWebhook('raw-token', 'e', new Date(0))).toEqual({
+      status: 'not_found',
+    });
+    expect(await delivery.deliverWebhook(hash.toUpperCase(), 'e', new Date(0))).toEqual({
+      status: 'not_found',
+    });
+    expect(statements).toEqual([]);
+  });
+});
+
+describe('webhook delivery', () => {
+  const tokenRow = (settings: unknown, hasSchema = true) => ({
+    workspace_id: 'ws',
+    id: 'wh',
+    workbook_id: 'wb',
+    table_id: 't',
+    cell_id: 'c',
+    has_schema: hasSchema,
+    settings,
+  });
+  const allowing = {
+    paused: false,
+    triggerOnDependencyChange: true,
+    webhookTrigger: true,
+    historyEnabled: false,
+  };
+  const delivered = async (row: unknown, eventIsNew = true) => {
+    const { db, statements } = fakeDatabase((statement) => {
+      if (statement.text.includes('FROM webhook_tokens wt')) return row === null ? [] : [row];
+      if (statement.text.includes('INSERT INTO webhook_events'))
+        return eventIsNew ? [{ accepted: 1 }] : [];
+      return [];
+    });
+    const at = new Date('2026-12-26T10:00:00Z');
+    const result = await createWebhookDeliveryRepository(db).deliverWebhook(hash, 'evt-1', at);
+    return { result, statements };
+  };
+
+  it('requests a run of the cell and notes when the token was used', async () => {
+    const { result, statements } = await delivered(tokenRow(allowing));
+    expect(result).toEqual({ status: 'queued' });
+    expect(statements.map((s) => /^\s*(\w+ \w+)/.exec(s.text)?.[1])).toEqual([
+      'SELECT wt',
+      'INSERT INTO',
+      'UPDATE cell_schemas',
+      'UPDATE webhook_tokens',
+    ]);
+    for (const statement of statements) {
+      expect(statement.text).not.toContain(hash);
+      expect(statement.text).not.toContain('evt-1');
+    }
+  });
+
+  it('runs nothing for a repeated event key', async () => {
+    const { result, statements } = await delivered(tokenRow(allowing), false);
+    expect(result).toEqual({ status: 'duplicate' });
+    expect(statements.some((s) => /^\s*UPDATE/.test(s.text))).toBe(false);
+  });
+
+  it.each([
+    ['settings without webhook runs', tokenRow({ ...allowing, webhookTrigger: false })],
+    ['no settings', tokenRow(null)],
+    ['a cell without a schema', tokenRow(allowing, false)],
+  ])('refuses %s', async (_name, row) => {
+    const { result, statements } = await delivered(row);
+    expect(result).toEqual({ status: 'trigger_off' });
+    expect(statements).toHaveLength(1);
+  });
+
+  it('reports an unknown or revoked token', async () => {
+    expect((await delivered(null)).result).toEqual({ status: 'not_found' });
   });
 });
 

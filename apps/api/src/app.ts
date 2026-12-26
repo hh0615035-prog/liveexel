@@ -13,10 +13,13 @@ import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
+import type { RateLimiter } from './rate-limit/rate-limiter.js';
 import { registerSecretRoutes } from './secrets/routes.js';
 import type { SecretStore } from './secrets/store.js';
 import { registerWorkbookRoutes } from './workbooks/routes.js';
 import type { WorkbookStore } from './workbooks/store.js';
+import { registerWebhookRoutes } from './webhooks/routes.js';
+import type { WebhookStore } from './webhooks/store.js';
 
 export interface AuthDeps {
   /** Sessions, users, members and the security log (Postgres in production). */
@@ -56,6 +59,15 @@ export interface ProxyDeps {
   readonly proxy: ProxyRouteDeps['proxy'];
 }
 
+export interface WebhookDeps {
+  /** FEATURE_WEBHOOKS: when false, every webhook route answers 404. */
+  readonly enabled: boolean;
+  /** Webhook tokens and deliveries (Postgres in production); only token hashes reach it. */
+  readonly store: WebhookStore;
+  /** Requests to /hooks/<token> per token: webhookRequestsPerMinute per minute. */
+  readonly limiter: RateLimiter;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -71,13 +83,15 @@ export interface AppDeps {
   readonly workbooks: WorkbookDeps;
   readonly secrets: SecretDeps;
   readonly proxy: ProxyDeps;
+  readonly webhooks: WebhookDeps;
 }
 
 /**
  * Builds the API. Middleware order matters: the request ID comes first so every response and
  * error carries it; security headers wrap everything, errors included; CORS rejects foreign
  * origins before any work; rate limiting runs before routes; CSRF protection refuses forged
- * state-changing requests before any handler. Every route starts with an access guard
+ * state-changing requests before any handler (`POST /hooks/<token>` is the one exemption: it is
+ * authenticated by its token and an HMAC signature, never by cookies). Every route starts with an access guard
  * (`requireRole` or `allowAnonymous`); building the app fails if one does not.
  */
 export const createApp = (deps: AppDeps) => {
@@ -116,6 +130,14 @@ export const createApp = (deps: AppDeps) => {
     idempotency: deps.workbooks.store,
   });
   registerProxyRoutes(app, { proxy: deps.proxy.proxy, guards });
+  registerWebhookRoutes(app, {
+    ...deps.webhooks,
+    keys,
+    guards,
+    idempotency: deps.workbooks.store,
+    securityLog: deps.auth.store,
+    now: deps.workbooks.now,
+  });
 
   app.notFound((c) =>
     c.json(

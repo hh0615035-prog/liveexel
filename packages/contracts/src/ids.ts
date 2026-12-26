@@ -54,6 +54,10 @@ export type RequestId = z.infer<typeof RequestId>;
 export const OperationId = opaqueId().brand<'OperationId'>();
 export type OperationId = z.infer<typeof OperationId>;
 
+/** An incoming webhook token of a cell (never the token itself, which is stored hashed). */
+export const WebhookId = opaqueId().brand<'WebhookId'>();
+export type WebhookId = z.infer<typeof WebhookId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

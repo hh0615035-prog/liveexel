@@ -1,13 +1,21 @@
 // The cell settings panel of a live cell (P36): its schedule (none, every N seconds or minutes, or
 // daily at a local time in a time zone), pause and resume, running on a changed dependency, and
-// the change threshold of its values from an external API. The table view stores the result with
-// a setCellSettings operation (one undo step).
-import { defaultChangeThresholdPercent, type CellSettings } from '@livetables/contracts';
+// the change threshold of its values from an external API. With a server, also whether webhooks
+// may run it and its webhook URLs (P37). The table view stores the result with a setCellSettings
+// operation (one undo step); webhook URLs are created and revoked on the server at once.
+import {
+  defaultChangeThresholdPercent,
+  type CellId,
+  type CellSettings,
+  type WorkbookId,
+} from '@livetables/contracts';
+import type { WebhooksApi } from '../api/webhooks.js';
 import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import type { MessageKey } from '../i18n/translate.js';
 import { CheckboxField, NumberField, SelectField, TextField } from '../ui/Field.js';
 import { FormDialog } from '../ui/FormDialog.js';
+import { WebhookSection } from '../webhooks/WebhookSection.js';
 import {
   INTERVAL_UNITS,
   SCHEDULE_KINDS,
@@ -36,6 +44,7 @@ export function CellSettingsDialog({
   cellName,
   initial,
   timeZone,
+  webhooks,
   onSubmit,
   onClose,
 }: {
@@ -44,6 +53,10 @@ export function CellSettingsDialog({
   readonly initial: CellSettings | undefined;
   /** The browser's time zone: where a new daily schedule starts. */
   readonly timeZone: string;
+  /** The server's webhook routes for this cell; absent without a server. */
+  readonly webhooks?:
+    | { readonly api: WebhooksApi; readonly workbookId: WorkbookId; readonly cellId: CellId }
+    | undefined;
   readonly onSubmit: (settings: CellSettings) => void;
   readonly onClose: () => void;
 }) {
@@ -151,6 +164,22 @@ export function CellSettingsDialog({
         }}
         error={errorOf('threshold', t('table.cellSettings.error.threshold'))}
       />
+      {webhooks === undefined ? null : (
+        <>
+          <CheckboxField
+            label={t('table.cellSettings.webhookTrigger')}
+            checked={form.webhookTrigger}
+            onChange={(webhookTrigger) => {
+              update({ webhookTrigger });
+            }}
+          />
+          <WebhookSection
+            api={webhooks.api}
+            workbookId={webhooks.workbookId}
+            cellId={webhooks.cellId}
+          />
+        </>
+      )}
     </FormDialog>
   );
 }

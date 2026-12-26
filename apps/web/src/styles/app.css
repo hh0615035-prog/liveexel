@@ -2004,6 +2004,76 @@ kbd {
   gap: var(--space-2);
 }
 
+/* The webhook URLs of a live cell, in its settings panel (P37). */
+.webhook-section {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+.webhook-section__title {
+  margin: 0;
+  font-size: 1rem;
+}
+.webhook-section__intro,
+.webhook-section__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.webhook-section__warning {
+  margin: 0;
+  font-weight: 600;
+}
+.webhook-section__error,
+.webhook-section__revealed {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.webhook-section__error {
+  border-color: var(--color-status-error);
+}
+.webhook-section__label {
+  font-weight: 600;
+}
+.webhook-section__value {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.webhook-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.webhook-section__items {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+}
+.webhook-section__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.webhook-section__item + .webhook-section__item {
+  border-top: 1px solid var(--color-border);
+}
+
 /* "No connection": changes are kept on this device (said in words, not by color alone). */
 .connection-banner {
   position: fixed;

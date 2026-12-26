@@ -9,6 +9,7 @@ import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
 import { createTestProxy } from '../testing/fake-proxy.js';
 import { createMemorySecretStore } from '../testing/memory-secret-store.js';
+import { createMemoryWebhookStore } from '../testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
   ANONYMOUS_CSRF,
@@ -68,6 +69,7 @@ describe('access guards', () => {
     expect([...first.keys()].sort()).toEqual([
       'DELETE /secrets/:id',
       'DELETE /workbooks/:id',
+      'DELETE /workbooks/:id/cells/:cellId/webhooks/:webhookId',
       'GET /auth/callback',
       'GET /auth/login',
       'GET /auth/session',
@@ -76,14 +78,17 @@ describe('access guards', () => {
       'GET /secrets',
       'GET /workbooks',
       'GET /workbooks/:id',
+      'GET /workbooks/:id/cells/:cellId/webhooks',
       'GET /workbooks/:id/values',
       'POST /auth/dev-login',
       'POST /auth/logout',
+      'POST /hooks/:token',
       'POST /members/:userId/block',
       'POST /members/:userId/unblock',
       'POST /proxy/test',
       'POST /secrets',
       'POST /workbooks',
+      'POST /workbooks/:id/cells/:cellId/webhooks',
       'POST /workbooks/:id/operations',
       'PUT /members/:userId/role',
       'PUT /secrets/:id',
@@ -181,6 +186,9 @@ describe('access guards', () => {
     ['DELETE', '/secrets/someone'],
     ['POST', '/proxy/test'],
     ['GET', '/workbooks/some-id/values?since=0'],
+    ['GET', '/workbooks/some-id/cells/some-cell/webhooks'],
+    ['POST', '/workbooks/some-id/cells/some-cell/webhooks'],
+    ['DELETE', '/workbooks/some-id/cells/some-cell/webhooks/wh_1'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -210,6 +218,14 @@ describe('access guards', () => {
         workbooks: { store: createMemoryWorkbookStore(() => 0).store, now: () => 0 },
         secrets: { store: createMemorySecretStore(() => 0, auth.store).store },
         proxy: { proxy: createTestProxy().proxy },
+        webhooks: {
+          enabled: true,
+          store: createMemoryWebhookStore(
+            () => 0,
+            () => undefined,
+          ).store,
+          limiter,
+        },
       }),
     ).toThrow(RangeError);
   });

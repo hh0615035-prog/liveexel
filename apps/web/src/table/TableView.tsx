@@ -52,6 +52,7 @@ import {
 } from './TableDialogs.js';
 import { evaluatedCells, tableModelOf } from './table-model.js';
 import { useEvaluation } from '../evaluation/EvaluationProvider.js';
+import { useWebhooksApi } from '../webhooks/WebhookSection.js';
 
 interface Freeze {
   readonly rows: number;
@@ -139,6 +140,7 @@ export function TableView({
   const store = useWorkbookStore();
   const workbook = useWorkbook(selectWorkbook);
   const schemaEditor = useSchemaEditorOpener();
+  const webhooksApi = useWebhooksApi();
   const clipboard = useInternalClipboard();
   const model = tableModelOf(table);
   const evaluation = useEvaluation();
@@ -567,6 +569,11 @@ export function TableView({
             cellName={cellLabelOf(workbook, cell.id, t)}
             initial={cell.settings}
             timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+            webhooks={
+              webhooksApi === undefined
+                ? undefined
+                : { api: webhooksApi, workbookId: workbook.id, cellId: cell.id }
+            }
             onSubmit={(settings) => {
               runAndClose([setCellSettings(model, dialog.rowId, dialog.columnId, settings, maker)]);
             }}

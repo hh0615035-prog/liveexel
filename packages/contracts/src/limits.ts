@@ -315,3 +315,20 @@ export const failureBackoffBaseMillis = 60_000;
 
 /** Longest wait between retries of a failing external source, in milliseconds. */
 export const failureBackoffMaxMillis = 60 * 60_000;
+
+// Incoming webhooks (P37), behind FEATURE_WEBHOOKS.
+
+/** Largest body of one incoming webhook request, in bytes (64 KiB). */
+export const maxWebhookPayloadBytes = 64 * 1024;
+
+/** Incoming webhook requests one token may make per minute. */
+export const webhookRequestsPerMinute = 60;
+
+/** How long an incoming event key is remembered to drop repeats, in hours. */
+export const webhookDedupeHours = 24;
+
+/** Most active (not revoked) webhook tokens of one cell. */
+export const maxWebhookTokensPerCell = 5;
+
+/** Longest event key of an incoming webhook (its event-key header), in characters. */
+export const maxWebhookEventKeyLength = 200;

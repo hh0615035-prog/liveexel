@@ -56,12 +56,12 @@ describe('the daily clean-up', () => {
     const deleted = await cleanUpLogs({
       deleteExpiredLogs: (now) => {
         asked.push(now);
-        return Promise.resolve({ requestLog: 4, securityLog: 1 });
+        return Promise.resolve({ requestLog: 4, securityLog: 1, webhookEvents: 2 });
       },
       now: () => Date.UTC(2026, 11, 25, 3),
       logger: silent(),
     });
-    expect(deleted).toEqual({ requestLog: 4, securityLog: 1 });
+    expect(deleted).toEqual({ requestLog: 4, securityLog: 1, webhookEvents: 2 });
     expect(asked).toEqual([new Date(Date.UTC(2026, 11, 25, 3))]);
   });
 });

@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import type { ProxyApi } from '../api/proxy.js';
 import type { SecretsApi } from '../api/secrets.js';
+import type { WebhooksApi } from '../api/webhooks.js';
 import type { WorkbooksApi } from '../api/workbooks.js';
 import { CHECKING, type SessionState, type SessionStore } from './session-store.js';
 
@@ -18,6 +19,8 @@ export interface SessionSetup {
   readonly secrets?: SecretsApi | undefined;
   /** The API's proxy test route (the httpGet block form). Absent with `workbooks`. */
   readonly proxy?: ProxyApi | undefined;
+  /** The API's webhook routes of live cells (P37). Absent with `workbooks`. */
+  readonly webhooks?: WebhooksApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

@@ -1,15 +1,18 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   TOKEN_PATTERN,
   csrfTokenFor,
   deriveAuthKeys,
   hashSessionToken,
+  hashWebhookToken,
   pkceChallenge,
   randomToken,
   safeEqual,
   signValue,
   verifySignedValue,
+  webhookSignatureOf,
+  webhookSigningKey,
 } from './crypto.js';
 import { devUserId, oidcUserId } from './identity.js';
 
@@ -24,8 +27,15 @@ describe('auth crypto', () => {
   });
 
   it('derives a different key per purpose and per secret', () => {
-    const all = [keys.session, keys.csrf, keys.loginCookie, otherKeys.session];
-    expect(new Set(all.map((k) => k.toString('hex'))).size).toBe(4);
+    const all = [
+      keys.session,
+      keys.csrf,
+      keys.loginCookie,
+      keys.webhookToken,
+      keys.webhookSigning,
+      otherKeys.session,
+    ];
+    expect(new Set(all.map((k) => k.toString('hex'))).size).toBe(6);
   });
 
   it('stores only a keyed hash of the session token', () => {
@@ -46,6 +56,29 @@ describe('auth crypto', () => {
     expect(csrf).not.toBe(hashSessionToken(keys, token));
     expect(csrf).not.toBe(csrfTokenFor(keys, randomToken()));
     expect(csrf).not.toBe(csrfTokenFor(otherKeys, token));
+  });
+
+  it('hashes webhook tokens apart from session tokens and derives their signing key', () => {
+    const token = randomToken();
+    const hash = hashWebhookToken(keys, token);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hash).not.toBe(hashSessionToken(keys, token));
+    expect(hash).not.toBe(hashWebhookToken(otherKeys, token));
+    const signingKey = webhookSigningKey(keys, token);
+    expect(signingKey).toMatch(TOKEN_PATTERN);
+    expect(signingKey).not.toBe(token);
+    expect(signingKey).toBe(webhookSigningKey(keys, token));
+    expect(signingKey).not.toBe(webhookSigningKey(otherKeys, token));
+    expect(signingKey).not.toBe(webhookSigningKey(keys, randomToken()));
+  });
+
+  it('signs a webhook body as hex HMAC-SHA256 under the signing key', () => {
+    const body = new TextEncoder().encode('{"a":1}');
+    const signature = webhookSignatureOf('key', body);
+    expect(signature).toMatch(/^[0-9a-f]{64}$/);
+    // HMAC-SHA256("key", '{"a":1}') computed independently.
+    expect(signature).toBe(createHmac('sha256', 'key').update('{"a":1}').digest('hex'));
+    expect(webhookSignatureOf('other', body)).not.toBe(signature);
   });
 
   it('computes the RFC 7636 S256 challenge', () => {

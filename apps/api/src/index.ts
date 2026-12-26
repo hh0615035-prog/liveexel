@@ -5,6 +5,7 @@ export {
   type AuthDeps,
   type ProxyDeps,
   type SecretDeps,
+  type WebhookDeps,
   type WorkbookDeps,
 } from './app.js';
 export { authDepsFromEnv, type AuthRuntime } from './auth/config.js';
@@ -26,4 +27,5 @@ export {
   type RateLimiter,
 } from './rate-limit/rate-limiter.js';
 export { createPostgresSecretStore, type SecretStore } from './secrets/store.js';
+export { createPostgresWebhookStore, type WebhookStore } from './webhooks/store.js';
 export { createPostgresWorkbookStore, type WorkbookStore } from './workbooks/store.js';

@@ -1,6 +1,6 @@
 // The cell settings dialog's form (P36): when the server runs a live cell (a schedule, on a
-// changed dependency), whether it is paused, and the change threshold of its values from an
-// external API. Pure: it turns CellSettings into what the fields show and the fields back into
+// changed dependency, by webhook (P37)), whether it is paused, and the change threshold of its
+// values from an external API. Pure: it turns CellSettings into what the fields show and the fields back into
 // CellSettings, checked by the contracts. The dialog stores them with a setCellSettings operation.
 import {
   CellSettings,
@@ -36,6 +36,8 @@ export interface CellSettingsForm {
   readonly timeZone: string;
   readonly paused: boolean;
   readonly triggerOnDependencyChange: boolean;
+  /** Runs asked for through the cell's webhook URLs are allowed. */
+  readonly webhookTrigger: boolean;
   /** Percent; empty: the default threshold. */
   readonly threshold: string;
 }
@@ -68,6 +70,7 @@ export const formOfSettings = (
     timeZone: schedule?.type === 'daily' ? schedule.timeZone : timeZone,
     paused: current.paused,
     triggerOnDependencyChange: current.triggerOnDependencyChange,
+    webhookTrigger: current.webhookTrigger,
     threshold:
       current.changeThresholdPercent === undefined ? '' : String(current.changeThresholdPercent),
   };
@@ -100,7 +103,7 @@ const scheduleOf = (
 };
 
 /**
- * The settings the fields describe, keeping what the form does not show (webhooks, history) from
+ * The settings the fields describe, keeping what the form does not show (history) from
  * `current`; or the fields that cannot be stored.
  */
 export const settingsOfForm = (
@@ -119,7 +122,7 @@ export const settingsOfForm = (
     ...(schedule === undefined ? {} : { schedule }),
     paused: form.paused,
     triggerOnDependencyChange: form.triggerOnDependencyChange,
-    webhookTrigger: base.webhookTrigger,
+    webhookTrigger: form.webhookTrigger,
     ...(threshold === '' ? {} : { changeThresholdPercent: Number(threshold.replace(',', '.')) }),
     historyEnabled: base.historyEnabled,
   });

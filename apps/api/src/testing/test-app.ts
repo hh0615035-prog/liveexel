@@ -14,6 +14,7 @@ import {
 import { createTestProxy } from './fake-proxy.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
 import { createMemorySecretStore } from './memory-secret-store.js';
+import { createMemoryWebhookStore } from './memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
 
 export const APP_URL = 'https://app.example.com';
@@ -60,6 +61,10 @@ export interface TestAppOptions extends TestAuthOptions {
   readonly userLimit?: number;
   /** Receives every (redacted) log line the app writes. */
   readonly logLines?: string[];
+  /** FEATURE_WEBHOOKS. Default true. */
+  readonly webhooks?: boolean;
+  /** Requests per webhook token per minute. Default 1000. */
+  readonly webhookLimit?: number;
 }
 
 /** The API with test dependencies; IP and user for rate limits come from test headers. */
@@ -67,6 +72,8 @@ export const testApp = ({
   ipLimit = 1000,
   userLimit = 1000,
   logLines = [],
+  webhooks = true,
+  webhookLimit = 1000,
   ...authOptions
 }: TestAppOptions = {}) => {
   let n = 0;
@@ -77,6 +84,7 @@ export const testApp = ({
   const workbooks = createMemoryWorkbookStore(() => handles.clock.ms);
   const secrets = createMemorySecretStore(() => handles.clock.ms, handles.memory.store);
   const proxy = createTestProxy();
+  const hooks = createMemoryWebhookStore(() => handles.clock.ms, workbooks.peek);
   const app = createApp({
     allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     generateId: () => `req${String((n += 1))}`,
@@ -95,8 +103,18 @@ export const testApp = ({
     workbooks: { store: workbooks.store, now: () => handles.clock.ms },
     secrets: { store: secrets.store },
     proxy: { proxy: proxy.proxy },
+    webhooks: {
+      enabled: webhooks,
+      store: hooks.store,
+      limiter: createInMemoryRateLimiter({
+        limit: webhookLimit,
+        windowMs: 60_000,
+        maxKeys: 100,
+        now: () => handles.clock.ms,
+      }),
+    },
   });
-  return { app, logLines, workbooks, secrets, upstream: proxy.upstream, ...handles };
+  return { app, logLines, workbooks, secrets, hooks, upstream: proxy.upstream, ...handles };
 };
 
 /** The value of the `__Host-<name>` cookie a response sets, if any. */

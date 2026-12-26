@@ -4,9 +4,11 @@
 // server-core database tests, which do, run before this package's tests in `pnpm -r test`).
 import { createLogger } from '@livetables/logger';
 import {
+  CreatedWebhook,
   CreatedWorkbook,
   SecretList,
   SecretSummary,
+  WebhookDelivery,
   WorkbookDetail,
   WorkbookOperationsResult,
   successEnvelope,
@@ -19,7 +21,7 @@ import {
   type Database,
   vaultKeyringOf,
 } from '@livetables/server-core';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { hashSessionToken, deriveAuthKeys } from './auth/crypto.js';
@@ -29,6 +31,7 @@ import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
 import { createPostgresSecretStore } from './secrets/store.js';
 import { createTestProxy } from './testing/fake-proxy.js';
+import { createPostgresWebhookStore } from './webhooks/store.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
   IDP_CLIENT_CREDENTIAL,
@@ -100,6 +103,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       workbooks: { store: createPostgresWorkbookStore(db), now: () => Date.now() },
       secrets: { store: createPostgresSecretStore(db, keyring) },
       proxy: { proxy: createTestProxy().proxy },
+      webhooks: { enabled: true, store: createPostgresWebhookStore(db), limiter },
     });
   };
   const events = async (userId: string) =>
@@ -363,5 +367,79 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       { event: 'secret.replaced', detail: { ref: secret.id, name: 'Weather API' } },
       { event: 'secret.deleted', detail: { ref: secret.id, name: 'Weather API' } },
     ]);
+  });
+
+  it('webhooks: token stored hashed, signed delivery requests a run once, revoke, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('hook-ada'));
+    const eve = await devSignIn(api, email('hook-eve'));
+    const live = 'order-total-1';
+    const workbook = {
+      ...SEED_WORKBOOK,
+      tables: SEED_WORKBOOK.tables.map((t) => ({
+        ...t,
+        cells: t.cells.map((c) =>
+          c.id === live
+            ? {
+                ...c,
+                settings: {
+                  paused: false,
+                  triggerOnDependencyChange: true,
+                  webhookTrigger: true,
+                  historyEnabled: false,
+                },
+              }
+            : c,
+        ),
+      })),
+    };
+    const made = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', workbook, 'hook-wb-00000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await made.json()).data;
+    const cellPath = `/workbooks/${id}/cells/${live}/webhooks`;
+
+    expect(
+      (await eve.request(cellPath, jsonMutation('POST', undefined, 'hook-eve-00000001'))).status,
+    ).toBe(404);
+    const res = await ada.request(cellPath, jsonMutation('POST', undefined, 'hook-new-00000001'));
+    expect(res.status).toBe(200);
+    const hook = successEnvelope(CreatedWebhook).parse(await res.json()).data;
+    const token = hook.path.slice('/hooks/'.length);
+    const [stored] = await db.query(sql`
+      SELECT token_hash FROM webhook_tokens WHERE id = ${hook.webhook.id}`);
+    expect(stored).toEqual({ token_hash: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown });
+    expect(JSON.stringify(stored)).not.toContain(token);
+
+    const body = `{"run":"${run}"}`;
+    const deliver = () =>
+      api.request(hook.path, {
+        method: 'POST',
+        headers: {
+          'X-LiveTables-Signature': `sha256=${createHmac('sha256', hook.signingKey).update(body).digest('hex')}`,
+        },
+        body,
+      });
+    const first = await deliver();
+    expect(first.status).toBe(200);
+    expect(successEnvelope(WebhookDelivery).parse(await first.json()).data.status).toBe('queued');
+    const [cell] = await db.query(sql`
+      SELECT run_requested_at IS NOT NULL AS requested FROM cell_schemas
+      WHERE workbook_id = ${id} AND cell_id = ${live}`);
+    expect(cell).toEqual({ requested: true });
+    const again = await deliver();
+    expect(successEnvelope(WebhookDelivery).parse(await again.json()).data.status).toBe(
+      'duplicate',
+    );
+
+    const revoke = (who: typeof ada, key: string) =>
+      who.request(`${cellPath}/${hook.webhook.id}`, jsonMutation('DELETE', undefined, key));
+    expect((await revoke(eve, 'hook-del-eve-00001')).status).toBe(404);
+    expect((await revoke(ada, 'hook-del-0000001')).status).toBe(200);
+    expect((await deliver()).status).toBe(404);
+    const logged = await db.query(sql`
+      SELECT event FROM security_log WHERE detail ->> 'id' = ${hook.webhook.id} ORDER BY id`);
+    expect(logged).toEqual([{ event: 'webhook.created' }, { event: 'webhook.revoked' }]);
   });
 });

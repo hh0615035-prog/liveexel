@@ -21,6 +21,10 @@ export interface AuthKeys {
   readonly csrf: Buffer;
   /** Signs the short-lived sign-in cookie (state, nonce, PKCE verifier). */
   readonly loginCookie: Buffer;
+  /** Hashes webhook tokens for storage (webhook_tokens.token_hash, P37). */
+  readonly webhookToken: Buffer;
+  /** Derives the signing key of a webhook token (never stored, shown once). */
+  readonly webhookSigning: Buffer;
 }
 
 const derive = (secret: string, purpose: string): Buffer =>
@@ -31,11 +35,31 @@ export const deriveAuthKeys = (secret: string): AuthKeys => ({
   session: derive(secret, 'session-token'),
   csrf: derive(secret, 'csrf-token'),
   loginCookie: derive(secret, 'login-cookie'),
+  webhookToken: derive(secret, 'webhook-token'),
+  webhookSigning: derive(secret, 'webhook-signing'),
 });
 
 /** What the database stores for a session token: HMAC-SHA256, 64 hex digits. */
 export const hashSessionToken = (keys: AuthKeys, token: string): string =>
   createHmac('sha256', keys.session).update(token).digest('hex');
+
+/** What the database stores for a webhook token: HMAC-SHA256, 64 hex digits. */
+export const hashWebhookToken = (keys: AuthKeys, token: string): string =>
+  createHmac('sha256', keys.webhookToken).update(token).digest('hex');
+
+/**
+ * The signing key of a webhook token (base64url, 43 characters): recomputed from the token on
+ * every request, so it is stored nowhere and shown once, together with the token's URL.
+ */
+export const webhookSigningKey = (keys: AuthKeys, token: string): string =>
+  createHmac('sha256', keys.webhookSigning).update(token).digest('base64url');
+
+/**
+ * The signature a sender puts in X-LiveTables-Signature after `sha256=`: HMAC-SHA256 of the raw
+ * request body under the signing key (its UTF-8 bytes), as 64 lowercase hex digits.
+ */
+export const webhookSignatureOf = (signingKey: string, body: Uint8Array): string =>
+  createHmac('sha256', signingKey).update(body).digest('hex');
 
 /** The CSRF token of a session: tied to it, unguessable without SESSION_SECRET. */
 export const csrfTokenFor = (keys: AuthKeys, sessionToken: string): string =>

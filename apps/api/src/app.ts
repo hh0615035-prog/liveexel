@@ -1,4 +1,9 @@
-import { makeError, minSessionSecretLength, type IdGenerator } from '@livetables/contracts';
+import {
+  makeError,
+  maxCachedPublicViews,
+  minSessionSecretLength,
+  type IdGenerator,
+} from '@livetables/contracts';
 import type { Logger } from '@livetables/logger';
 import { Hono } from 'hono';
 import type { AppEnv } from './app-env.js';
@@ -12,6 +17,9 @@ import { registerMemberRoutes } from './members/routes.js';
 import { registerNotificationRoutes } from './notifications/routes.js';
 import type { NotificationStore } from './notifications/store.js';
 import { registerProxyRoutes, type ProxyRouteDeps } from './proxy/routes.js';
+import { registerPublicLinkRoutes } from './public-links/routes.js';
+import type { PublicLinkStore } from './public-links/store.js';
+import { createPublicViewCache } from './public-links/view.js';
 import { cors } from './middleware/cors.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
@@ -79,6 +87,15 @@ export interface NotificationDeps {
   readonly store: NotificationStore;
 }
 
+export interface PublicLinkDeps {
+  /** Public links, their views and abuse reports (Postgres in production); only token hashes. */
+  readonly store: PublicLinkStore;
+  /** Requests to one public link: publicViewRequestsPerMinutePerLink per minute. */
+  readonly byLink: RateLimiter;
+  /** Requests to public links per client IP: publicViewRequestsPerMinutePerIp per minute. */
+  readonly byIp: RateLimiter;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -96,6 +113,7 @@ export interface AppDeps {
   readonly proxy: ProxyDeps;
   readonly webhooks: WebhookDeps;
   readonly notifications: NotificationDeps;
+  readonly publicLinks: PublicLinkDeps;
 }
 
 /**
@@ -157,6 +175,18 @@ export const createApp = (deps: AppDeps) => {
     guards,
     idempotency: deps.workbooks.store,
     securityLog: deps.auth.store,
+    now: deps.workbooks.now,
+  });
+  registerPublicLinkRoutes(app, {
+    ...deps.publicLinks,
+    keys,
+    guards,
+    idempotency: deps.workbooks.store,
+    securityLog: deps.auth.store,
+    appUrl: deps.auth.appUrl,
+    clientIp: deps.rateLimit.clientIp,
+    cache: createPublicViewCache(maxCachedPublicViews),
+    generateId: deps.generateId,
     now: deps.workbooks.now,
   });
 

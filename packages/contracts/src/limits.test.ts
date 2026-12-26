@@ -119,6 +119,13 @@ describe('limits', () => {
         'invitationExpiryHours',
         'invitationsPerWorkspacePerDay',
         'maxInvitationsListed',
+        'maxPublicLinksPerWorkbook',
+        'maxPublicLinkExpiryDays',
+        'abuseReportsToDisableLink',
+        'maxAbuseReportDetailsLength',
+        'publicViewRequestsPerMinutePerLink',
+        'publicViewRequestsPerMinutePerIp',
+        'maxCachedPublicViews',
       ].sort(),
     );
   });

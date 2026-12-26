@@ -10,9 +10,12 @@ import { FormDialog } from '../ui/FormDialog.js';
 import { IconButton } from '../ui/IconButton.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { MenuIcon, SettingsIcon } from '../ui/icons.js';
+import { Button } from '../ui/Button.js';
+import type { PublicLinksApi } from '../api/public-links.js';
+import { ShareDialog } from '../sharing/ShareDialog.js';
 import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
 import { isSaveProblem, type SaveStatus } from '../workbook/save-status.js';
-import { selectWorkbookName } from '../workbook/selectors.js';
+import { selectTables, selectWorkbook, selectWorkbookName } from '../workbook/selectors.js';
 
 const SAVE_MESSAGES: Readonly<Record<Exclude<SaveStatus['kind'], 'idle'>, MessageKey>> = {
   notSaved: 'save.notSaved',
@@ -48,6 +51,39 @@ function Account({ current }: { readonly current: CurrentUser }) {
         })}
       </span>
     </p>
+  );
+}
+
+/** The Share button and dialog of the loaded server workbook (P40): admins make public links. */
+function ShareButton({
+  api,
+  canEdit,
+}: {
+  readonly api: PublicLinksApi;
+  readonly canEdit: boolean;
+}) {
+  const { t } = useI18n();
+  const workbookId = useWorkbook(selectWorkbook).id;
+  const tables = useWorkbook(selectTables);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        {t('share.open')}
+      </Button>
+      <ShareDialog
+        open={open}
+        onOpenChange={setOpen}
+        api={api}
+        workbookId={workbookId}
+        tables={tables}
+        canEdit={canEdit}
+      />
+    </>
   );
 }
 
@@ -144,6 +180,16 @@ export function TopBar({
       </p>
       <div className="top-bar__actions">
         {signedIn === undefined ? null : <Account current={signedIn.current} />}
+        {signedIn === undefined ||
+        session?.publicLinks === undefined ||
+        store === undefined ||
+        showWorkbookList !== true ? null : (
+          <ShareButton
+            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            api={session.publicLinks}
+            canEdit={signedIn.current.role === 'admin'}
+          />
+        )}
         {signedIn === undefined || session?.notifications === undefined ? null : (
           <NotificationBell
             key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}

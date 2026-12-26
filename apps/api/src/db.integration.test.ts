@@ -5,6 +5,7 @@
 import { createLogger } from '@livetables/logger';
 import {
   CellId,
+  CreatedPublicLink,
   CreatedWebhook,
   CreatedWorkbook,
   EmailUnsubscribed,
@@ -13,12 +14,16 @@ import {
   MemberList,
   NotificationEmailSettings,
   NotificationList,
+  PublicLinkList,
+  PublicView,
   SecretList,
   SecretSummary,
   SessionInfo,
   WebhookDelivery,
   WorkbookDetail,
   WorkbookOperationsResult,
+  publicLinkTokenOf,
+  publicViewPath,
   successEnvelope,
 } from '@livetables/contracts';
 import {
@@ -41,6 +46,7 @@ import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
 import { createPostgresSecretStore } from './secrets/store.js';
 import { createTestProxy } from './testing/fake-proxy.js';
 import { createPostgresNotificationStore } from './notifications/store.js';
+import { createPostgresPublicLinkStore } from './public-links/store.js';
 import { createPostgresWebhookStore } from './webhooks/store.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
 import {
@@ -115,6 +121,7 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       proxy: { proxy: createTestProxy().proxy },
       webhooks: { enabled: true, store: createPostgresWebhookStore(db), limiter },
       notifications: { store: createPostgresNotificationStore(db) },
+      publicLinks: { store: createPostgresPublicLinkStore(db), byLink: limiter, byIp: limiter },
     });
   };
   const events = async (userId: string) =>
@@ -570,6 +577,79 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     const logged = await db.query(sql`
       SELECT event FROM security_log WHERE detail ->> 'id' = ${hook.webhook.id} ORDER BY id`);
     expect(logged).toEqual([{ event: 'webhook.created' }, { event: 'webhook.revoked' }]);
+  });
+
+  it('public links: stored hashed, viewed without a session, reported once, revoked, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('pub-ada'));
+    const eve = await devSignIn(api, email('pub-eve'));
+    const made = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'pub-wb-000000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await made.json()).data;
+    const linksPath = `/workbooks/${id}/public-links`;
+    const body = { tableId: 'order', expiresAt: null };
+
+    expect((await eve.request(linksPath, jsonMutation('POST', body, randomUUID()))).status).toBe(
+      404,
+    );
+    const res = await ada.request(linksPath, jsonMutation('POST', body, randomUUID()));
+    expect(res.status).toBe(200);
+    const created = successEnvelope(CreatedPublicLink).parse(await res.json()).data;
+    const token = publicLinkTokenOf(new URL(created.url).hash) ?? '';
+    const [stored] = await db.query(sql`
+      SELECT token_hash FROM public_links WHERE id = ${created.link.id}`);
+    expect(stored).toEqual({ token_hash: createHash('sha256').update(token).digest('hex') });
+
+    const visit = () => api.request(publicViewPath(token));
+    const seen = await visit();
+    expect(seen.status).toBe(200);
+    const text = await seen.text();
+    expect(
+      successEnvelope(PublicView)
+        .parse(JSON.parse(text))
+        .data.tables.map((t) => t.id),
+    ).toEqual(['order']);
+    expect(text).not.toContain('schema');
+
+    const report = () =>
+      api.request(`${publicViewPath(token)}/reports`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': randomUUID(),
+          'X-CSRF-Token': 'none',
+        },
+        body: JSON.stringify({ reason: 'spam', details: 'Ads' }),
+      });
+    expect((await report()).status).toBe(200);
+    expect((await report()).status).toBe(200);
+    const reports = await db.query(sql`
+      SELECT reason, details, reporter_hash FROM abuse_reports WHERE link_id = ${created.link.id}`);
+    expect(reports).toEqual([
+      {
+        reason: 'spam',
+        details: 'Ads',
+        reporter_hash: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
+      },
+    ]);
+    const listed = successEnvelope(PublicLinkList).parse(
+      await (await eve.request(linksPath)).json(),
+    );
+    expect(listed.data.links).toEqual([]);
+
+    const revoke = (who: typeof ada) =>
+      who.request(
+        `${linksPath}/${created.link.id}`,
+        jsonMutation('DELETE', undefined, randomUUID()),
+      );
+    expect((await revoke(eve)).status).toBe(404);
+    expect((await revoke(ada)).status).toBe(200);
+    expect((await visit()).status).toBe(404);
+    const logged = await db.query(sql`
+      SELECT event FROM security_log WHERE detail ->> 'link' = ${created.link.id} ORDER BY id`);
+    expect(logged).toEqual([{ event: 'public_link.created' }, { event: 'public_link.revoked' }]);
   });
 
   it('notifications: only the member’s own, read state, email settings and unsubscribe', async () => {

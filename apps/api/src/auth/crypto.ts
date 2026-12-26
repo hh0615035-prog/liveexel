@@ -25,6 +25,8 @@ export interface AuthKeys {
   readonly webhookToken: Buffer;
   /** Derives the signing key of a webhook token (never stored, shown once). */
   readonly webhookSigning: Buffer;
+  /** Hashes the IP address of a visitor who reports a public link (abuse_reports, P40). */
+  readonly abuseReporter: Buffer;
 }
 
 const derive = (secret: string, purpose: string): Buffer =>
@@ -37,6 +39,7 @@ export const deriveAuthKeys = (secret: string): AuthKeys => ({
   loginCookie: derive(secret, 'login-cookie'),
   webhookToken: derive(secret, 'webhook-token'),
   webhookSigning: derive(secret, 'webhook-signing'),
+  abuseReporter: derive(secret, 'abuse-reporter'),
 });
 
 /** What the database stores for a session token: HMAC-SHA256, 64 hex digits. */
@@ -46,6 +49,14 @@ export const hashSessionToken = (keys: AuthKeys, token: string): string =>
 /** What the database stores for a webhook token: HMAC-SHA256, 64 hex digits. */
 export const hashWebhookToken = (keys: AuthKeys, token: string): string =>
   createHmac('sha256', keys.webhookToken).update(token).digest('hex');
+
+/**
+ * Who reported a public link, as the database stores it: HMAC-SHA256 of the visitor's IP address
+ * and the link's id (64 hex digits). One visitor counts once per link; the address cannot be
+ * read back, and reports of one visitor cannot be matched across links.
+ */
+export const hashAbuseReporter = (keys: AuthKeys, ip: string, linkId: string): string =>
+  createHmac('sha256', keys.abuseReporter).update(`${linkId}\u0000${ip}`).digest('hex');
 
 /**
  * The signing key of a webhook token (base64url, 43 characters): recomputed from the token on

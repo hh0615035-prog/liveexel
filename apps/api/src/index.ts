@@ -5,6 +5,7 @@ export {
   type AuthDeps,
   type NotificationDeps,
   type ProxyDeps,
+  type PublicLinkDeps,
   type SecretDeps,
   type WebhookDeps,
   type WorkbookDeps,
@@ -28,6 +29,7 @@ export {
   type RateLimiter,
 } from './rate-limit/rate-limiter.js';
 export { createPostgresNotificationStore, type NotificationStore } from './notifications/store.js';
+export { createPostgresPublicLinkStore, type PublicLinkStore } from './public-links/store.js';
 export { createPostgresSecretStore, type SecretStore } from './secrets/store.js';
 export { createPostgresWebhookStore, type WebhookStore } from './webhooks/store.js';
 export { createPostgresWorkbookStore, type WorkbookStore } from './workbooks/store.js';

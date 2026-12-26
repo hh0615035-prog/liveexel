@@ -2,6 +2,7 @@ import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
 import { createMemoryNotificationStore } from './testing/memory-notification-store.js';
+import { createMemoryPublicLinkStore } from './testing/memory-public-link-store.js';
 import { createMemorySecretStore } from './testing/memory-secret-store.js';
 import { createMemoryWebhookStore } from './testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './testing/memory-workbook-store.js';
@@ -33,6 +34,11 @@ const app = createApp({
     limiter: limiter(),
   },
   notifications: { store: createMemoryNotificationStore(now).store },
+  publicLinks: {
+    store: createMemoryPublicLinkStore(now, () => undefined).store,
+    byLink: limiter(),
+    byIp: limiter(),
+  },
 });
 
 describe('GET /health', () => {

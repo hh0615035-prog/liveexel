@@ -14,6 +14,7 @@ import {
 import { createTestProxy } from './fake-proxy.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
 import { createMemoryNotificationStore } from './memory-notification-store.js';
+import { createMemoryPublicLinkStore } from './memory-public-link-store.js';
 import { createMemorySecretStore } from './memory-secret-store.js';
 import { createMemoryWebhookStore } from './memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
@@ -66,6 +67,10 @@ export interface TestAppOptions extends TestAuthOptions {
   readonly webhooks?: boolean;
   /** Requests per webhook token per minute. Default 1000. */
   readonly webhookLimit?: number;
+  /** Requests per public link per minute. Default 1000. */
+  readonly publicLinkLimit?: number;
+  /** Requests to public links per client IP per minute. Default 1000. */
+  readonly publicIpLimit?: number;
 }
 
 /** The API with test dependencies; IP and user for rate limits come from test headers. */
@@ -75,6 +80,8 @@ export const testApp = ({
   logLines = [],
   webhooks = true,
   webhookLimit = 1000,
+  publicLinkLimit = 1000,
+  publicIpLimit = 1000,
   ...authOptions
 }: TestAppOptions = {}) => {
   let n = 0;
@@ -87,6 +94,14 @@ export const testApp = ({
   const proxy = createTestProxy();
   const hooks = createMemoryWebhookStore(() => handles.clock.ms, workbooks.peek);
   const notifications = createMemoryNotificationStore(() => handles.clock.ms);
+  const publicLinks = createMemoryPublicLinkStore(() => handles.clock.ms, workbooks.peek);
+  const publicLimiter = (limit: number) =>
+    createInMemoryRateLimiter({
+      limit,
+      windowMs: 60_000,
+      maxKeys: 100,
+      now: () => handles.clock.ms,
+    });
   const app = createApp({
     allowedOrigins: [ALLOWED_ORIGIN, OTHER_ALLOWED_ORIGIN],
     generateId: () => `req${String((n += 1))}`,
@@ -116,6 +131,11 @@ export const testApp = ({
       }),
     },
     notifications: { store: notifications.store },
+    publicLinks: {
+      store: publicLinks.store,
+      byLink: publicLimiter(publicLinkLimit),
+      byIp: publicLimiter(publicIpLimit),
+    },
   });
   return {
     app,
@@ -124,6 +144,7 @@ export const testApp = ({
     secrets,
     hooks,
     notifications,
+    publicLinks,
     upstream: proxy.upstream,
     ...handles,
   };

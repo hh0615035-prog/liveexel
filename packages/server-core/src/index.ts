@@ -13,6 +13,7 @@ export type { CellRunUpdate, StoredRunState } from './repositories/cell-runs.js'
 export * from './repositories/idempotency.js';
 export * from './repositories/invitations.js';
 export * from './repositories/notifications.js';
+export * from './repositories/public-links.js';
 export * from './repositories/request-log.js';
 export * from './repositories/secrets.js';
 export * from './repositories/security-log.js';
@@ -29,6 +30,8 @@ export * from './repositories/notification-delivery.js';
 export * from './repositories/invitation-delivery.js';
 // One-click unsubscribe by token hash, for apps/api only (P38).
 export * from './repositories/email-unsubscribe.js';
+// Public view pages and their abuse reports, by link token hash, for apps/api only (P40).
+export * from './repositories/public-view.js';
 export * from './seed.js';
 // The secrets vault without its decryption: using a secret is @livetables/server-core/secret-access.
 export * from './vault/keyring.js';

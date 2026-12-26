@@ -3,6 +3,7 @@ import { useStore } from 'zustand';
 import type { MembersApi } from '../api/members.js';
 import type { NotificationsApi } from '../api/notifications.js';
 import type { ProxyApi } from '../api/proxy.js';
+import type { PublicLinksApi } from '../api/public-links.js';
 import type { SecretsApi } from '../api/secrets.js';
 import type { WebhooksApi } from '../api/webhooks.js';
 import type { WorkbooksApi } from '../api/workbooks.js';
@@ -27,6 +28,8 @@ export interface SessionSetup {
   readonly notifications?: NotificationsApi | undefined;
   /** The workspace's members and invitations (P39): the members screen. Absent with `workbooks`. */
   readonly members?: MembersApi | undefined;
+  /** A workbook's public view links (P40): the Share dialog. Absent with `workbooks`. */
+  readonly publicLinks?: PublicLinksApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

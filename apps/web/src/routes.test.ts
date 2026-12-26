@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { serverPageOf, workbookPath } from './routes.js';
+import { isPublicViewPath, serverPageOf, workbookPath } from './routes.js';
 
 describe('serverPageOf', () => {
   it.each([
@@ -33,5 +33,18 @@ describe('workbookPath', () => {
     expect(workbookPath('wb-1')).toBe('/workbooks/wb-1');
     expect(workbookPath('a/b c')).toBe('/workbooks/a%2Fb%20c');
     expect(serverPageOf(workbookPath('a/b c'))).toEqual({ kind: 'workbook', id: 'a/b c' });
+  });
+});
+
+describe('isPublicViewPath', () => {
+  it.each([
+    ['/view', true],
+    ['/view/', true],
+    ['/view/x', false],
+    ['/views', false],
+    ['/', false],
+    ['/workbooks/view', false],
+  ])('%s → %s', (path, expected) => {
+    expect(isPublicViewPath(path)).toBe(expected);
   });
 });

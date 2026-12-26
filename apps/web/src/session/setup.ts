@@ -1,6 +1,7 @@
 import { authApi } from '../api/auth.js';
 import { createApiClient, type FetchFunction } from '../api/client.js';
 import { membersApi } from '../api/members.js';
+import { publicLinksApi } from '../api/public-links.js';
 import { notificationsApi } from '../api/notifications.js';
 import { proxyApi } from '../api/proxy.js';
 import { secretsApi } from '../api/secrets.js';
@@ -19,8 +20,8 @@ export interface SessionSetupOptions {
 
 /**
  * Sign-in through the API at `apiUrl`: the session store (already asking the API who is signed
- * in), the login page's options and the workbook, secret, proxy test, webhook, notification and
- * member routes, which share the API client (and so the session's CSRF token). Undefined without an API URL.
+ * in), the login page's options and the workbook, secret, proxy test, webhook, notification,
+ * member and public link routes, which share the API client (and so the session's CSRF token). Undefined without an API URL.
  */
 export const createSessionSetup = ({
   apiUrl,
@@ -42,5 +43,6 @@ export const createSessionSetup = ({
     webhooks: webhooksApi(client),
     notifications: notificationsApi(client),
     members: membersApi(client),
+    publicLinks: publicLinksApi(client),
   };
 };

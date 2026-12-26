@@ -1,8 +1,12 @@
 // Repository rules checked without a database: a recording fake stands in for PostgreSQL. The
 // real queries run against PostgreSQL in db.integration.test.ts.
 import {
+  AbuseReportId,
   CellId,
   IdempotencyKey,
+  PublicLinkId,
+  abuseReportsToDisableLink,
+  maxPublicLinksPerWorkbook,
   InvitationId,
   invitationsPerWorkspacePerDay,
   maxLogEntriesPerPage,
@@ -32,6 +36,8 @@ import { createInvitationDeliveryRepository } from './invitation-delivery.js';
 import { createInvitationRepository } from './invitations.js';
 import { createNotificationDeliveryRepository, messageHash } from './notification-delivery.js';
 import { createNotificationRepository } from './notifications.js';
+import { createPublicLinkRepository } from './public-links.js';
+import { createPublicViewRepository } from './public-view.js';
 import { pageSize } from './page.js';
 import { createRequestLogRepository, hostAndPath } from './request-log.js';
 import { createSecretRepository } from './secrets.js';
@@ -92,6 +98,9 @@ const RETURNED = {
   table_id: 't',
   cell_id: 'c',
   revoked_at: null,
+  expires_at: null,
+  disabled_at: null,
+  reports: 0,
 };
 /** Pretends every write succeeded (RETURNING gives a row); reads find nothing. */
 const writesSucceed = (statement: SqlQuery) =>
@@ -120,6 +129,14 @@ const invitation = {
   email: 'Ben@Example.com',
   role: 'member' as const,
   locale: 'en' as const,
+};
+
+const publicLink = {
+  id: PublicLinkId.parse('pl'),
+  workbookId: cell.workbookId,
+  tableId: cell.tableId,
+  expiresAt: new Date('2027-01-01T00:00:00Z'),
+  tokenHash: hash,
 };
 
 /** Runs every repository method once as `who`, against a fake database. */
@@ -184,6 +201,10 @@ const callEveryMethod = async (who: Actor) => {
   await invitations.listInvitations(who);
   await invitations.revokeInvitation(who, invitation.id);
   await invitations.acceptInvitation(who, hash);
+  const links = createPublicLinkRepository(db);
+  await links.createPublicLink(who, publicLink);
+  await links.listPublicLinks(who, cell.workbookId);
+  await links.revokePublicLink(who, cell.workbookId, publicLink.id);
   return statements;
 };
 
@@ -830,5 +851,226 @@ describe('invitation repository', () => {
       createInvitationDeliveryRepository(db).claimNextInvitationEmail(new Date(0), 'x'),
     ).rejects.toThrow(TypeError);
     expect(statements).toEqual([]);
+  });
+});
+
+describe('public links', () => {
+  /** Answers the create path: no link with this id, the workbook, its table, `links`, insert. */
+  const createAnswers =
+    (links: number, table = true) =>
+    (statement: SqlQuery) => {
+      if (statement.text.includes('FROM workbooks w')) return [{ id: 'wb' }];
+      if (statement.text.includes('FROM tables t')) return table ? [{ id: 't' }] : [];
+      if (statement.text.includes('AS links')) return [{ links }];
+      return statement.text.includes('RETURNING') ? [RETURNED] : [];
+    };
+
+  it('creates a link to a table, checking the admin in every statement', async () => {
+    const { db, statements } = fakeDatabase(createAnswers(0));
+    const result = await createPublicLinkRepository(db).createPublicLink(
+      actor('admin'),
+      publicLink,
+    );
+    expect(result).toMatchObject({
+      status: 'created',
+      link: { id: 'returned', workbookId: 'wb', tableId: 't', reports: 0, expiresAt: null },
+    });
+    expect(statements.map((s) => /^\s*(\w+ \w+)/.exec(s.text)?.[1])).toEqual([
+      'SELECT pl',
+      'SELECT w',
+      'SELECT t',
+      'SELECT count',
+      'INSERT INTO',
+    ]);
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.text).not.toContain(hash);
+      expect(statement.values).toContain('workspace-under-test');
+    }
+    const insert = statements.at(-1);
+    expect(insert?.values).toEqual(expect.arrayContaining([hash, publicLink.expiresAt]));
+  });
+
+  it('makes a whole-workbook link without looking for a table', async () => {
+    const { db, statements } = fakeDatabase(createAnswers(0));
+    await createPublicLinkRepository(db).createPublicLink(actor('admin'), {
+      ...publicLink,
+      tableId: null,
+      expiresAt: null,
+    });
+    expect(statements.some((s) => s.text.includes('FROM tables t'))).toBe(false);
+  });
+
+  it('refuses a table the workbook does not have', async () => {
+    const { db, statements } = fakeDatabase(createAnswers(0, false));
+    expect(
+      await createPublicLinkRepository(db).createPublicLink(actor('admin'), publicLink),
+    ).toEqual({ status: 'not_found' });
+    expect(statements.some((s) => s.text.includes('INSERT'))).toBe(false);
+  });
+
+  it(`refuses a link past maxPublicLinksPerWorkbook (${String(maxPublicLinksPerWorkbook)})`, async () => {
+    const { db, statements } = fakeDatabase(createAnswers(maxPublicLinksPerWorkbook));
+    expect(
+      await createPublicLinkRepository(db).createPublicLink(actor('admin'), publicLink),
+    ).toEqual({ status: 'too_many' });
+    expect(statements.some((s) => s.text.includes('INSERT'))).toBe(false);
+  });
+
+  it('lets only admins create and revoke, before any query; anyone lists', async () => {
+    const { db, statements } = fakeDatabase();
+    const links = createPublicLinkRepository(db);
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await links.createPublicLink(actor(role), publicLink)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await links.revokePublicLink(actor(role), cell.workbookId, publicLink.id)).toEqual({
+        status: 'forbidden',
+      });
+    }
+    expect(statements).toEqual([]);
+    expect(await links.listPublicLinks(actor('viewer'), cell.workbookId)).toEqual([]);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.text).toContain('pl.revoked_at IS NULL');
+    expect(statements[0]?.text).toContain('FROM members m');
+  });
+
+  it('refuses anything but a 64-digit hex hash', async () => {
+    const { db, statements } = fakeDatabase();
+    await expect(
+      createPublicLinkRepository(db).createPublicLink(actor('admin'), {
+        ...publicLink,
+        tokenHash: 'raw-link',
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(statements).toEqual([]);
+  });
+});
+
+describe('public view', () => {
+  const at = new Date('2026-12-26T10:00:00Z');
+  const target = {
+    workspace_id: 'ws',
+    id: 'pl',
+    workbook_id: 'wb',
+    table_id: null,
+    revision: 3,
+    values_version: 7,
+  };
+  const report = {
+    id: AbuseReportId.parse('ar'),
+    reason: 'scam' as const,
+    details: 'Fake prices',
+    reporterHash: 'b'.repeat(64),
+  };
+  /** The active link `row` (none when null), `reports` reports after the insert. */
+  const answers =
+    (row: unknown, reports = 1, disables = true) =>
+    (statement: SqlQuery) => {
+      if (statement.text.includes('SELECT pl.workspace_id, pl.id'))
+        return row === null ? [] : [row];
+      if (statement.text.includes('AS reports')) return [{ reports }];
+      if (statement.text.includes('UPDATE public_links')) return disables ? [{ id: 'pl' }] : [];
+      return [];
+    };
+
+  it('finds an active link by its hash only, without the hash in the statement text', async () => {
+    const { db, statements } = fakeDatabase(answers(target));
+    expect(await createPublicViewRepository(db).findPublicLink(hash, at)).toEqual({
+      workspaceId: 'ws',
+      linkId: 'pl',
+      workbookId: 'wb',
+      tableId: null,
+      revision: 3,
+      valuesVersion: 7,
+    });
+    expect(statements).toHaveLength(1);
+    const [statement] = statements;
+    expect(statement?.text).not.toContain(hash);
+    expect(statement?.values).toEqual(expect.arrayContaining([hash, at]));
+    for (const rule of [
+      'pl.revoked_at IS NULL',
+      'pl.disabled_at IS NULL',
+      'pl.expires_at > ',
+      'w.deleted_at IS NULL',
+    ]) {
+      expect(statement?.text).toContain(rule);
+    }
+  });
+
+  it('loads the workbook only with the link in every statement', async () => {
+    const { db, statements } = fakeDatabase(answers(target));
+    // The fake finds no workbook header, so nothing is assembled.
+    expect(await createPublicViewRepository(db).loadPublicWorkbook(hash, at)).toBeNull();
+    expect(statements.length).toBeGreaterThan(1);
+    for (const statement of statements) {
+      expect(statement.values).toContain(hash);
+      expect(statement.text).toContain('pl.revoked_at IS NULL');
+      expect(statement.text).not.toContain('FROM members m');
+    }
+  });
+
+  it('answers an unknown hash, or a malformed one without querying', async () => {
+    const { db, statements } = fakeDatabase(answers(null));
+    const view = createPublicViewRepository(db);
+    expect(await view.findPublicLink('raw-link', at)).toBeNull();
+    expect(await view.loadPublicWorkbook(hash.toUpperCase(), at)).toBeNull();
+    expect(await view.reportPublicLink('raw-link', at, report)).toEqual({ status: 'not_found' });
+    expect(statements).toEqual([]);
+    expect(await view.findPublicLink(hash, at)).toBeNull();
+    expect(await view.reportPublicLink(hash, at, report)).toEqual({ status: 'not_found' });
+    expect(statements.some((s) => s.text.includes('INSERT'))).toBe(false);
+  });
+
+  it('stores a report once per visitor and keeps the link below the limit', async () => {
+    const { db, statements } = fakeDatabase(answers(target, abuseReportsToDisableLink - 1));
+    expect(await createPublicViewRepository(db).reportPublicLink(hash, at, report)).toEqual({
+      status: 'received',
+      disabled: false,
+    });
+    expect(statements.map((s) => /^\s*(\w+ \w+)/.exec(s.text)?.[1])).toEqual([
+      'SELECT pl',
+      'INSERT INTO',
+      'SELECT count',
+    ]);
+    expect(statements[0]?.text).toContain('FOR UPDATE OF pl');
+    expect(statements[1]?.text).toContain('ON CONFLICT (workspace_id, link_id, reporter_hash)');
+    for (const statement of statements) {
+      expect(statement.text).not.toContain('Fake prices');
+      expect(statement.text).not.toContain(report.reporterHash);
+    }
+  });
+
+  it(`disables the link at abuseReportsToDisableLink (${String(abuseReportsToDisableLink)}) reports and logs it`, async () => {
+    const { db, statements } = fakeDatabase(answers(target, abuseReportsToDisableLink));
+    expect(await createPublicViewRepository(db).reportPublicLink(hash, at, report)).toEqual({
+      status: 'received',
+      disabled: true,
+    });
+    const log = statements.at(-1);
+    expect(log?.text).toContain('INSERT INTO security_log');
+    expect(log?.values).toContain('ws');
+    expect(log?.text).toContain("'public_link.disabled'");
+    expect(log?.values.some((v) => typeof v === 'string' && v.includes('"link":"pl"'))).toBe(true);
+    expect(JSON.stringify(log?.values)).not.toContain(report.reporterHash);
+  });
+
+  it('logs nothing when the link was disabled already', async () => {
+    const { db, statements } = fakeDatabase(answers(target, abuseReportsToDisableLink + 1, false));
+    expect(await createPublicViewRepository(db).reportPublicLink(hash, at, report)).toEqual({
+      status: 'received',
+      disabled: false,
+    });
+    expect(statements.some((s) => s.text.includes('security_log'))).toBe(false);
+  });
+
+  it('refuses a malformed reporter hash', async () => {
+    const { db } = fakeDatabase(answers(target));
+    await expect(
+      createPublicViewRepository(db).reportPublicLink(hash, at, {
+        ...report,
+        reporterHash: '127.0.0.1',
+      }),
+    ).rejects.toThrow(TypeError);
   });
 });

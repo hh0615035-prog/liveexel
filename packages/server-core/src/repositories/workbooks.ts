@@ -4,13 +4,14 @@ import {
   Workbook,
   WorkbookId,
   type CellValue,
+  type WorkspaceId,
   type ServerCellState,
   type WorkbookValues,
 } from '@livetables/contracts';
 import { z } from 'zod';
 import { ADMIN_ROLES, ANY_ROLE, actorIsMember, hasRole, type Actor } from '../actor.js';
 import type { Database, Queryable } from '../db/database.js';
-import { jsonb, sql } from '../db/sql.js';
+import { jsonb, sql, type SqlQuery } from '../db/sql.js';
 import {
   changedValues,
   recordChangedHistory,
@@ -250,14 +251,19 @@ const writeParts = async (
   };
 };
 
-/** Loads and assembles one workbook with its values version, inside the caller's transaction. */
-const loadState = async (
+/**
+ * Loads and assembles one workbook of workspace `ws` with its values version, inside the
+ * caller's transaction. Every statement also requires `access`, a condition on the database
+ * (such as the actor's membership, or an active public link to the workbook): without it, no
+ * row is read.
+ */
+export const loadStateWhere = async (
   tx: Queryable,
-  actor: Actor,
+  ws: WorkspaceId,
   id: WorkbookId,
+  access: SqlQuery,
 ): Promise<WorkbookState | null> => {
-  const ws = actor.workspaceId;
-  const member = actorIsMember(actor, ANY_ROLE);
+  const member = access;
   const [headerRaw] = await tx.query(sql`
     SELECT w.id, w.workspace_id, w.name, w.schema_version, w.revision, w.custom_blocks,
       w.values_version
@@ -316,6 +322,10 @@ const loadState = async (
   );
   return { workbook, valuesVersion: header.values_version };
 };
+
+/** Loads one workbook of the actor's workspace (any member), inside the caller's transaction. */
+const loadState = (tx: Queryable, actor: Actor, id: WorkbookId): Promise<WorkbookState | null> =>
+  loadStateWhere(tx, actor.workspaceId, id, actorIsMember(actor, ANY_ROLE));
 
 /**
  * Records what a save did to values: run state of live cells, history (when `history`), and one

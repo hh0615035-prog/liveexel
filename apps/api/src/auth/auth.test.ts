@@ -10,6 +10,7 @@ import { IDP_ISSUER } from '../testing/fake-idp.js';
 import { createTestProxy } from '../testing/fake-proxy.js';
 import { createMemorySecretStore } from '../testing/memory-secret-store.js';
 import { createMemoryNotificationStore } from '../testing/memory-notification-store.js';
+import { createMemoryPublicLinkStore } from '../testing/memory-public-link-store.js';
 import { createMemoryWebhookStore } from '../testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from '../testing/memory-workbook-store.js';
 import {
@@ -71,6 +72,7 @@ describe('access guards', () => {
       'DELETE /secrets/:id',
       'DELETE /workbooks/:id',
       'DELETE /workbooks/:id/cells/:cellId/webhooks/:webhookId',
+      'DELETE /workbooks/:id/public-links/:linkId',
       'GET /auth/callback',
       'GET /auth/login',
       'GET /auth/session',
@@ -79,10 +81,12 @@ describe('access guards', () => {
       'GET /members',
       'GET /notifications',
       'GET /notifications/email',
+      'GET /public/:token',
       'GET /secrets',
       'GET /workbooks',
       'GET /workbooks/:id',
       'GET /workbooks/:id/cells/:cellId/webhooks',
+      'GET /workbooks/:id/public-links',
       'GET /workbooks/:id/values',
       'POST /auth/dev-login',
       'POST /auth/logout',
@@ -96,10 +100,12 @@ describe('access guards', () => {
       'POST /notifications/:id/read',
       'POST /notifications/read-all',
       'POST /proxy/test',
+      'POST /public/:token/reports',
       'POST /secrets',
       'POST /workbooks',
       'POST /workbooks/:id/cells/:cellId/webhooks',
       'POST /workbooks/:id/operations',
+      'POST /workbooks/:id/public-links',
       'PUT /members/:userId/role',
       'PUT /notifications/email',
       'PUT /secrets/:id',
@@ -209,6 +215,9 @@ describe('access guards', () => {
     ['POST', '/invitations'],
     ['POST', '/invitations/inv-1/revoke'],
     ['POST', '/invitations/accept'],
+    ['GET', '/workbooks/some-id/public-links'],
+    ['POST', '/workbooks/some-id/public-links'],
+    ['DELETE', '/workbooks/some-id/public-links/pl_1'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -247,6 +256,14 @@ describe('access guards', () => {
           limiter,
         },
         notifications: { store: createMemoryNotificationStore(() => 0).store },
+        publicLinks: {
+          store: createMemoryPublicLinkStore(
+            () => 0,
+            () => undefined,
+          ).store,
+          byLink: limiter,
+          byIp: limiter,
+        },
       }),
     ).toThrow(RangeError);
   });

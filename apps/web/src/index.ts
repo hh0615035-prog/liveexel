@@ -3,10 +3,12 @@ import { webEnv } from './env.js';
 import '@xyflow/react/dist/style.css';
 import './styles/tokens.css';
 import './styles/app.css';
-import type { Workbook } from '@livetables/contracts';
+import { publicLinkTokenOf, type Workbook } from '@livetables/contracts';
 import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { createApiClient } from './api/client.js';
+import { publicViewApi } from './api/public-links.js';
 import { translate } from './i18n/translate.js';
 import {
   forgetPendingInvitation,
@@ -14,6 +16,10 @@ import {
   takePendingInvitation,
 } from './invitation/pending-invitation.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
+import { PublicApp } from './public/PublicApp.js';
+import { browserLocale } from './public/locale.js';
+import { addRobotsMeta } from './public/robots.js';
+import { isPublicViewPath } from './routes.js';
 import { createSessionSetup } from './session/setup.js';
 import { emptyWorkbook } from './workbook/empty-workbook.js';
 import { browserIds } from './workbook/identity.js';
@@ -34,6 +40,29 @@ const localWorkbook = async (): Promise<Workbook> => {
 const start = async (): Promise<void> => {
   const container = document.getElementById('root');
   if (!container) return;
+  // A public view link (P40): no session at all, the API asked without cookies, and the page
+  // kept out of search engines. Its token stays in the fragment (never sent to a server).
+  const apiUrl = webEnv.VITE_PUBLIC_API_URL;
+  if (apiUrl !== undefined && isPublicViewPath(window.location.pathname)) {
+    addRobotsMeta(document);
+    const client = createApiClient({
+      baseUrl: apiUrl,
+      fetch: (url, init) => fetch(url, init),
+      credentials: 'omit',
+    });
+    createRoot(container).render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(PublicApp, {
+          api: publicViewApi(client),
+          token: publicLinkTokenOf(window.location.hash),
+          initialLocale: browserLocale(navigator.languages),
+        }),
+      ),
+    );
+    return;
+  }
   // With an API configured, every page needs a session; asking for it starts at once. The
   // development login is offered only by development builds. Workbooks then live on the server.
   const session = createSessionSetup({

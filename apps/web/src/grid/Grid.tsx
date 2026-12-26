@@ -78,8 +78,13 @@ export interface GridProps {
   readonly columns: readonly GridColumn[];
   readonly rows: readonly GridRow[];
   readonly valueAt: ValueAt;
-  /** Receives changed cells (typed in or pasted); cells whose value stays the same are left out. */
-  readonly onEdit: (edits: readonly CellEdit[]) => void;
+  /**
+   * Receives changed cells (typed in or pasted); cells whose value stays the same are left out.
+   * Absent: the grid is read only (no editor, no paste; selecting and copying still work).
+   */
+  readonly onEdit?: (edits: readonly CellEdit[]) => void;
+  /** Shows web addresses in cells as plain text, never as links (public view pages, P40). */
+  readonly plainLinks?: boolean;
   /** Row height in px (see ROW_HEIGHT_PX for the densities). The header row has the same. */
   readonly rowHeight?: number;
   readonly viewport?: { readonly width: number; readonly height: number };
@@ -220,14 +225,18 @@ function CellMarks({ mark, t }: { readonly mark: CellMark; readonly t: Translate
   );
 }
 
-/** Cell text as plain text; http(s) addresses become buttons that ask before opening. */
+/**
+ * Cell text as plain text; http(s) addresses become buttons that ask before opening, unless
+ * there is no `onOpenLink` (then they stay plain text).
+ */
 function CellText({
   text,
   onOpenLink,
 }: {
   readonly text: string;
-  readonly onOpenLink: (href: string) => void;
+  readonly onOpenLink: ((href: string) => void) | undefined;
 }) {
+  if (onOpenLink === undefined) return <span className="grid__text">{text}</span>;
   return (
     <span className="grid__text">
       {linkify(text).map((segment, index) =>
@@ -342,6 +351,7 @@ export function Grid({
   rows,
   valueAt,
   onEdit,
+  plainLinks = false,
   rowHeight = DEFAULT_ROW_HEIGHT,
   viewport = DEFAULT_VIEWPORT,
   styleAt,
@@ -482,7 +492,10 @@ export function Grid({
     return rowId === undefined || columnId === undefined ? EMPTY_VALUE : valueAt(rowId, columnId);
   };
 
+  const readOnly = onEdit === undefined;
+
   const startEditing = (position: Position, text?: string) => {
+    if (readOnly) return;
     show(selectCell(position));
     setEditing({ ...position, text: text ?? format.edit(valueOf(position)) });
   };
@@ -513,7 +526,7 @@ export function Grid({
     }
     setEditing(undefined);
     if (!sameValue(parsed.value, previous)) {
-      onEdit([{ rowId, columnId: column.id, value: parsed.value }]);
+      onEdit?.([{ rowId, columnId: column.id, value: parsed.value }]);
     }
     return true;
   };
@@ -549,6 +562,7 @@ export function Grid({
         show(selectCell(stepFrom(merges, active, { row: command.back ? -1 : 1, col: 0 }, bounds)));
         break;
       case 'edit':
+        if (readOnly) return;
         startEditing(active, command.text);
         break;
       case 'collapse':
@@ -556,6 +570,7 @@ export function Grid({
         show(selectCell(active));
         break;
       case 'openLink': {
+        if (plainLinks) return;
         const column = columns[active.col];
         if (column === undefined) return;
         const href = firstLink(format.display(valueOf(active), column));
@@ -684,7 +699,7 @@ export function Grid({
         return true;
       },
       paste: (data) => {
-        if (empty) return false;
+        if (empty || onEdit === undefined) return false;
         const result = pasteEdits(
           data.getData('text/plain'),
           range,
@@ -796,7 +811,10 @@ export function Grid({
         {mark === undefined ? null : <CellMarks mark={mark} t={t} />}
         {cellEditing === undefined ? (
           <>
-            <CellText text={format.display(value, column)} onOpenLink={setLinkHref} />
+            <CellText
+              text={format.display(value, column)}
+              onOpenLink={plainLinks ? undefined : setLinkHref}
+            />
             {markText === '' ? null : <span className="visually-hidden">{markText}</span>}
           </>
         ) : (
@@ -886,6 +904,7 @@ export function Grid({
         aria-rowcount={rows.length + 1}
         aria-colcount={columns.length + 1}
         aria-multiselectable="true"
+        aria-readonly={readOnly ? 'true' : undefined}
         aria-activedescendant={
           activeRendered ? cellId(selection.active.row, selection.active.col) : undefined
         }

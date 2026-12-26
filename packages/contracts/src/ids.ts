@@ -66,6 +66,14 @@ export type NotificationId = z.infer<typeof NotificationId>;
 export const InvitationId = opaqueId().brand<'InvitationId'>();
 export type InvitationId = z.infer<typeof InvitationId>;
 
+/** A public view link of a workbook or table (P40); never its token, which is stored hashed. */
+export const PublicLinkId = opaqueId().brand<'PublicLinkId'>();
+export type PublicLinkId = z.infer<typeof PublicLinkId>;
+
+/** A report of abuse sent from a public view page (P40). */
+export const AbuseReportId = opaqueId().brand<'AbuseReportId'>();
+export type AbuseReportId = z.infer<typeof AbuseReportId>;
+
 /** A saved custom block (reusable subgraph). */
 export const CustomBlockId = opaqueId().brand<'CustomBlockId'>();
 export type CustomBlockId = z.infer<typeof CustomBlockId>;

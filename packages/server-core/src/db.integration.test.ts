@@ -3,9 +3,13 @@
 // database, so it refuses any database whose name does not end in "_test".
 import { createHash } from 'node:crypto';
 import {
+  AbuseReportId,
   CellId,
   IdempotencyKey,
   InvitationId,
+  PublicLinkId,
+  abuseReportsToDisableLink,
+  maxPublicLinksPerWorkbook,
   NotificationId,
   SecretRef,
   TableId,
@@ -42,6 +46,8 @@ import {
   type NotifyRequestInput,
 } from './repositories/notification-delivery.js';
 import { createNotificationRepository } from './repositories/notifications.js';
+import { createPublicLinkRepository } from './repositories/public-links.js';
+import { createPublicViewRepository } from './repositories/public-view.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
 import { createSecretRotationRepository } from './repositories/secret-rotation.js';
 import { createSecretRepository } from './repositories/secrets.js';
@@ -160,6 +166,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         SELECT table_name FROM information_schema.tables
         WHERE table_schema = 'public' ORDER BY table_name`);
       expect(rows.map((r) => (r as { table_name: string }).table_name)).toEqual([
+        'abuse_reports',
         'cell_history',
         'cell_schemas',
         'email_bounces',
@@ -169,6 +176,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'members',
         'notifications',
         'pgmigrations',
+        'public_links',
         'request_log',
         'secrets',
         'security_log',
@@ -1330,6 +1338,185 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('public links and abuse reports', () => {
+    const links = () => createPublicLinkRepository(db);
+    const view = () => createPublicViewRepository(db);
+    const order = TableId.parse('order');
+    let made = 0;
+    /** A new link id and token hash. */
+    const next = () => {
+      made += 1;
+      return {
+        id: PublicLinkId.parse(`test-pl-${String(made)}`),
+        tokenHash: createHash('sha256')
+          .update(`test-public-${String(made)}`)
+          .digest('hex'),
+      };
+    };
+    /** A fresh workbook stored for Alice. */
+    const stored = async () => {
+      const base = freshWorkbook();
+      await createWorkbookRepository(db).createWorkbook(alice, base);
+      return base;
+    };
+    const create = async (
+      workbookId: WorkbookId,
+      options: { tableId?: TableId | null; expiresAt?: Date | null; who?: Actor } = {},
+    ) => {
+      const link = next();
+      const result = await links().createPublicLink(options.who ?? alice, {
+        ...link,
+        workbookId,
+        tableId: options.tableId === undefined ? null : options.tableId,
+        expiresAt: options.expiresAt === undefined ? null : options.expiresAt,
+      });
+      return { result, ...link };
+    };
+    const reporter = (n: number) =>
+      createHash('sha256')
+        .update(`test-reporter-${String(n)}`)
+        .digest('hex');
+    const report = (n: number) => ({
+      id: AbuseReportId.parse(`test-ar-${String(made)}-${String(n)}`),
+      reason: 'scam' as const,
+      details: '',
+      reporterHash: reporter(n),
+    });
+
+    it('creates, lists and revokes links; a retry finds the same link; only admins write', async () => {
+      const base = await stored();
+      const whole = await create(base.id);
+      expect(whole.result).toMatchObject({
+        status: 'created',
+        link: { id: whole.id, workbookId: base.id, tableId: null, expiresAt: null, reports: 0 },
+      });
+      const retried = await links().createPublicLink(alice, {
+        id: whole.id,
+        workbookId: base.id,
+        tableId: null,
+        expiresAt: null,
+        tokenHash: next().tokenHash,
+      });
+      expect(retried).toMatchObject({ status: 'id_taken', link: { id: whole.id } });
+      const table = await create(base.id, { tableId: order });
+      expect(table.result).toMatchObject({ status: 'created', link: { tableId: 'order' } });
+
+      expect((await links().listPublicLinks(carol, base.id)).map((l) => l.id)).toEqual([
+        table.id,
+        whole.id,
+      ]);
+      for (const who of [dave, carol]) {
+        expect((await create(base.id, { who })).result).toEqual({ status: 'forbidden' });
+        expect(await links().revokePublicLink(who, base.id, whole.id)).toEqual({
+          status: 'forbidden',
+        });
+      }
+      // A session that still says admin: the database finds no admin, so nothing is written.
+      expect((await create(base.id, { who: demoted })).result).toEqual({ status: 'not_found' });
+      expect(await links().revokePublicLink(demoted, base.id, whole.id)).toEqual({
+        status: 'not_found',
+      });
+      expect(await links().revokePublicLink(alice, base.id, whole.id)).toMatchObject({
+        status: 'revoked',
+        link: { id: whole.id },
+      });
+      expect((await links().listPublicLinks(alice, base.id)).map((l) => l.id)).toEqual([table.id]);
+      expect(await view().findPublicLink(whole.tokenHash, new Date())).toBeNull();
+    });
+
+    it('keeps other workspaces out (IDOR)', async () => {
+      const base = await stored();
+      const link = await create(base.id);
+      for (const who of [bob, forged]) {
+        expect(await links().listPublicLinks(who, base.id)).toEqual([]);
+        expect(await links().revokePublicLink(who, base.id, link.id)).toEqual({
+          status: 'not_found',
+        });
+        expect((await create(base.id, { who })).result).toEqual({ status: 'not_found' });
+      }
+      expect(await view().findPublicLink(link.tokenHash, new Date())).not.toBeNull();
+    });
+
+    it('refuses a missing table, a past expiry and more than maxPublicLinksPerWorkbook links', async () => {
+      const base = await stored();
+      expect(
+        (await create(base.id, { tableId: TableId.parse('test-no-such-table') })).result,
+      ).toEqual({ status: 'not_found' });
+      await expect(create(base.id, { expiresAt: new Date(Date.now() - 60_000) })).rejects.toThrow();
+      for (let n = 0; n < maxPublicLinksPerWorkbook; n += 1) {
+        expect((await create(base.id)).result.status).toBe('created');
+      }
+      expect((await create(base.id)).result).toEqual({ status: 'too_many' });
+    });
+
+    it('shows the workbook of an active link only, read with the link', async () => {
+      const base = await stored();
+      const link = await create(base.id, { tableId: order });
+      const now = new Date();
+      const loaded = await view().loadPublicWorkbook(link.tokenHash, now);
+      expect(loaded?.target).toMatchObject({
+        workspaceId: aliceWs,
+        linkId: link.id,
+        workbookId: base.id,
+        tableId: 'order',
+        revision: base.revision,
+      });
+      expect(loaded?.state.workbook).toEqual(inStoredOrder(base));
+      expect(await view().findPublicLink('e'.repeat(64), now)).toBeNull();
+
+      // Expired at a later time; the workbook deleted.
+      const expiring = await create(base.id, { expiresAt: new Date(now.getTime() + 60_000) });
+      expect(await view().findPublicLink(expiring.tokenHash, now)).not.toBeNull();
+      expect(
+        await view().findPublicLink(expiring.tokenHash, new Date(now.getTime() + 120_000)),
+      ).toBeNull();
+      expect(await createWorkbookRepository(db).deleteWorkbook(alice, base.id)).toEqual({
+        status: 'deleted',
+      });
+      expect(await view().loadPublicWorkbook(link.tokenHash, now)).toBeNull();
+    });
+
+    it('counts one report per visitor and disables the link at abuseReportsToDisableLink', async () => {
+      const base = await stored();
+      const link = await create(base.id);
+      const now = new Date();
+      for (let n = 1; n < abuseReportsToDisableLink; n += 1) {
+        expect(await view().reportPublicLink(link.tokenHash, now, report(n))).toEqual({
+          status: 'received',
+          disabled: false,
+        });
+        // The same visitor again changes nothing.
+        expect(await view().reportPublicLink(link.tokenHash, now, report(n))).toEqual({
+          status: 'received',
+          disabled: false,
+        });
+      }
+      const [listed] = await links().listPublicLinks(alice, base.id);
+      expect(listed).toMatchObject({ reports: abuseReportsToDisableLink - 1, disabledAt: null });
+
+      expect(
+        await view().reportPublicLink(link.tokenHash, now, report(abuseReportsToDisableLink)),
+      ).toEqual({ status: 'received', disabled: true });
+      expect(await view().findPublicLink(link.tokenHash, now)).toBeNull();
+      expect(await view().reportPublicLink(link.tokenHash, now, report(99))).toEqual({
+        status: 'not_found',
+      });
+      const [disabled] = await links().listPublicLinks(alice, base.id);
+      expect(disabled?.disabledAt).not.toBeNull();
+      expect(disabled?.reports).toBe(abuseReportsToDisableLink);
+      const logged = await db.query(sql`
+        SELECT workspace_id, user_id, detail FROM security_log
+        WHERE event = 'public_link.disabled' AND detail->>'link' = ${link.id}`);
+      expect(logged).toEqual([
+        {
+          workspace_id: aliceWs,
+          user_id: null,
+          detail: { link: link.id, reports: abuseReportsToDisableLink },
+        },
+      ]);
+    });
+  });
+
   describe('invitations', () => {
     const invWs = WorkspaceId.parse('test-inv-ws');
     const invAdmin: Actor = {
@@ -2399,8 +2586,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(21);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(21);
+      expect(reverted).toHaveLength(23);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(23);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

@@ -1,4 +1,4 @@
-import { INVITATION_PATH } from '@livetables/contracts';
+import { INVITATION_PATH, PUBLIC_VIEW_PATH } from '@livetables/contracts';
 
 // The app's pages. No router library: the path picks the page once, and links are plain
 // anchors (a full page load), which is all the shell needs for now.
@@ -20,6 +20,13 @@ const trimmed = (pathname: string): string => pathname.replace(/\/+$/, '');
 /** The page for a URL path; unknown paths show the workbook. */
 export const routeOf = (pathname: string): Route =>
   trimmed(pathname) === DESIGN_PATH ? 'design' : 'workbook';
+
+/**
+ * Whether a URL path is a public view page (P40): shown without signing in, its link's token in
+ * the fragment.
+ */
+export const isPublicViewPath = (pathname: string): boolean =>
+  trimmed(pathname) === PUBLIC_VIEW_PATH;
 
 /** The path of one server workbook. */
 export const workbookPath = (id: string): string => `${WORKBOOKS_PREFIX}${encodeURIComponent(id)}`;

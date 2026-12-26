@@ -393,3 +393,26 @@ export const invitationsPerWorkspacePerDay = 20;
 
 /** Most open invitations (not accepted or revoked) the members screen lists, newest first. */
 export const maxInvitationsListed = 100;
+
+// Public view links (P40): anyone with the link sees a workbook's or table's values, read only.
+
+/** Most public links of one workbook that are not revoked (active, expired or disabled). */
+export const maxPublicLinksPerWorkbook = 20;
+
+/** The latest expiry a public link may get, in days from its creation. */
+export const maxPublicLinkExpiryDays = 365;
+
+/** Abuse reports (from different visitors) after which a public link is disabled automatically. */
+export const abuseReportsToDisableLink = 5;
+
+/** Longest text a visitor may add to an abuse report. */
+export const maxAbuseReportDetailsLength = 1000;
+
+/** Requests to one public link per minute (in memory, per API process). */
+export const publicViewRequestsPerMinutePerLink = 120;
+
+/** Requests to any public link from one client IP per minute (in memory, per API process). */
+export const publicViewRequestsPerMinutePerIp = 30;
+
+/** Computed public views kept in memory per API process (one per workbook version and scope). */
+export const maxCachedPublicViews = 100;

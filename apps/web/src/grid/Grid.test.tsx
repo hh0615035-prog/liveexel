@@ -48,6 +48,21 @@ const rowIndexes = (html: string) =>
 describe('Grid structure and ARIA', () => {
   const html = render();
 
+  it('says it is read only when it takes no edits', () => {
+    const markup = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <Grid
+          label="Read only"
+          columns={SMALL_COLUMNS}
+          rows={SMALL_ROWS}
+          valueAt={(): CellValue => ({ type: 'empty' })}
+        />
+      </I18nProvider>,
+    );
+    expect(markup).toContain('aria-readonly="true"');
+    expect(html).not.toContain('aria-readonly');
+  });
+
   it('is a labelled, focusable, multi-selectable grid with its full size announced', () => {
     expect(html).toMatch(
       /<div class="grid" role="grid" aria-label="Sample data" aria-rowcount="3" aria-colcount="3" aria-multiselectable="true" aria-activedescendant="[^"]+" tabindex="0">/,
@@ -143,6 +158,18 @@ describe('Grid cell content', () => {
       '<span class="grid__text">See <button type="button" tabindex="-1" class="grid__link">https://example.com/x</button> now</span>',
     );
     expect(html).not.toContain('href=');
+  });
+
+  it('keeps addresses plain text with plainLinks (public view pages)', () => {
+    const html = render({
+      columns: [{ id: 'note', name: 'Note', type: 'text', width: 200 }],
+      rows: [{ id: 'r1' }],
+      valueAt: () => ({ type: 'text', value: 'See https://example.com/x now' }),
+      plainLinks: true,
+    });
+    expect(html).toContain('<span class="grid__text">See https://example.com/x now</span>');
+    expect(html).not.toContain('grid__link');
+    expect(html).not.toContain('<button');
   });
 
   it('never makes other schemes clickable', () => {

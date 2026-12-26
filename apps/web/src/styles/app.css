@@ -2294,3 +2294,138 @@ kbd {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* The public view page of a shared link (P40): header, the "not financial advice" note, and a
+   read-only canvas filling the rest of the window. */
+.public-view {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  height: 100vh;
+}
+.public-view__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.public-view__brand {
+  margin: 0;
+  font-weight: 600;
+}
+.public-view__title {
+  margin: 0;
+  font-size: var(--font-heading-size);
+  overflow-wrap: anywhere;
+}
+.public-view__badge {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+  color: var(--color-text-muted);
+}
+.public-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.public-view__note,
+.public-view__status {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.public-view__note {
+  font-weight: 600;
+  border-left: 4px solid var(--color-status-warn);
+}
+.public-view__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.table-frame--public .table-view__header {
+  cursor: auto;
+}
+
+/* The Share dialog of the top bar (P40). */
+.share-dialog {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+.share-dialog__intro,
+.share-dialog__meta {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+.share-dialog__title {
+  margin: 0;
+  font-size: 1rem;
+}
+.share-dialog__warning {
+  margin: 0;
+  font-weight: 600;
+}
+.share-dialog__error,
+.share-dialog__revealed {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.share-dialog__error {
+  border-color: var(--color-status-error);
+}
+.share-dialog__url {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.share-dialog__form,
+.share-dialog__actions,
+.share-dialog__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.share-dialog__confirm {
+  align-items: center;
+}
+.share-dialog__items {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-large);
+}
+.share-dialog__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.share-dialog__item + .share-dialog__item {
+  border-top: 1px solid var(--color-border);
+}
+.share-dialog__scope {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.share-dialog__status--expired,
+.share-dialog__status--disabled {
+  color: var(--color-status-error);
+}

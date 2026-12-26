@@ -164,6 +164,24 @@ describe('the app with a session', () => {
     expect(tricky).toContain('&lt;b&gt;{role}&lt;/b&gt;');
   });
 
+  it('offers no Share button for a workbook kept on this device', () => {
+    const publicLinks = {
+      list: vi.fn(),
+      create: vi.fn(),
+      revoke: vi.fn(),
+    };
+    const local = renderToStaticMarkup(
+      <App
+        path="/"
+        initialPreferences={DEFAULT_PREFERENCES}
+        session={{ ...setupWith(signedIn), publicLinks }}
+      />,
+    );
+    expect(local).toContain('<header class="top-bar"');
+    expect(local).not.toContain(`>${t('share.open')}</button>`);
+    expect(publicLinks.list).not.toHaveBeenCalled();
+  });
+
   it('reports a failed sign-out over the app, with a way to dismiss it', () => {
     const failed = render({ ...signedIn, error: { kind: 'network' } });
     expect(failed).toContain('<header class="top-bar"');

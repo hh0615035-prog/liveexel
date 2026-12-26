@@ -1,5 +1,6 @@
 // The browser's only way to talk to the API. Every request:
-// - goes to the configured API base URL, with the session cookie (credentials: 'include');
+// - goes to the configured API base URL, with the session cookie (credentials: 'include'; public
+//   view pages leave it out);
 // - is answered with the contracts envelope, which is parsed here: success data is checked
 //   against the expected schema, an error envelope becomes its ApiError, and anything else
 //   (no answer, an HTML error page, data of the wrong shape) becomes a ClientFailure;
@@ -53,6 +54,11 @@ export interface ApiClientOptions {
   readonly newIdempotencyKey?: () => string;
   /** How long one request may take before it counts as unanswered. */
   readonly timeoutMillis?: number;
+  /**
+   * Whether requests carry the session cookie: 'include' (the default) for the signed-in app,
+   * 'omit' for public view pages (P40), which never act as the visitor's session.
+   */
+  readonly credentials?: 'include' | 'omit';
 }
 
 export interface ApiClient {
@@ -110,6 +116,7 @@ export const createApiClient = ({
   fetch: fetchFunction,
   newIdempotencyKey = browserIdempotencyKey,
   timeoutMillis = apiRequestTimeoutMillis,
+  credentials = 'include',
 }: ApiClientOptions): ApiClient => {
   let csrfToken: string | undefined;
   const listeners = new Set<(error: ApiError) => void>();
@@ -148,7 +155,7 @@ export const createApiClient = ({
         method,
         headers,
         body: hasBody ? JSON.stringify(options.body) : null,
-        credentials: 'include',
+        credentials,
         mode: 'cors',
         cache: 'no-store',
         redirect: 'error',

@@ -124,3 +124,40 @@ Bounces and spam complaints are read from Postmark every `emailBouncePollMinutes
    The rates count the last `emailReputationWindowDays` (7) days. While those days still exceed the limits, the next bounce poll pauses the workspace again.
 
 A member whose address bounced or complained gets no more emails, in any workspace, until the report is deleted after `notificationRetentionDays` (90) days. Notifications, their email records and bounce reports older than that are deleted by the daily clean-up.
+
+## Public view links and abuse reports
+
+A public link (P40) shows a workbook or one table to anyone who has it. Visitors can report a page; after `abuseReportsToDisableLink` (5) reports from different visitors the link turns off by itself and `security_log` gets a `public_link.disabled` row (no user). Reports are kept as a reason, optional details and an HMAC of link and IP (never the IP itself).
+
+### Look at reports
+
+```sql
+SELECT pl.workspace_id, pl.id, pl.workbook_id, pl.table_id, pl.disabled_at, count(ar.id) AS reports
+FROM public_links pl LEFT JOIN abuse_reports ar
+  ON ar.workspace_id = pl.workspace_id AND ar.link_id = pl.id
+GROUP BY pl.workspace_id, pl.id ORDER BY reports DESC LIMIT 50;
+SELECT reason, details, created_at FROM abuse_reports
+WHERE workspace_id = '<workspace id>' AND link_id = '<link id>' ORDER BY created_at;
+```
+
+### Take a link down at once
+
+```sql
+UPDATE public_links SET disabled_at = now()
+WHERE workspace_id = '<workspace id>' AND id = '<link id>' AND disabled_at IS NULL;
+```
+
+The page answers "not found" from the next request on; the Share dialog shows the link as turned off (the same status as after reports).
+
+### Re-enable a link reported by mistake
+
+Only after reading the reports and the shared content. Delete the reports too, or the next report disables it again:
+
+```sql
+BEGIN;
+DELETE FROM abuse_reports WHERE workspace_id = '<workspace id>' AND link_id = '<link id>';
+UPDATE public_links SET disabled_at = NULL WHERE workspace_id = '<workspace id>' AND id = '<link id>';
+COMMIT;
+```
+
+A revoked link (`revoked_at`) is never re-enabled: the admin creates a new one.

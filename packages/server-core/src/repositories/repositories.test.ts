@@ -1183,6 +1183,9 @@ describe('operations log', () => {
         seq: 0,
         operation,
         author_id: null,
+        author_name: null,
+        branch_id: null,
+        branch_name: null,
         applied_at: new Date(0),
       },
     ]);
@@ -1198,10 +1201,132 @@ describe('operations log', () => {
         seq: 0,
         operation,
         authorId: null,
+        authorName: null,
+        branchId: null,
+        branchName: null,
         appliedAt: new Date(0).toISOString(),
       },
     ]);
     expect(statements[0]?.values).toEqual(expect.arrayContaining(['workspace-under-test', 3]));
+  });
+
+  it('merges a draft only with operations', async () => {
+    await expect(
+      workbooks.saveWorkbookParts(actor('admin'), SEED_WORKBOOK, edited, {
+        merge: { branchId: BranchId.parse('br1'), note: null },
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('writes nothing when the merged draft is no longer submitted', async () => {
+    const { db: recording, statements } = fakeDatabase();
+    const saved = await createWorkbookRepository(recording).saveWorkbookParts(
+      actor('admin'),
+      SEED_WORKBOOK,
+      edited,
+      { operations: [operation], merge: { branchId: BranchId.parse('br1'), note: 'ok' } },
+    );
+    expect(saved).toEqual({ status: 'draft_changed' });
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.text).toContain("b.status = 'submitted'");
+    expect(statements[0]?.text).toContain('FOR UPDATE OF b');
+  });
+
+  it('logs a merged batch with the draft author and branch, and approves the draft', async () => {
+    const { db: recording, statements } = fakeDatabase((statement) =>
+      statement.text.includes('FOR UPDATE OF b')
+        ? [{ author_id: 'author-1', name: 'Price fixes' }]
+        : writesSucceed(statement),
+    );
+    const saved = await createWorkbookRepository(recording).saveWorkbookParts(
+      actor('admin'),
+      SEED_WORKBOOK,
+      edited,
+      { operations: [operation], merge: { branchId: BranchId.parse('br1'), note: 'ok' } },
+    );
+    expect(saved).toMatchObject({ status: 'saved', revision: edited.revision });
+    const log = statements.find((s) => s.text.includes('INSERT INTO operations_log'));
+    expect(log?.text).toContain('display_name');
+    expect(log?.values).toEqual(expect.arrayContaining(['author-1', 'br1', 'Price fixes']));
+    const approved = statements.at(-1);
+    expect(approved?.text).toContain("status = 'approved'");
+    expect(approved?.values).toEqual(expect.arrayContaining(['ok', edited.revision, 'br1']));
+  });
+});
+
+describe('draft review role checks', () => {
+  const br = BranchId.parse('br1');
+
+  it('lets only members submit and only admins list, load and reject, before any query', async () => {
+    const { db, statements } = fakeDatabase();
+    const drafts = createBranchRepository(db);
+    for (const role of ['admin', 'viewer'] as const) {
+      expect(await drafts.submitDraft(actor(role), cell.workbookId, 'Mine')).toEqual({
+        status: 'forbidden',
+      });
+    }
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await drafts.listSubmittedDrafts(actor(role), cell.workbookId)).toEqual([]);
+      expect(await drafts.loadSubmittedDraft(actor(role), cell.workbookId, br)).toBeNull();
+      expect(await drafts.rejectDraft(actor(role), cell.workbookId, br, null)).toEqual({
+        status: 'forbidden',
+      });
+    }
+    expect(statements).toEqual([]);
+  });
+
+  it('tells a missing draft from one decided meanwhile', async () => {
+    const decided = fakeDatabase((statement) =>
+      statement.text.includes('AS ok') ? [{ id: 'br1', status: 'approved', ok: true }] : [],
+    );
+    expect(
+      await createBranchRepository(decided.db).rejectDraft(
+        actor('admin'),
+        cell.workbookId,
+        br,
+        null,
+      ),
+    ).toEqual({ status: 'not_submitted' });
+    const missing = fakeDatabase();
+    expect(
+      await createBranchRepository(missing.db).rejectDraft(
+        actor('admin'),
+        cell.workbookId,
+        br,
+        'n',
+      ),
+    ).toEqual({ status: 'not_found' });
+  });
+
+  it('submits nothing without an open draft', async () => {
+    const { db } = fakeDatabase((statement) => {
+      if (statement.text.includes('FROM workbooks w')) return [{ id: 'wb' }];
+      if (statement.text.includes('AS ok')) return [{ ok: true }];
+      return [];
+    });
+    expect(
+      await createBranchRepository(db).submitDraft(actor('member'), cell.workbookId, 'Mine'),
+    ).toEqual({
+      status: 'no_draft',
+    });
+  });
+
+  it('refuses a second submitted draft of the same author', async () => {
+    const { db, statements } = fakeDatabase((statement) => {
+      if (statement.text.includes('FROM workbooks w')) return [{ id: 'wb' }];
+      if (statement.text.includes('FOR UPDATE OF b'))
+        return [
+          { id: 'br1', status: 'submitted' },
+          { id: 'br2', status: 'open' },
+        ];
+      return [];
+    });
+    expect(
+      await createBranchRepository(db).submitDraft(actor('member'), cell.workbookId, 'Mine'),
+    ).toEqual({
+      status: 'already_submitted',
+    });
+    expect(statements.some((s) => s.text.includes('UPDATE branches'))).toBe(false);
   });
 });
 

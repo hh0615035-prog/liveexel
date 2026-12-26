@@ -1,10 +1,12 @@
 import {
   createBranchRepository,
   createIdempotencyRepository,
+  createOperationLogRepository,
   createWorkbookRepository,
   type BranchRepository,
   type Database,
   type IdempotencyRepository,
+  type OperationLogRepository,
   type WorkbookRepository,
 } from '@livetables/server-core';
 
@@ -27,12 +29,24 @@ export type WorkbookStore = Pick<
     IdempotencyRepository,
     'claimIdempotencyKey' | 'completeIdempotencyKey' | 'releaseIdempotencyKey'
   > &
-  Pick<BranchRepository, 'loadOpenDraft' | 'appendDraftChanges'>;
+  Pick<
+    BranchRepository,
+    | 'loadOpenDraft'
+    | 'appendDraftChanges'
+    | 'loadAuthorDrafts'
+    | 'loadMyDrafts'
+    | 'submitDraft'
+    | 'listSubmittedDrafts'
+    | 'loadSubmittedDraft'
+    | 'rejectDraft'
+  > &
+  Pick<OperationLogRepository, 'loadOperationsSince'>;
 
 export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
   const workbooks = createWorkbookRepository(db);
   const idempotency = createIdempotencyRepository(db);
   const branches = createBranchRepository(db);
+  const log = createOperationLogRepository(db);
   return {
     listWorkbooks: workbooks.listWorkbooks,
     createWorkbook: workbooks.createWorkbook,
@@ -46,5 +60,12 @@ export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
     releaseIdempotencyKey: idempotency.releaseIdempotencyKey,
     loadOpenDraft: branches.loadOpenDraft,
     appendDraftChanges: branches.appendDraftChanges,
+    loadAuthorDrafts: branches.loadAuthorDrafts,
+    loadMyDrafts: branches.loadMyDrafts,
+    submitDraft: branches.submitDraft,
+    listSubmittedDrafts: branches.listSubmittedDrafts,
+    loadSubmittedDraft: branches.loadSubmittedDraft,
+    rejectDraft: branches.rejectDraft,
+    loadOperationsSince: log.loadOperationsSince,
   };
 };

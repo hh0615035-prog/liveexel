@@ -11,6 +11,7 @@ import { browserWorker, type WorkerFactory } from './evaluation/EvaluationProvid
 import { useMotion, type Motion } from './motion.js';
 import { I18nProvider } from './i18n/I18nProvider.js';
 import { AcceptInvitationPage } from './invitation/AcceptInvitationPage.js';
+import { DraftReviewPage } from './drafts/DraftReviewPage.js';
 import { MembersScreen } from './members/MembersPage.js';
 import { translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './preferences.js';
@@ -237,6 +238,9 @@ export function App({
     const serverPage = serverPageOf(path);
     const workbookId =
       serverPage.kind === 'workbook' ? WorkbookId.safeParse(serverPage.id) : undefined;
+    const reviewedId =
+      serverPage.kind === 'drafts' ? WorkbookId.safeParse(serverPage.id) : undefined;
+    const draftsApi = session?.drafts;
     if (serverPage.kind === 'design') {
       fullPage = true;
       page = <DesignPage preferences={preferences} />;
@@ -258,6 +262,10 @@ export function App({
         serverPage.kind === 'secrets' && secretsStore !== undefined ? (
           <ServerScreen {...screen}>
             <SecretsPage store={secretsStore} />
+          </ServerScreen>
+        ) : reviewedId?.success === true && draftsApi !== undefined ? (
+          <ServerScreen {...screen}>
+            <DraftReviewPage api={draftsApi} workbookId={reviewedId.data} newKey={newKey} />
           </ServerScreen>
         ) : serverPage.kind === 'members' && membersApi !== undefined ? (
           <ServerScreen {...screen}>

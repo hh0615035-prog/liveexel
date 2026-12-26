@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { useI18n } from '../i18n/I18nProvider.js';
 import { NotificationBell } from '../notifications/NotificationBell.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
-import { DESIGN_PATH, MEMBERS_PATH, SECRETS_PATH, WORKBOOK_LIST_PATH } from '../routes.js';
+import {
+  DESIGN_PATH,
+  MEMBERS_PATH,
+  SECRETS_PATH,
+  WORKBOOK_LIST_PATH,
+  draftsPath,
+} from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
 import { ROLE_LABELS, userLabel } from '../session/account.js';
 import type { CurrentUser } from '../session/session-store.js';
@@ -11,7 +17,10 @@ import { IconButton } from '../ui/IconButton.js';
 import { Menu, type MenuItem } from '../ui/Menu.js';
 import { MenuIcon, SettingsIcon } from '../ui/icons.js';
 import { Button } from '../ui/Button.js';
+import type { DraftsApi } from '../api/drafts.js';
 import type { PublicLinksApi } from '../api/public-links.js';
+import { MyDraft } from '../drafts/MyDraft.js';
+import { browserIdempotencyKey } from '../workbook/identity.js';
 import { ShareDialog } from '../sharing/ShareDialog.js';
 import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
 import { isSaveProblem, type SaveStatus } from '../workbook/save-status.js';
@@ -84,6 +93,37 @@ function ShareButton({
         canEdit={canEdit}
       />
     </>
+  );
+}
+
+/** A member's "My draft" indicator of the loaded server workbook (P43). */
+function MyDraftOfWorkbook({
+  api,
+  saveStatus,
+}: {
+  readonly api: DraftsApi;
+  readonly saveStatus: SaveStatus | undefined;
+}) {
+  const workbookId = useWorkbook(selectWorkbook).id;
+  return (
+    <MyDraft
+      key={workbookId}
+      api={api}
+      workbookId={workbookId}
+      saveStatus={saveStatus}
+      newKey={browserIdempotencyKey}
+    />
+  );
+}
+
+/** The admin's link to the loaded server workbook's draft review screen (P43). */
+function ReviewDraftsLink() {
+  const { t } = useI18n();
+  const workbookId = useWorkbook(selectWorkbook).id;
+  return (
+    <a className="button top-bar__link" href={draftsPath(workbookId)}>
+      {t('drafts.review.open')}
+    </a>
   );
 }
 
@@ -160,6 +200,14 @@ export function TopBar({
           },
   });
   const status = saveStatus === undefined ? '' : saveStatusText(saveStatus, t);
+  // The approval flow (P43) on a server workbook: members see their draft, admins the review.
+  const draftsOn =
+    signedIn !== undefined &&
+    session?.drafts !== undefined &&
+    store !== undefined &&
+    showWorkbookList === true
+      ? { api: session.drafts, role: signedIn.current.role }
+      : undefined;
   return (
     <header className="top-bar">
       <p className="top-bar__brand">{t('app.name')}</p>
@@ -180,6 +228,14 @@ export function TopBar({
       </p>
       <div className="top-bar__actions">
         {signedIn === undefined ? null : <Account current={signedIn.current} />}
+        {draftsOn?.role === 'member' && signedIn !== undefined ? (
+          <MyDraftOfWorkbook
+            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            api={draftsOn.api}
+            saveStatus={saveStatus}
+          />
+        ) : null}
+        {draftsOn?.role === 'admin' ? <ReviewDraftsLink /> : null}
         {signedIn === undefined ||
         session?.publicLinks === undefined ||
         store === undefined ||

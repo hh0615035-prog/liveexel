@@ -129,6 +129,9 @@ export const handleRunCellJob = async (
         return { status: 'skipped', reason: 'workbook' };
       case 'forbidden':
         return { status: 'skipped', reason: 'actor' };
+      case 'draft_changed':
+        // Only a draft merge (P43) is answered so; a worker run merges nothing.
+        throw new Error('a worker save reported a draft change');
     }
   }
   return { status: 'busy' };

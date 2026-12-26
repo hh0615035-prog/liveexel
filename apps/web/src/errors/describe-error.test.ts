@@ -90,6 +90,14 @@ describe('describeError', () => {
     ['NOT_FOUND', 'errors.invitations.expired', 'error.invitationExpired.action'],
     ['FORBIDDEN', 'errors.invitations.wrongAccount', 'error.invitationWrongAccount.action'],
     ['FORBIDDEN', 'errors.invitations.blocked', 'error.forbidden.action'],
+    ['NOT_FOUND', 'errors.draft.notFound', 'error.notFound.action'],
+    ['CONFLICT', 'errors.draft.alreadySubmitted', 'error.conflict.action'],
+    ['CONFLICT', 'errors.draft.notSubmitted', 'error.conflict.action'],
+    ['VALIDATION', 'errors.draft.tooOld', 'error.validation.action'],
+    ['CONFLICT', 'errors.draft.conflicts', 'error.conflict.action'],
+    ['VALIDATION', 'errors.draft.resolutionInvalid', 'error.validation.action'],
+    ['VALIDATION', 'errors.draft.brokenLinks', 'error.validation.action'],
+    ['VALIDATION', 'errors.draft.nothingToApply', 'error.validation.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,

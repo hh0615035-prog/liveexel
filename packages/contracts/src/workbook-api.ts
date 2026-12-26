@@ -52,7 +52,12 @@ export type WorkbookList = z.infer<typeof WorkbookList>;
  * and `draft` says so; absent: main as it is.
  */
 export const WorkbookDetail = z
-  .object({ workbook: Workbook, draft: DraftOverlayInfo.optional() })
+  .object({
+    workbook: Workbook,
+    draft: DraftOverlayInfo.optional(),
+    /** The member's draft waiting for review (P43), also applied to their view, before `draft`. */
+    submitted: DraftOverlayInfo.optional(),
+  })
   .strict();
 export type WorkbookDetail = z.infer<typeof WorkbookDetail>;
 

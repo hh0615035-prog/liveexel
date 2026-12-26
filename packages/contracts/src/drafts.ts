@@ -99,6 +99,12 @@ export const OperationLogEntry = z
     operation: Operation,
     authorId: UserId.nullable(),
     appliedAt: UtcDateTime,
+    /** The author's display name when it was applied (P43; absent in entries from before). */
+    authorName: z.string().nullable().optional(),
+    /** The approved draft it came from (P43); null for an admin's direct change. */
+    branchId: BranchId.nullable().optional(),
+    /** That draft's name. */
+    branchName: z.string().nullable().optional(),
   })
   .strict();
 export type OperationLogEntry = z.infer<typeof OperationLogEntry>;

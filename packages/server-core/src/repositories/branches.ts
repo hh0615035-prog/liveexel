@@ -8,14 +8,24 @@ import {
   BranchId,
   BranchStatus,
   Change,
+  DraftSummary,
   UserId,
   WorkbookId,
   maxChangesPerDraft,
+  maxDraftsListed,
+  type MyDrafts,
   type Operation,
 } from '@livetables/contracts';
 import { z } from 'zod';
-import { ANY_ROLE, DRAFT_ROLES, actorIsMember, hasRole, type Actor } from '../actor.js';
-import type { Database } from '../db/database.js';
+import {
+  ADMIN_ROLES,
+  ANY_ROLE,
+  DRAFT_ROLES,
+  actorIsMember,
+  hasRole,
+  type Actor,
+} from '../actor.js';
+import type { Database, Queryable } from '../db/database.js';
 import { jsonb, sql } from '../db/sql.js';
 
 /** The author's open draft of a workbook, with its Changes in order. */
@@ -72,6 +82,9 @@ const ChangeRow = z.object({
   created_at: z.date(),
 });
 const HeaderRow = z.object({ revision: z.int(), ok: z.boolean() });
+const DraftStateRow = z.object({ id: BranchId, status: BranchStatus });
+const MemberRow = z.object({ ok: z.boolean() });
+const CheckedDraftRow = z.object({ id: z.string(), status: z.string(), ok: z.boolean() });
 const CountRow = z.object({ changes: z.coerce.number().int() });
 
 const branchOf = (raw: unknown): Branch => {
@@ -97,6 +110,90 @@ const changeOf = (raw: unknown): Change => {
     baseRevision: row.base_revision,
     createdAt: row.created_at.toISOString(),
   });
+};
+
+/** A member's own drafts of a workbook that their view shows (P43). */
+export interface AuthorDrafts {
+  /** The draft waiting for review, applied first. */
+  readonly submitted: OpenDraft | null;
+  /** The draft being edited, applied after it. */
+  readonly open: OpenDraft | null;
+}
+
+export type SubmitDraftResult =
+  | { readonly status: 'submitted'; readonly draft: DraftSummary }
+  /** Not a member (only members have drafts). */
+  | { readonly status: 'forbidden' }
+  /** No such workbook in the actor's workspace, or it is deleted. */
+  | { readonly status: 'not_found' }
+  /** The member has no open draft of the workbook. */
+  | { readonly status: 'no_draft' }
+  /** Another draft of theirs waits for review already. */
+  | { readonly status: 'already_submitted' };
+
+export type RejectDraftResult =
+  | { readonly status: 'rejected'; readonly draft: DraftSummary }
+  | { readonly status: 'forbidden' }
+  /** No such draft of the workbook in the actor's workspace. */
+  | { readonly status: 'not_found' }
+  /** It is not waiting for review (decided meanwhile, or still open). */
+  | { readonly status: 'not_submitted' };
+
+/** A submitted draft for review, with its Changes in order. */
+export interface SubmittedDraft {
+  readonly draft: DraftSummary;
+  readonly changes: readonly Change[];
+}
+
+const SUMMARY_COLUMNS = sql`b.id, b.workbook_id, b.name, b.author_id, u.display_name, b.status,
+  b.base_revision, b.created_at, b.submitted_at, b.decided_at, b.note, b.merged_revision,
+  (SELECT count(*) FROM branch_changes c
+    WHERE c.workspace_id = b.workspace_id AND c.branch_id = b.id) AS changes`;
+
+const SummaryRow = z.object({
+  id: z.string(),
+  workbook_id: z.string(),
+  name: z.string().nullable(),
+  author_id: z.string(),
+  display_name: z.string(),
+  status: z.string(),
+  base_revision: z.int(),
+  created_at: z.date(),
+  submitted_at: z.date().nullable(),
+  decided_at: z.date().nullable(),
+  note: z.string().nullable(),
+  merged_revision: z.int().nullable(),
+  changes: z.coerce.number().int(),
+});
+
+const summaryOf = (raw: unknown): DraftSummary => {
+  const row = SummaryRow.parse(raw);
+  return DraftSummary.parse({
+    branchId: row.id,
+    workbookId: row.workbook_id,
+    name: row.name,
+    authorId: row.author_id,
+    authorName: row.display_name,
+    status: row.status,
+    baseRevision: row.base_revision,
+    changes: row.changes,
+    createdAt: row.created_at.toISOString(),
+    submittedAt: row.submitted_at?.toISOString() ?? null,
+    decidedAt: row.decided_at?.toISOString() ?? null,
+    note: row.note,
+    mergedRevision: row.merged_revision,
+  });
+};
+
+/** The Changes of a draft of the actor's workspace, in order. */
+const changesOf = async (tx: Queryable, actor: Actor, branchId: BranchId): Promise<Change[]> => {
+  const rows = await tx.query(sql`
+    SELECT c.branch_id, c.seq, c.operation, c.author_id, c.base_revision, c.created_at
+    FROM branch_changes c
+    WHERE c.workspace_id = ${actor.workspaceId} AND c.branch_id = ${branchId}
+      AND ${actorIsMember(actor, ANY_ROLE)}
+    ORDER BY c.seq`);
+  return rows.map(changeOf);
 };
 
 export const createBranchRepository = (db: Database) => ({
@@ -125,6 +222,187 @@ export const createBranchRepository = (db: Database) => ({
       },
       { readOnly: true },
     ),
+
+  /**
+   * The actor's own submitted and open drafts of a workbook of their workspace, with their
+   * Changes in order (P43): what their view applies to main. Never another author's drafts.
+   */
+  loadAuthorDrafts: async (actor: Actor, workbookId: WorkbookId): Promise<AuthorDrafts> =>
+    db.transaction(
+      async (tx): Promise<AuthorDrafts> => {
+        const rows = await tx.query(sql`
+          SELECT ${BRANCH_COLUMNS} FROM branches b
+          JOIN workbooks w ON w.workspace_id = b.workspace_id AND w.id = b.workbook_id
+          WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+            AND b.author_id = ${actor.userId} AND b.status IN ('open', 'submitted')
+            AND w.deleted_at IS NULL AND ${actorIsMember(actor, ANY_ROLE)}`);
+        let submitted: OpenDraft | null = null;
+        let open: OpenDraft | null = null;
+        for (const raw of rows) {
+          const branch = branchOf(raw);
+          const draft = { branch, changes: await changesOf(tx, actor, branch.id) };
+          if (branch.status === 'submitted') submitted = draft;
+          else open = draft;
+        }
+        return { submitted, open };
+      },
+      { readOnly: true },
+    ),
+
+  /**
+   * The actor's own drafts of a workbook of their workspace as the "My draft" indicator shows
+   * them (P43): the open one, the submitted one and the latest decided one. Null for an unknown
+   * or deleted workbook.
+   */
+  loadMyDrafts: async (actor: Actor, workbookId: WorkbookId): Promise<MyDrafts | null> =>
+    db.transaction(
+      async (tx): Promise<MyDrafts | null> => {
+        const [workbook] = await tx.query(sql`
+          SELECT w.id FROM workbooks w
+          WHERE w.id = ${workbookId} AND w.workspace_id = ${actor.workspaceId}
+            AND w.deleted_at IS NULL AND ${actorIsMember(actor, ANY_ROLE)}`);
+        if (workbook === undefined) return null;
+        const rows = await tx.query(sql`
+          SELECT ${SUMMARY_COLUMNS} FROM branches b JOIN users u ON u.id = b.author_id
+          WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+            AND b.author_id = ${actor.userId} AND b.status <> 'discarded'
+            AND ${actorIsMember(actor, ANY_ROLE)}
+          ORDER BY b.decided_at DESC NULLS LAST`);
+        const drafts = rows.map(summaryOf);
+        return {
+          open: drafts.find((draft) => draft.status === 'open') ?? null,
+          submitted: drafts.find((draft) => draft.status === 'submitted') ?? null,
+          lastDecision:
+            drafts.find((draft) => draft.status === 'approved' || draft.status === 'rejected') ??
+            null,
+        };
+      },
+      { readOnly: true },
+    ),
+
+  /**
+   * Submits the actor's open draft of a workbook of their workspace for review, with a name
+   * (P43). Members only; at most one submitted draft per author and workbook. Its author's next
+   * edits start a new open draft.
+   */
+  submitDraft: async (
+    actor: Actor,
+    workbookId: WorkbookId,
+    name: string,
+  ): Promise<SubmitDraftResult> => {
+    if (!hasRole(actor, DRAFT_ROLES)) return { status: 'forbidden' };
+    return db.transaction(async (tx): Promise<SubmitDraftResult> => {
+      const [workbook] = await tx.query(sql`
+        SELECT w.id FROM workbooks w
+        WHERE w.id = ${workbookId} AND w.workspace_id = ${actor.workspaceId}
+          AND w.deleted_at IS NULL AND ${actorIsMember(actor, ANY_ROLE)}`);
+      if (workbook === undefined) return { status: 'not_found' };
+      const mine = await tx.query(sql`
+        SELECT b.id, b.status FROM branches b
+        WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+          AND b.author_id = ${actor.userId} AND b.status IN ('open', 'submitted')
+          AND ${actorIsMember(actor, DRAFT_ROLES)}
+        FOR UPDATE OF b`);
+      const drafts = mine.map((raw) => DraftStateRow.parse(raw));
+      if (drafts.length === 0) {
+        const [member] = await tx.query(sql`SELECT ${actorIsMember(actor, DRAFT_ROLES)} AS ok`);
+        return MemberRow.parse(member).ok ? { status: 'no_draft' } : { status: 'forbidden' };
+      }
+      if (drafts.some((draft) => draft.status === 'submitted')) {
+        return { status: 'already_submitted' };
+      }
+      const open = drafts.find((draft) => draft.status === 'open');
+      if (open === undefined) return { status: 'no_draft' };
+      const [updated] = await tx.query(sql`
+        UPDATE branches b
+        SET status = 'submitted', name = ${name}, submitted_at = now(), updated_at = now()
+        FROM users u
+        WHERE b.workspace_id = ${actor.workspaceId} AND b.id = ${open.id}
+          AND b.status = 'open' AND u.id = b.author_id AND ${actorIsMember(actor, DRAFT_ROLES)}
+        RETURNING ${SUMMARY_COLUMNS}`);
+      if (updated === undefined) return { status: 'forbidden' };
+      return { status: 'submitted', draft: summaryOf(updated) };
+    });
+  },
+
+  /**
+   * The submitted drafts of a workbook of the actor's workspace, oldest first, at most
+   * maxDraftsListed (P43). Admins only: empty for anyone else.
+   */
+  listSubmittedDrafts: async (actor: Actor, workbookId: WorkbookId): Promise<DraftSummary[]> => {
+    if (!hasRole(actor, ADMIN_ROLES)) return [];
+    const rows = await db.query(sql`
+      SELECT ${SUMMARY_COLUMNS} FROM branches b
+      JOIN users u ON u.id = b.author_id
+      JOIN workbooks w ON w.workspace_id = b.workspace_id AND w.id = b.workbook_id
+      WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+        AND b.status = 'submitted' AND w.deleted_at IS NULL
+        AND ${actorIsMember(actor, ADMIN_ROLES)}
+      ORDER BY b.submitted_at, b.id
+      LIMIT ${maxDraftsListed}`);
+    return rows.map(summaryOf);
+  },
+
+  /**
+   * A submitted draft of a workbook of the actor's workspace with its Changes in order, for
+   * review (P43). Admins only. Null when there is no such submitted draft.
+   */
+  loadSubmittedDraft: async (
+    actor: Actor,
+    workbookId: WorkbookId,
+    branchId: BranchId,
+  ): Promise<SubmittedDraft | null> => {
+    if (!hasRole(actor, ADMIN_ROLES)) return null;
+    return db.transaction(
+      async (tx): Promise<SubmittedDraft | null> => {
+        const [raw] = await tx.query(sql`
+          SELECT ${SUMMARY_COLUMNS} FROM branches b
+          JOIN users u ON u.id = b.author_id
+          JOIN workbooks w ON w.workspace_id = b.workspace_id AND w.id = b.workbook_id
+          WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+            AND b.id = ${branchId} AND b.status = 'submitted' AND w.deleted_at IS NULL
+            AND ${actorIsMember(actor, ADMIN_ROLES)}`);
+        if (raw === undefined) return null;
+        return { draft: summaryOf(raw), changes: await changesOf(tx, actor, branchId) };
+      },
+      { readOnly: true },
+    );
+  },
+
+  /**
+   * Rejects a submitted draft of a workbook of the actor's workspace, with an optional note
+   * (P43). Admins only. Only that draft changes: the author's other drafts stay as they are.
+   */
+  rejectDraft: async (
+    actor: Actor,
+    workbookId: WorkbookId,
+    branchId: BranchId,
+    note: string | null,
+  ): Promise<RejectDraftResult> => {
+    if (!hasRole(actor, ADMIN_ROLES)) return { status: 'forbidden' };
+    return db.transaction(async (tx): Promise<RejectDraftResult> => {
+      const [updated] = await tx.query(sql`
+        UPDATE branches b
+        SET status = 'rejected', decided_at = now(), decided_by = ${actor.userId},
+          note = ${note}, updated_at = now()
+        FROM users u, workbooks w
+        WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+          AND b.id = ${branchId} AND b.status = 'submitted' AND u.id = b.author_id
+          AND w.workspace_id = b.workspace_id AND w.id = b.workbook_id AND w.deleted_at IS NULL
+          AND ${actorIsMember(actor, ADMIN_ROLES)}
+        RETURNING ${SUMMARY_COLUMNS}`);
+      if (updated !== undefined) return { status: 'rejected', draft: summaryOf(updated) };
+      const [raw] = await tx.query(sql`
+        SELECT b.id, b.status, ${actorIsMember(actor, ADMIN_ROLES)} AS ok FROM branches b
+        JOIN workbooks w ON w.workspace_id = b.workspace_id AND w.id = b.workbook_id
+        WHERE b.workspace_id = ${actor.workspaceId} AND b.workbook_id = ${workbookId}
+          AND b.id = ${branchId} AND w.deleted_at IS NULL
+          AND ${actorIsMember(actor, ANY_ROLE)}`);
+      if (raw === undefined) return { status: 'not_found' };
+      const found = CheckedDraftRow.parse(raw);
+      return found.ok ? { status: 'not_submitted' } : { status: 'forbidden' };
+    });
+  },
 
   /**
    * Stores `operations` as Changes on the actor's open draft of a workbook of their workspace,

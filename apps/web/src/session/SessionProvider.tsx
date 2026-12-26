@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import type { DraftsApi } from '../api/drafts.js';
 import type { MembersApi } from '../api/members.js';
 import type { NotificationsApi } from '../api/notifications.js';
 import type { ProxyApi } from '../api/proxy.js';
@@ -30,6 +31,8 @@ export interface SessionSetup {
   readonly members?: MembersApi | undefined;
   /** A workbook's public view links (P40): the Share dialog. Absent with `workbooks`. */
   readonly publicLinks?: PublicLinksApi | undefined;
+  /** A member's drafts and an admin's review of submitted drafts (P43). Absent with `workbooks`. */
+  readonly drafts?: DraftsApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

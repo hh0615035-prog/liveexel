@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { App } from './App.js';
 import { MESSAGES, translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
+import { fakeDraftsApi } from './drafts/drafts-testing.js';
 import { fakeMembersApi } from './members/members-testing.js';
 import { fakeSecretsApi } from './secrets/secrets-testing.js';
 import type { SessionSetup } from './session/SessionProvider.js';
@@ -24,6 +25,7 @@ const setup = (state: SessionState): SessionSetup => ({
   workbooks: fakeWorkbooksApi().api,
   secrets: fakeSecretsApi().api,
   members: fakeMembersApi().api,
+  drafts: fakeDraftsApi().api,
 });
 
 const render = (path: string, state: SessionState = signedIn(), token?: string) =>
@@ -89,6 +91,17 @@ describe('App with a server', () => {
     const html = render('/secrets', signedIn('member'));
     expect(html).not.toContain(translate('en', 'secrets.create'));
     expect(html).toContain(translate('en', 'secrets.adminsOnly'));
+  });
+
+  it("shows a workbook's draft review screen at its /drafts path, loading", () => {
+    const html = render('/workbooks/wb-1/drafts');
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain('<main class="member-list draft-review" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'drafts.review.loading'));
+    expect(html).toContain('href="/workbooks/wb-1"');
+    expect(leakedKeys(html)).toEqual([]);
+    expect(render('/workbooks/not%20an%20id/drafts')).toContain('class="workbook-list"');
   });
 
   it('shows the members at "/members", with invitations and the invite button for admins', () => {

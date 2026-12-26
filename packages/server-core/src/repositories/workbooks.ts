@@ -1,8 +1,10 @@
 import {
   applyMigrations,
   CellErrorCode,
+  UserId,
   Workbook,
   WorkbookId,
+  type BranchId,
   type CellValue,
   type Operation,
   type WorkspaceId,
@@ -20,7 +22,7 @@ import {
   updateCellRuns,
   type CellRunUpdate,
 } from './cell-runs.js';
-import { appendOperationLog } from './operations-log.js';
+import { appendOperationLog, type LogOrigin } from './operations-log.js';
 import {
   assembleWorkbook,
   diffParts,
@@ -75,6 +77,12 @@ export interface SaveOptions {
    * `next.revision` with the actor as author, in the same transaction. Only with a new revision.
    */
   readonly operations?: readonly Operation[];
+  /**
+   * The save merges this submitted draft (P43): it must still be submitted (locked until commit,
+   * else `draft_changed` and nothing is written); the operations are logged with the draft's
+   * author and name, and the draft becomes approved, with the actor as decider and `note`.
+   */
+  readonly merge?: { readonly branchId: BranchId; readonly note: string | null };
 }
 
 export type SaveWorkbookResult =
@@ -91,7 +99,9 @@ export type SaveWorkbookResult =
   /** Someone saved first: the stored revision is not `previous.revision`. Reload and retry. */
   | { readonly status: 'conflict'; readonly revision: number }
   /** Same revision, but values changed after `options.valuesVersion`: load again and redo. */
-  | { readonly status: 'values_changed'; readonly valuesVersion: number };
+  | { readonly status: 'values_changed'; readonly valuesVersion: number }
+  /** `options.merge`: the draft is no longer submitted (decided meanwhile) or not found. */
+  | { readonly status: 'draft_changed' };
 
 export type DeleteWorkbookResult =
   | { readonly status: 'deleted' }
@@ -138,6 +148,7 @@ const SummaryRow = z.object({
 });
 const RevisionRow = z.object({ revision: z.int(), values_version: z.int() });
 const SavedRow = z.object({ schema_version: z.int(), values_version: z.int() });
+const MergedDraftRow = z.object({ author_id: UserId, name: z.string().nullable() });
 const OkRow = z.object({ ok: z.boolean() });
 
 /**
@@ -505,7 +516,26 @@ export const createWorkbookRepository = (db: Database) => ({
     const blocks = next.customBlocks ?? null;
     const expected = options.valuesVersion ?? null;
 
+    const merge = options.merge ?? null;
+    if (merge !== null && operations.length === 0) {
+      throw new RangeError('a merge logs the operations it applies');
+    }
+
     return db.transaction(async (tx): Promise<SaveWorkbookResult> => {
+      // A merged draft must still be submitted; its row stays locked until commit, so it is
+      // decided only once. Checked before anything is written.
+      let origin: LogOrigin | null = null;
+      if (merge !== null) {
+        const [draftRaw] = await tx.query(sql`
+          SELECT b.author_id, b.name FROM branches b
+          WHERE b.workspace_id = ${actor.workspaceId} AND b.id = ${merge.branchId}
+            AND b.workbook_id = ${id} AND b.status = 'submitted'
+            AND ${actorIsMember(actor, ADMIN_ROLES)}
+          FOR UPDATE OF b`);
+        if (draftRaw === undefined) return { status: 'draft_changed' };
+        const draft = MergedDraftRow.parse(draftRaw);
+        origin = { authorId: draft.author_id, branchId: merge.branchId, branchName: draft.name };
+      }
       // Checks the revision (and the values version, when given), ownership and role, and locks
       // the workbook row until commit. The header row is small, so it is always written;
       // `stored` is the row as it was before this statement, which tells whether the stored
@@ -554,7 +584,17 @@ export const createWorkbookRepository = (db: Database) => ({
         options.cells ?? [],
         true,
       );
-      await appendOperationLog(tx, actor, id, next.revision, operations);
+      await appendOperationLog(tx, actor, id, next.revision, operations, origin);
+      if (merge !== null) {
+        const approved = await tx.query(sql`
+          UPDATE branches b
+          SET status = 'approved', decided_at = now(), decided_by = ${actor.userId},
+            note = ${merge.note}, merged_revision = ${next.revision}, updated_at = now()
+          WHERE b.workspace_id = ${actor.workspaceId} AND b.id = ${merge.branchId}
+            AND b.status = 'submitted' AND ${actorIsMember(actor, ADMIN_ROLES)}
+          RETURNING b.id`);
+        if (approved.length !== 1) throw new Error('the merged draft could not be approved');
+      }
       return {
         status: 'saved',
         revision: next.revision,

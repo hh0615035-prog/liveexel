@@ -6,6 +6,7 @@ import { DIFF_CHANGES, DIFF_GROUPS, diffWorkbooks, type DiffEntry } from '@livet
 import { useMemo, useState } from 'react';
 import { cellWordsOf } from '../grid/words.js';
 import { useI18n } from '../i18n/I18nProvider.js';
+import type { MessageKey } from '../i18n/translate.js';
 import { Button } from '../ui/Button.js';
 import { CheckboxField, SelectField } from '../ui/Field.js';
 import { useWorkbook, useWorkbookStore } from '../workbook/WorkbookProvider.js';
@@ -29,6 +30,10 @@ export interface ReviewPanelProps {
   readonly onLocate?: ((target: ReviewTarget) => void) | undefined;
   /** The filter at first (the default shows everything but computed values). */
   readonly initialFilter?: ReviewFilter;
+  /** The line above the entries (default: changes since the workbook was opened). */
+  readonly intro?: MessageKey;
+  /** Shown when nothing changed. */
+  readonly emptyMessage?: MessageKey;
 }
 
 const groupOf = (value: string): ReviewFilter['group'] =>
@@ -71,6 +76,8 @@ export function ReviewPanel({
   draft,
   onLocate,
   initialFilter = DEFAULT_REVIEW_FILTER,
+  intro = 'review.intro',
+  emptyMessage = 'review.empty',
 }: ReviewPanelProps) {
   const { t } = useI18n();
   const [filter, setFilter] = useState(initialFilter);
@@ -85,9 +92,9 @@ export function ReviewPanel({
 
   return (
     <div className="review">
-      <p className="review__intro">{t('review.intro')}</p>
+      <p className="review__intro">{t(intro)}</p>
       {entries.length === 0 ? (
-        <p className="review__empty">{t('review.empty')}</p>
+        <p className="review__empty">{t(emptyMessage)}</p>
       ) : (
         <>
           <div className="review__filters" role="group" aria-label={t('review.filters')}>

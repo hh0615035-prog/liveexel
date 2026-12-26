@@ -2340,6 +2340,87 @@ kbd {
   gap: var(--space-2);
 }
 
+/* The approval flow (P43): a member's "My draft" indicator in the top bar, the admin's link to
+   the review screen, and that screen (laid out like the members screen). */
+.my-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.my-draft__text {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.my-draft__note {
+  font-style: italic;
+}
+.top-bar__link {
+  text-decoration: none;
+}
+.draft-review__open {
+  font-weight: 600;
+}
+.draft-review__open[aria-pressed='true'] {
+  border-color: var(--color-accent);
+}
+.draft-review__decided {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-accent);
+  border-radius: var(--radius-large);
+  background: var(--color-surface);
+}
+.draft-review__conflicts {
+  justify-self: stretch;
+}
+.draft-review__conflict {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.draft-review__conflict + .draft-review__conflict {
+  border-top: 1px solid var(--color-border);
+}
+.draft-review__place {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.draft-review__values {
+  margin: 0;
+  padding-left: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.draft-review__value {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.draft-review__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.draft-review__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.draft-review__choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.draft-review__diff,
+.draft-review__note {
+  justify-self: stretch;
+}
+
 /* The page of an invitation link (P39). */
 .invitation-page {
   display: grid;

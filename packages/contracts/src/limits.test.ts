@@ -129,6 +129,9 @@ describe('limits', () => {
         'maxChangesPerDraft',
         'maxSnapshotsPerWorkbook',
         'maxOperationLogEntriesListed',
+        'maxDraftNoteLength',
+        'maxDraftsListed',
+        'maxMergeLogEntries',
       ].sort(),
     );
   });

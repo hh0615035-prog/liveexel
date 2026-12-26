@@ -27,6 +27,7 @@ import { CellSettings } from './settings.js';
 import { CellStyle } from './style.js';
 import { CellValue } from './values.js';
 import { Operation } from './operation.js';
+import { DraftSummary, MergeConflict, MergeResolution } from './review.js';
 import { Cell, Column, MergedRange, Row, Table, Workbook } from './workbook.js';
 
 /**
@@ -74,6 +75,9 @@ export const jsonSchemas = {
   Change: z.toJSONSchema(Change),
   Snapshot: z.toJSONSchema(Snapshot),
   OperationLogEntry: z.toJSONSchema(OperationLogEntry),
+  DraftSummary: z.toJSONSchema(DraftSummary),
+  MergeResolution: z.toJSONSchema(MergeResolution),
+  MergeConflict: z.toJSONSchema(MergeConflict),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

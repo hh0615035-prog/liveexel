@@ -31,10 +31,17 @@ export const isPublicViewPath = (pathname: string): boolean =>
 /** The path of one server workbook. */
 export const workbookPath = (id: string): string => `${WORKBOOKS_PREFIX}${encodeURIComponent(id)}`;
 
+const DRAFTS_SUFFIX = '/drafts';
+
+/** The path of a server workbook's draft review screen (admins, P43). */
+export const draftsPath = (id: string): string => `${workbookPath(id)}${DRAFTS_SUFFIX}`;
+
 /** A page when the app works with a server. */
 export type ServerPage =
   | { readonly kind: 'list' }
   | { readonly kind: 'workbook'; readonly id: string }
+  /** The submitted drafts of a workbook, for admins to review (P43). */
+  | { readonly kind: 'drafts'; readonly id: string }
   | { readonly kind: 'secrets' }
   | { readonly kind: 'members' }
   /** An invitation link (P39); its token is in the fragment, read at start. */
@@ -58,8 +65,10 @@ export const serverPageOf = (pathname: string): ServerPage => {
   if (path === INVITATION_PATH) return { kind: 'invitation' };
   if (path.startsWith(WORKBOOKS_PREFIX)) {
     const segment = path.slice(WORKBOOKS_PREFIX.length);
-    const id = segment.includes('/') ? undefined : decoded(segment);
-    if (id !== undefined && id !== '') return { kind: 'workbook', id };
+    const drafts = segment.endsWith(DRAFTS_SUFFIX);
+    const idPart = drafts ? segment.slice(0, -DRAFTS_SUFFIX.length) : segment;
+    const id = idPart.includes('/') ? undefined : decoded(idPart);
+    if (id !== undefined && id !== '') return { kind: drafts ? 'drafts' : 'workbook', id };
   }
   return { kind: 'list' };
 };

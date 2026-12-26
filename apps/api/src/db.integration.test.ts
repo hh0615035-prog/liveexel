@@ -8,6 +8,10 @@ import {
   CreatedPublicLink,
   CreatedWebhook,
   CreatedWorkbook,
+  DraftDecision,
+  DraftList,
+  DraftReview,
+  DraftSummary,
   EmailUnsubscribed,
   InvitationList,
   InvitationSummary,
@@ -560,6 +564,143 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     const overtaken = await view(max);
     expect(quantityOf(overtaken)).toEqual({ type: 'number', value: '4' });
     expect(overtaken.draft).toMatchObject({ changes: 1, skipped: ['dr-op-1'] });
+  });
+
+  it('approval: submit, review a conflict, approve in one revision with the author, reject, IDOR', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('ap-ada'), 'Ada');
+    const ws = ada.info.workspace.id;
+    const eve = await devSignIn(api, email('ap-eve'));
+    for (const [who, role] of [
+      ['ap-max', 'member'],
+      ['ap-mia', 'member'],
+    ] as const) {
+      const userId = devUserId(email(who));
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name) VALUES (${userId}, ${email(who)}, ${who})`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES (${ws}, ${userId}, ${role})`);
+    }
+    const max = await devSignIn(api, email('ap-max'));
+    const mia = await devSignIn(api, email('ap-mia'));
+    const created = await ada.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'ap-create-0000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await created.json()).data;
+    const quantity = (opId: string, row: number, from: string, to: string) => ({
+      id: opId,
+      at: '2026-01-01T00:00:00Z',
+      kind: 'setCellValue',
+      cell: {
+        tableId: 'order',
+        cellId: `order-quantity-${String(row)}`,
+        rowId: `order-r${String(row)}`,
+        columnId: 'order-quantity',
+      },
+      presence: 'existing',
+      from: { type: 'number', value: from },
+      to: { type: 'number', value: to },
+    });
+    const post = (who: typeof ada, path: string, body: unknown, key: string) =>
+      who.request(`/workbooks/${id}${path}`, jsonMutation('POST', body, key));
+
+    // Max changes quantities 1 and 2 and submits; Mia changes quantity 3 and submits.
+    const ops = {
+      baseRevision: 0,
+      operations: [quantity('ap-1', 1, '2', '9'), quantity('ap-2', 2, '1', '5')],
+    };
+    expect((await post(max, '/operations', ops, 'ap-ops-max-00001')).status).toBe(200);
+    const maxDraft = successEnvelope(DraftSummary).parse(
+      await (await post(max, '/draft/submit', { name: 'Max fixes' }, 'ap-sub-max-00001')).json(),
+    ).data;
+    expect(maxDraft).toMatchObject({ status: 'submitted', authorName: 'ap-max', changes: 2 });
+    const miaOps = { baseRevision: 0, operations: [quantity('ap-3', 3, '3', '6')] };
+    expect((await post(mia, '/operations', miaOps, 'ap-ops-mia-00001')).status).toBe(200);
+    const miaDraft = successEnvelope(DraftSummary).parse(
+      await (await post(mia, '/draft/submit', { name: 'Cake' }, 'ap-sub-mia-00001')).json(),
+    ).data;
+
+    // Ada changes quantity 1 on main after both drafts started.
+    const adaOps = { baseRevision: 0, operations: [quantity('ap-4', 1, '2', '4')] };
+    expect((await post(ada, '/operations', adaOps, 'ap-ops-ada-00001')).status).toBe(200);
+
+    const list = successEnvelope(DraftList).parse(
+      await (await ada.request(`/workbooks/${id}/drafts`)).json(),
+    ).data;
+    expect(list.drafts.map((d) => d.branchId)).toEqual([maxDraft.branchId, miaDraft.branchId]);
+    expect((await max.request(`/workbooks/${id}/drafts`)).status).toBe(403);
+    expect((await eve.request(`/workbooks/${id}/drafts/${maxDraft.branchId}`)).status).toBe(404);
+
+    const review = successEnvelope(DraftReview).parse(
+      await (await ada.request(`/workbooks/${id}/drafts/${maxDraft.branchId}`)).json(),
+    ).data;
+    expect(review.conflicts.map((c) => [c.key, c.reason, c.operations])).toEqual([
+      ['cell:order:order-r1:order-quantity', 'changedOnMain', ['ap-1']],
+    ]);
+    const approve = (resolutions: unknown[], key: string) =>
+      post(
+        ada,
+        `/drafts/${maxDraft.branchId}/approve`,
+        { baseRevision: 1, resolutions, note: 'ok' },
+        key,
+      );
+    expect((await approve([], 'ap-approve-00001')).status).toBe(409);
+    const approved = await approve(
+      [{ key: 'cell:order:order-r1:order-quantity', choice: 'draft' }],
+      'ap-approve-00002',
+    );
+    expect(approved.status).toBe(200);
+    expect(successEnvelope(DraftDecision).parse(await approved.json()).data.revision).toBe(2);
+
+    // One new revision with both Changes, logged with Max as author and the draft's name.
+    expect(
+      await db.query(sql`
+        SELECT revision, seq, operation->>'id' AS op, author_id, author_name, branch_id, branch_name
+        FROM operations_log WHERE workspace_id = ${ws} AND workbook_id = ${id} AND revision = 2
+        ORDER BY seq`),
+    ).toEqual(
+      ['ap-1', 'ap-2'].map((op, seq) => ({
+        revision: 2,
+        seq,
+        op,
+        author_id: max.info.user.id,
+        author_name: 'ap-max',
+        branch_id: maxDraft.branchId,
+        branch_name: 'Max fixes',
+      })),
+    );
+    expect(
+      await db.query(sql`
+        SELECT status, decided_by, note, merged_revision FROM branches
+        WHERE workspace_id = ${ws} AND id = ${maxDraft.branchId}`),
+    ).toEqual([
+      { status: 'approved', decided_by: ada.info.user.id, note: 'ok', merged_revision: 2 },
+    ]);
+
+    // Rejecting Mia's draft leaves main and every other draft as they are.
+    const rejected = await post(
+      ada,
+      `/drafts/${miaDraft.branchId}/reject`,
+      { note: 'no' },
+      'ap-reject-000000001',
+    );
+    expect(rejected.status).toBe(200);
+    expect(
+      await db.query(sql`
+        SELECT id, status FROM branches WHERE workspace_id = ${ws} AND workbook_id = ${id}
+        ORDER BY id`),
+    ).toEqual(
+      [
+        { id: maxDraft.branchId, status: 'approved' },
+        { id: miaDraft.branchId, status: 'rejected' },
+      ].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    );
+    expect(await db.query(sql`SELECT revision FROM workbooks WHERE id = ${id}`)).toEqual([
+      { revision: 2 },
+    ]);
+    const again = await post(ada, `/drafts/${miaDraft.branchId}/reject`, {}, 'ap-reject-000000002');
+    expect((await errorOf(again)).message).toBe('errors.draft.notSubmitted');
   });
 
   it('secrets: stored encrypted, metadata only in responses, logged, IDOR', async () => {

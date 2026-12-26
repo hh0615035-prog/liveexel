@@ -1761,6 +1761,135 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       const [summary] = await snapshots().listSnapshots(alice, base.id);
       expect(summary).toMatchObject({ id, name: 'Kept', createdBy: null });
     });
+
+    it('submits a member draft, lists it to admins only and rejects only that draft', async () => {
+      const base = await stored();
+      expect(await drafts().submitDraft(dave, base.id, 'Nothing yet')).toEqual({
+        status: 'no_draft',
+      });
+      const appended = await append(dave, base.id, 0, [op('test-s-1', 'A')]);
+      if (appended.status !== 'appended') throw new Error('not appended');
+      for (const who of [alice, carol, { ...carol, role: 'member' as const }]) {
+        expect((await drafts().submitDraft(who, base.id, 'X')).status).toBe('forbidden');
+      }
+      expect(await drafts().submitDraft({ ...forged, role: 'member' }, base.id, 'X')).toEqual({
+        status: 'not_found',
+      });
+      const submitted = await drafts().submitDraft(dave, base.id, 'New prices');
+      expect(submitted).toMatchObject({
+        status: 'submitted',
+        draft: {
+          branchId: appended.branch.id,
+          name: 'New prices',
+          authorId: dave.userId,
+          authorName: 'Dave',
+          status: 'submitted',
+          changes: 1,
+          decidedAt: null,
+        },
+      });
+      // Dave keeps editing: a new open draft; a second submission waits for the first decision.
+      expect((await append(dave, base.id, 0, [op('test-s-2', 'B')])).status).toBe('appended');
+      expect(await drafts().submitDraft(dave, base.id, 'More')).toEqual({
+        status: 'already_submitted',
+      });
+      const mine = await drafts().loadAuthorDrafts(dave, base.id);
+      expect(mine.submitted?.changes.map((c) => c.operation.id)).toEqual(['test-s-1']);
+      expect(mine.open?.changes.map((c) => c.operation.id)).toEqual(['test-s-2']);
+      expect(await drafts().loadAuthorDrafts(alice, base.id)).toEqual({
+        submitted: null,
+        open: null,
+      });
+
+      expect((await drafts().listSubmittedDrafts(alice, base.id)).map((d) => d.name)).toEqual([
+        'New prices',
+      ]);
+      for (const who of [dave, carol, demoted, forged]) {
+        expect(await drafts().listSubmittedDrafts(who, base.id)).toEqual([]);
+        expect(await drafts().loadSubmittedDraft(who, base.id, appended.branch.id)).toBeNull();
+      }
+      const review = await drafts().loadSubmittedDraft(alice, base.id, appended.branch.id);
+      expect(review?.changes.map((c) => c.operation.id)).toEqual(['test-s-1']);
+
+      expect(await drafts().rejectDraft(dave, base.id, appended.branch.id, null)).toEqual({
+        status: 'forbidden',
+      });
+      expect(await drafts().rejectDraft(demoted, base.id, appended.branch.id, null)).toEqual({
+        status: 'forbidden',
+      });
+      expect(
+        await drafts().rejectDraft(alice, base.id, BranchId.parse('test-br-none'), null),
+      ).toEqual({ status: 'not_found' });
+      const rejected = await drafts().rejectDraft(alice, base.id, appended.branch.id, 'Not now');
+      expect(rejected).toMatchObject({
+        status: 'rejected',
+        draft: { status: 'rejected', note: 'Not now', mergedRevision: null },
+      });
+      expect(await drafts().rejectDraft(alice, base.id, appended.branch.id, null)).toEqual({
+        status: 'not_submitted',
+      });
+      // Only that draft changed: Dave's open draft is still there, and he can submit it now.
+      const after = await drafts().loadMyDrafts(dave, base.id);
+      expect(after?.lastDecision).toMatchObject({ status: 'rejected', note: 'Not now' });
+      expect(after?.open?.changes).toBe(1);
+      expect(after?.submitted).toBeNull();
+      expect(await drafts().loadMyDrafts({ ...forged, role: 'member' }, base.id)).toBeNull();
+      expect((await drafts().submitDraft(dave, base.id, 'More')).status).toBe('submitted');
+    });
+
+    it('merges a submitted draft with the save, logging its author and name', async () => {
+      const base = await stored();
+      const appended = await append(dave, base.id, 0, [op('test-m-1', 'Tea')]);
+      if (appended.status !== 'appended') throw new Error('not appended');
+      await drafts().submitDraft(dave, base.id, 'Tea please');
+      const workbooks = createWorkbookRepository(db);
+      const next = { ...withCellValue(base, 'prices-item-1', text('Tea')), revision: 1 };
+      const merge = { branchId: appended.branch.id, note: 'Thanks' };
+      const operations = [op('test-m-1', 'Tea')];
+      expect(
+        await workbooks.saveWorkbookParts(alice, base, next, { operations, merge }),
+      ).toMatchObject({ status: 'saved', revision: 1 });
+      expect(await log().listOperationLog(alice, base.id)).toEqual([
+        expect.objectContaining({
+          revision: 1,
+          authorId: dave.userId,
+          authorName: 'Dave',
+          branchId: appended.branch.id,
+          branchName: 'Tea please',
+        }),
+      ]);
+      expect((await drafts().loadMyDrafts(dave, base.id))?.lastDecision).toMatchObject({
+        status: 'approved',
+        note: 'Thanks',
+        mergedRevision: 1,
+      });
+      expect(await log().loadOperationsSince(alice, base.id, 0)).toEqual({
+        status: 'listed',
+        operations,
+      });
+      expect(await log().loadOperationsSince(alice, base.id, 1)).toEqual({
+        status: 'listed',
+        operations: [],
+      });
+
+      // Decided already: a second merge writes nothing, not even the revision.
+      const again = { ...withCellValue(next, 'prices-item-1', text('Milk')), revision: 2 };
+      expect(await workbooks.saveWorkbookParts(alice, next, again, { operations, merge })).toEqual({
+        status: 'draft_changed',
+      });
+      expect((await workbooks.loadWorkbook(alice, base.id))?.revision).toBe(1);
+
+      // An admin's direct change is logged with the admin's name and no draft.
+      const direct = { ...withCellValue(next, 'prices-item-1', text('Milk')), revision: 2 };
+      await workbooks.saveWorkbookParts(alice, next, direct, {
+        operations: [op('test-m-2', 'Milk')],
+      });
+      expect((await log().listOperationLog(alice, base.id, 1))[0]).toMatchObject({
+        authorId: alice.userId,
+        branchId: null,
+        branchName: null,
+      });
+    });
   });
 
   describe('invitations', () => {
@@ -2832,8 +2961,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(26);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(26);
+      expect(reverted).toHaveLength(27);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(27);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

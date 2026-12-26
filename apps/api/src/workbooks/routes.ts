@@ -11,6 +11,7 @@ import {
   newId,
   secretRefsOfWorkbook,
   stripWorkbookSecretRefs,
+  type Change,
   type CreatedWorkbook,
   type DraftOverlayInfo,
   type DeletedWorkbook,
@@ -29,6 +30,8 @@ import {
   hasRole,
   type Actor,
   type AppendDraftResult,
+  type AuthorDrafts,
+  type OpenDraft,
   type CellRunUpdate,
   type SaveWorkbookResult,
 } from '@livetables/server-core';
@@ -60,13 +63,13 @@ export interface WorkbookRouteDeps {
 }
 
 /** Plain JSON copy of engine data (typed errors, cycle paths) for an error envelope's details. */
-const jsonDetails = (details: Readonly<Record<string, unknown>>): ErrorDetails => {
+export const jsonDetails = (details: Readonly<Record<string, unknown>>): ErrorDetails => {
   const copy: unknown = JSON.parse(JSON.stringify(details));
   return ErrorDetails.parse(copy);
 };
 
 /** The run state a save records for the live cells the server recomputed. */
-const runUpdates = (runs: readonly LiveCellRun[]): CellRunUpdate[] =>
+export const runUpdates = (runs: readonly LiveCellRun[]): CellRunUpdate[] =>
   runs.map((run) =>
     run.errors === undefined
       ? { tableId: run.tableId, cellId: run.cellId, requestRun: run.requestRun }
@@ -79,7 +82,7 @@ const runUpdates = (runs: readonly LiveCellRun[]): CellRunUpdate[] =>
   );
 
 /** The error response for a refused change. */
-const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome => {
+export const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome => {
   switch (problem.kind) {
     case 'operation':
       return failure(
@@ -108,6 +111,36 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
 };
 
 /**
+ * The secretRefs `next` adds to `loaded` that are not secrets of the actor's workspace. Refs
+ * already stored were checked when they were added; one whose secret was deleted since does not
+ * block other edits (the block reports it when it runs).
+ */
+export const unknownSecretRefs = async (
+  secrets: WorkbookRouteDeps['secrets'],
+  actor: Actor,
+  loaded: Workbook,
+  next: Workbook,
+) => {
+  const before = new Set(secretRefsOfWorkbook(loaded));
+  const added = secretRefsOfWorkbook(next).filter((ref) => !before.has(ref));
+  return added.length === 0 ? [] : secrets.missingSecretRefs(actor, added);
+};
+
+/** The Changes a draft author's view applies to main: their submitted draft, then their open one. */
+const authorChanges = (drafts: AuthorDrafts): Change[] => [
+  ...(drafts.submitted?.changes ?? []),
+  ...(drafts.open?.changes ?? []),
+];
+
+/** What the view tells about one of the author's drafts. */
+const overlayInfo = (draft: OpenDraft, skipped: ReadonlySet<string>): DraftOverlayInfo => ({
+  branchId: draft.branch.id,
+  baseRevision: draft.branch.baseRevision,
+  changes: draft.changes.length,
+  skipped: draft.changes.map((change) => change.operation.id).filter((id) => skipped.has(id)),
+});
+
+/**
  * Workbooks of the signed-in workspace:
  * - GET /workbooks: the list, by name (any role).
  * - POST /workbooks: stores a full workbook (also used by import) of any data format version up
@@ -116,8 +149,9 @@ const problemOutcome = (c: Context<AppEnv>, problem: WorkbookProblem): Outcome =
  *   Its secretRefs are removed first (stripSecretRefs): a workbook from outside must never point
  *   at this workspace's secrets; an admin picks them again.
  * - GET /workbooks/:id: the workbook, upgraded to the current data format (any role). A member
- *   with an open draft gets main with the draft applied (draftView) and `draft` describing it;
- *   everyone else, and a member without a draft, gets main (P41).
+ *   with drafts gets main with their submitted draft, then their open draft, applied (draftView;
+ *   P43), with `submitted` and `draft` describing them; everyone else, and a member without a
+ *   draft, gets main (P41).
  * - GET /workbooks/:id/values?since=N: the values and errors of the live cells that changed
  *   after values version N (worker runs and server recomputes), with the current values version
  *   to ask with next time (any role). No cells when nothing changed.
@@ -144,17 +178,6 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
   const workbookIdOf = (c: Context<AppEnv>): WorkbookId | null => {
     const parsed = WorkbookId.safeParse(c.req.param('id'));
     return parsed.success ? parsed.data : null;
-  };
-
-  /**
-   * The secretRefs `next` adds to `loaded` that are not secrets of the actor's workspace. Refs
-   * already stored were checked when they were added; one whose secret was deleted since does
-   * not block other edits (the block reports it when it runs).
-   */
-  const unknownSecretRefs = async (actor: Actor, loaded: Workbook, next: Workbook) => {
-    const before = new Set(secretRefsOfWorkbook(loaded));
-    const added = secretRefsOfWorkbook(next).filter((ref) => !before.has(ref));
-    return added.length === 0 ? [] : deps.secrets.missingSecretRefs(actor, added);
   };
 
   app.get('/workbooks', guards.requireRole(ANY_ROLE), async (c) => {
@@ -208,19 +231,20 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
     const actor = c.get('actor');
     const workbook = await store.loadWorkbook(actor, id);
     if (workbook === null) return errorResponse(c, 'NOT_FOUND', 'errors.workbook.notFound');
-    const draft = hasRole(actor, DRAFT_ROLES) ? await store.loadOpenDraft(actor, id) : null;
-    if (draft === null) {
+    const drafts = hasRole(actor, DRAFT_ROLES)
+      ? await store.loadAuthorDrafts(actor, id)
+      : { submitted: null, open: null };
+    if (drafts.submitted === null && drafts.open === null) {
       const detail: WorkbookDetail = { workbook };
       return successResponse(c, detail);
     }
-    const view = draftView(workbook, draft.changes, deps);
-    const info: DraftOverlayInfo = {
-      branchId: draft.branch.id,
-      baseRevision: draft.branch.baseRevision,
-      changes: draft.changes.length,
-      skipped: [...view.skipped],
+    const view = draftView(workbook, authorChanges(drafts), deps);
+    const skipped = new Set<string>(view.skipped);
+    const detail: WorkbookDetail = {
+      workbook: view.workbook,
+      ...(drafts.open === null ? {} : { draft: overlayInfo(drafts.open, skipped) }),
+      ...(drafts.submitted === null ? {} : { submitted: overlayInfo(drafts.submitted, skipped) }),
     };
-    const detail: WorkbookDetail = { workbook: view.workbook, draft: info };
     return successResponse(c, detail);
   });
 
@@ -256,8 +280,8 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
   );
 
   /**
-   * A member's batch: checked on their view (main with their open draft) like an admin's batch
-   * on main, then stored as Changes on the draft. Another append of the same member meanwhile
+   * A member's batch: checked on their view (main with their submitted, then open draft) like an
+   * admin's batch on main, then stored as Changes on the open draft. Another append of the same member meanwhile
    * (the draft changed) is answered by building the view again.
    */
   const saveToDraft = async (
@@ -277,18 +301,18 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
           revision: main.revision,
         });
       }
-      const draft = await store.loadOpenDraft(actor, id);
-      const changes = draft?.changes ?? [];
+      const drafts = await store.loadAuthorDrafts(actor, id);
+      const changes = drafts.open?.changes ?? [];
       if (changes.length + body.operations.length > maxChangesPerDraft) {
         return failure(c, 'VALIDATION', 'errors.workbook.limitExceeded', {
           limit: 'maxChangesPerDraft',
           max: maxChangesPerDraft,
         });
       }
-      const view = draftView(main, changes, deps).workbook;
+      const view = draftView(main, authorChanges(drafts), deps).workbook;
       const computed = applyBatch(view, body.operations, deps);
       if (!computed.ok) return problemOutcome(c, computed.problem);
-      const unknown = await unknownSecretRefs(actor, view, computed.workbook);
+      const unknown = await unknownSecretRefs(deps.secrets, actor, view, computed.workbook);
       if (unknown.length > 0) {
         return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
           secretRefs: unknown,
@@ -355,7 +379,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
         const computed = applyBatch(loaded, body.operations, deps);
         if (!computed.ok) return problemOutcome(c, computed.problem);
         const next: Workbook = { ...computed.workbook, revision: loaded.revision + 1 };
-        const unknown = await unknownSecretRefs(actor, loaded, next);
+        const unknown = await unknownSecretRefs(deps.secrets, actor, loaded, next);
         if (unknown.length > 0) {
           return failure(c, 'VALIDATION', 'errors.workbook.unknownSecretRef', {
             secretRefs: unknown,
@@ -384,6 +408,9 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
           return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
             revision: body.baseRevision,
           });
+        case 'draft_changed':
+          // Only a merge (P43) is answered so; this save merges nothing.
+          throw new Error('a save without a merge reported a draft change');
         case 'forbidden':
           return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
         case 'not_found':

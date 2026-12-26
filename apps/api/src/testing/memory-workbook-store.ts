@@ -1,19 +1,25 @@
 // Test support only (excluded from the build): an in-memory WorkbookStore with the same rules as
 // the server-core repositories (workspace ownership, admin-only writes, soft delete, optimistic
 // concurrency, values versions and the run state of live cells, Idempotency-Keys per user and
-// workspace), members' open drafts and the operations log (P41), which db.integration.test.ts
+// workspace), members' drafts and the operations log (P41), the approval flow (P43), which
+// db.integration.test.ts
 // checks against PostgreSQL. Membership and blocking are left to the session guard here. Worker
 // runs (failure counts) are not simulated.
 import {
   CellErrorCode,
   maxChangesPerDraft,
+  maxDraftsListed,
+  maxMergeLogEntries,
   type Branch,
+  type BranchId,
   type Change,
   type CellId,
   type CellValue,
+  type DraftSummary,
   type IdempotencyKey,
   type OperationLogEntry,
   type ServerCellState,
+  type UserId,
   type Workbook,
   type WorkbookId,
 } from '@livetables/contracts';
@@ -113,11 +119,26 @@ export interface StoredDraft {
   changes: Change[];
 }
 
+/** A draft once submitted (P43): waiting for review, or decided. */
+export interface StoredReview extends StoredDraft {
+  workspaceId: Actor['workspaceId'];
+  name: string;
+  submittedAt: string;
+  decidedAt: string | null;
+  note: string | null;
+  mergedRevision: number | null;
+}
+
 export const createMemoryWorkbookStore = (now: () => number) => {
   const workbooks = new Map<WorkbookId, StoredWorkbook>();
   const keys = new Map<string, StoredKey>();
   /** Open drafts by workspace, workbook and author. */
   const drafts = new Map<string, StoredDraft>();
+  /** Submitted and decided drafts by branch ID (P43). */
+  const reviews = new Map<BranchId, StoredReview>();
+  /** Display names of users (the users table); a user without one is shown by their ID. */
+  const names = new Map<UserId, string>();
+  const nameOf = (id: UserId) => names.get(id) ?? id;
   /** The operations log, in the order the saves happened. */
   const log: OperationLogEntry[] = [];
   /**
@@ -139,6 +160,37 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       ? stored
       : undefined;
   };
+  const summaryOf = (draft: StoredDraft | StoredReview): DraftSummary => {
+    const review = 'submittedAt' in draft ? draft : null;
+    return {
+      branchId: draft.branch.id,
+      workbookId: draft.branch.workbookId,
+      name: review?.name ?? null,
+      authorId: draft.branch.authorId,
+      authorName: nameOf(draft.branch.authorId),
+      status: draft.branch.status,
+      baseRevision: draft.branch.baseRevision,
+      changes: draft.changes.length,
+      createdAt: draft.branch.createdAt,
+      submittedAt: review?.submittedAt ?? null,
+      decidedAt: review?.decidedAt ?? null,
+      note: review?.note ?? null,
+      mergedRevision: review?.mergedRevision ?? null,
+    };
+  };
+  /** The drafts of a workbook of the actor's workspace once submitted, in submission order. */
+  const reviewsOf = (actor: Actor, id: WorkbookId): StoredReview[] =>
+    [...reviews.values()]
+      .filter((r) => r.workspaceId === actor.workspaceId && r.branch.workbookId === id)
+      .sort(
+        (a, b) =>
+          a.submittedAt.localeCompare(b.submittedAt) || a.branch.id.localeCompare(b.branch.id),
+      );
+  const submittedOf = (actor: Actor, id: WorkbookId, author: UserId) =>
+    reviewsOf(actor, id).find(
+      (r) => r.branch.authorId === author && r.branch.status === 'submitted',
+    );
+
   const keyOf = (actor: Actor, key: IdempotencyKey) =>
     `${actor.workspaceId}\u0000${actor.userId}\u0000${key}`;
 
@@ -219,8 +271,23 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       if (operations.length > 0 && next.revision !== previous.revision + 1) {
         throw new RangeError('logged operations need a new revision');
       }
+      const merge = options.merge ?? null;
+      if (merge !== null && operations.length === 0) {
+        throw new RangeError('a merge logs the operations it applies');
+      }
       if (!hasRole(actor, ADMIN_ROLES)) return Promise.resolve({ status: 'forbidden' });
       hooks.beforeSave?.();
+      let merged: StoredReview | undefined;
+      if (merge !== null) {
+        merged = reviews.get(merge.branchId);
+        if (
+          merged?.workspaceId !== actor.workspaceId ||
+          merged.branch.workbookId !== next.id ||
+          merged.branch.status !== 'submitted'
+        ) {
+          return Promise.resolve({ status: 'draft_changed' });
+        }
+      }
       const stored = visible(actor, next.id);
       if (stored === undefined) return Promise.resolve({ status: 'not_found' });
       if (stored.workbook.revision !== previous.revision) {
@@ -233,16 +300,27 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       stored.updatedAt = new Date(now());
       const valuesVersion = recordValues(stored, previous, next, options.cells ?? []);
       const appliedAt = new Date(now()).toISOString();
+      const author = merged?.branch.authorId ?? actor.userId;
       operations.forEach((operation, seq) => {
         log.push({
           workbookId: next.id,
           revision: next.revision,
           seq,
           operation: structuredClone(operation),
-          authorId: actor.userId,
+          authorId: author,
           appliedAt,
+          authorName: names.get(author) ?? null,
+          branchId: merged?.branch.id ?? null,
+          branchName: merged?.name ?? null,
         });
       });
+      if (merged !== undefined && merge !== null) {
+        merged.branch.status = 'approved';
+        merged.branch.updatedAt = appliedAt;
+        merged.decidedAt = appliedAt;
+        merged.note = merge.note;
+        merged.mergedRevision = next.revision;
+      }
       return Promise.resolve({
         status: 'saved',
         revision: next.revision,
@@ -313,6 +391,124 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       });
     },
 
+    loadAuthorDrafts: (actor, id) => {
+      if (visible(actor, id) === undefined) {
+        return Promise.resolve({ submitted: null, open: null });
+      }
+      const open = drafts.get(draftKey(actor, id));
+      const submitted = submittedOf(actor, id, actor.userId);
+      return Promise.resolve({
+        open: open === undefined ? null : structuredClone(open),
+        submitted:
+          submitted === undefined
+            ? null
+            : structuredClone({ branch: submitted.branch, changes: submitted.changes }),
+      });
+    },
+
+    loadMyDrafts: (actor, id) => {
+      if (visible(actor, id) === undefined) return Promise.resolve(null);
+      const open = drafts.get(draftKey(actor, id));
+      const submitted = submittedOf(actor, id, actor.userId);
+      const decided = reviewsOf(actor, id)
+        .filter((r) => r.branch.authorId === actor.userId && r.decidedAt !== null)
+        .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''));
+      const last = decided[0];
+      return Promise.resolve({
+        open: open === undefined ? null : summaryOf(open),
+        submitted: submitted === undefined ? null : summaryOf(submitted),
+        lastDecision: last === undefined ? null : summaryOf(last),
+      });
+    },
+
+    submitDraft: (actor, id, name) => {
+      if (!hasRole(actor, DRAFT_ROLES)) return Promise.resolve({ status: 'forbidden' });
+      if (visible(actor, id) === undefined) return Promise.resolve({ status: 'not_found' });
+      if (submittedOf(actor, id, actor.userId) !== undefined) {
+        return Promise.resolve({ status: 'already_submitted' });
+      }
+      const key = draftKey(actor, id);
+      const open = drafts.get(key);
+      if (open === undefined) return Promise.resolve({ status: 'no_draft' });
+      const at = new Date(now()).toISOString();
+      drafts.delete(key);
+      const review: StoredReview = {
+        branch: { ...open.branch, status: 'submitted', updatedAt: at },
+        changes: open.changes,
+        workspaceId: actor.workspaceId,
+        name,
+        submittedAt: at,
+        decidedAt: null,
+        note: null,
+        mergedRevision: null,
+      };
+      reviews.set(review.branch.id, review);
+      return Promise.resolve({ status: 'submitted', draft: summaryOf(review) });
+    },
+
+    listSubmittedDrafts: (actor, id) => {
+      if (!hasRole(actor, ADMIN_ROLES) || visible(actor, id) === undefined) {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve(
+        reviewsOf(actor, id)
+          .filter((r) => r.branch.status === 'submitted')
+          .slice(0, maxDraftsListed)
+          .map(summaryOf),
+      );
+    },
+
+    loadSubmittedDraft: (actor, id, branchId) => {
+      if (!hasRole(actor, ADMIN_ROLES) || visible(actor, id) === undefined) {
+        return Promise.resolve(null);
+      }
+      const review = reviews.get(branchId);
+      if (
+        review?.workspaceId !== actor.workspaceId ||
+        review.branch.workbookId !== id ||
+        review.branch.status !== 'submitted'
+      ) {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve({
+        draft: summaryOf(review),
+        changes: structuredClone(review.changes),
+      });
+    },
+
+    rejectDraft: (actor, id, branchId, note) => {
+      if (!hasRole(actor, ADMIN_ROLES)) return Promise.resolve({ status: 'forbidden' });
+      if (visible(actor, id) === undefined) return Promise.resolve({ status: 'not_found' });
+      const review = reviews.get(branchId);
+      if (review?.workspaceId !== actor.workspaceId || review.branch.workbookId !== id) {
+        const open = [...drafts.entries()].some(
+          ([key, draft]) =>
+            draft.branch.id === branchId && key.startsWith(`${actor.workspaceId}\u0000${id}\u0000`),
+        );
+        return Promise.resolve({ status: open ? 'not_submitted' : 'not_found' });
+      }
+      if (review.branch.status !== 'submitted') return Promise.resolve({ status: 'not_submitted' });
+      const at = new Date(now()).toISOString();
+      review.branch.status = 'rejected';
+      review.branch.updatedAt = at;
+      review.decidedAt = at;
+      review.note = note;
+      return Promise.resolve({ status: 'rejected', draft: summaryOf(review) });
+    },
+
+    loadOperationsSince: (actor, id, afterRevision) => {
+      if (visible(actor, id) === undefined)
+        return Promise.resolve({ status: 'listed', operations: [] });
+      const since = log.filter(
+        (entry) => entry.workbookId === id && entry.revision > afterRevision,
+      );
+      if (since.length > maxMergeLogEntries) return Promise.resolve({ status: 'too_many' });
+      return Promise.resolve({
+        status: 'listed',
+        operations: since.map((entry) => structuredClone(entry.operation)),
+      });
+    },
+
     claimIdempotencyKey: (actor, key, requestHash) => {
       const id = keyOf(actor, key);
       const found = keys.get(id);
@@ -353,5 +549,9 @@ export const createMemoryWorkbookStore = (now: () => number) => {
     drafts,
     /** The operations log (for assertions). */
     log,
+    /** Submitted and decided drafts by branch ID (for assertions). */
+    reviews,
+    /** Display names of users, as the users table has them (set by tests). */
+    names,
   };
 };

@@ -427,3 +427,17 @@ export const maxSnapshotsPerWorkbook = 100;
 
 /** Most operations log entries one read returns, oldest first. */
 export const maxOperationLogEntriesListed = 1_000;
+
+// The approval flow (P43).
+
+/** Longest note an admin may give with a decision on a draft. */
+export const maxDraftNoteLength = 1000;
+
+/** Most submitted drafts one list returns, oldest first. */
+export const maxDraftsListed = 100;
+
+/**
+ * Most operations main may have gained since a draft's base revision for the draft to be merged
+ * (each is checked for conflicts); an older draft is refused and its author starts again.
+ */
+export const maxMergeLogEntries = 10_000;

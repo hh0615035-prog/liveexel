@@ -1,14 +1,17 @@
 import {
   AskWorkbookRequest,
+  GenerateSchemaRequest,
   UpdateAiSettingsRequest,
   WorkbookId,
   type AiAnswer,
+  type GeneratedSchema,
   type AiSettings,
   type AiUsage,
 } from '@livetables/contracts';
 import {
   ADMIN_ROLES,
   ANY_ROLE,
+  WRITER_ROLES,
   usageDayOf,
   type SecurityLogRepository,
 } from '@livetables/server-core';
@@ -29,6 +32,7 @@ import type { WorkbookStore } from '../workbooks/store.js';
 import { buildWorkbookContext } from './context.js';
 import type { AiGateway } from './gateway.js';
 import { explainWorkbookPrompt } from './prompt.js';
+import { generateSchema, targetSiteOf } from './schema-generation.js';
 import type { AiStore } from './store.js';
 
 export interface AiRouteDeps {
@@ -52,6 +56,10 @@ export interface AiRouteDeps {
  *   Idempotency-Key required; logged to security_log).
  * - POST /workbooks/:id/ai/explain: answers a question about the workbook's structure (any role
  *   that can read it; Idempotency-Key required, so a retry never spends tokens twice).
+ * - POST /workbooks/:id/ai/schema (P46): writes a cell schema from a description, checked with
+ *   the contracts and the engine and repaired at most maxAiSchemaRepairs times (admins and
+ *   members, who can edit; Idempotency-Key required). Never applied here: the editor previews it
+ *   and applies it only when the member confirms, as a setCellSchema operation.
  */
 export const registerAiRoutes = (app: Hono<AppEnv>, deps: AiRouteDeps) => {
   const { store, guards } = deps;
@@ -126,6 +134,46 @@ export const registerAiRoutes = (app: Hono<AppEnv>, deps: AiRouteDeps) => {
             truncated: result.truncated,
             tokens: result.tokens,
           };
+          return success(c, data);
+        }
+      }
+    }),
+  );
+
+  app.post('/workbooks/:id/ai/schema', guards.requireRole(WRITER_ROLES), aiEnabled, (c) =>
+    runIdempotent(c, deps.idempotency, async (raw) => {
+      const gateway = deps.gateway;
+      if (gateway === null) return failure(c, 'NOT_FOUND', 'errors.ai.disabled');
+      const id = WorkbookId.safeParse(c.req.param('id'));
+      const body = parseJsonBody(c, raw, GenerateSchemaRequest);
+      if (!id.success || body === null) return failure(c, 'VALIDATION', 'errors.validation');
+      const actor = c.get('actor');
+      const workbook = await deps.workbooks.loadWorkbook(actor, id.data);
+      if (workbook === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
+      const site = targetSiteOf(workbook, body);
+      if (site === null) return failure(c, 'NOT_FOUND', 'errors.ai.cellNotFound');
+      const settings = await store.getAiSettings(actor);
+      if (settings === null) return failure(c, 'FORBIDDEN', 'errors.auth.forbidden');
+      const result = await generateSchema({
+        gateway,
+        actor,
+        requestId: c.get('requestId'),
+        workbook,
+        request: body,
+        site,
+        sampleValues: settings.includeSampleValues,
+        at: new Date(deps.now()).toISOString(),
+      });
+      switch (result.status) {
+        case 'cap_reached':
+          return failure(c, 'RATE_LIMITED', 'errors.ai.dailyCapReached');
+        case 'refused':
+          return failure(c, 'UPSTREAM_FAILED', 'errors.ai.refused');
+        case 'unavailable':
+          return failure(c, 'UPSTREAM_FAILED', 'errors.ai.unavailable');
+        case 'ok':
+        case 'failed': {
+          const data: GeneratedSchema = result;
           return success(c, data);
         }
       }

@@ -19,6 +19,7 @@ import { routeOf, serverPageOf } from './routes.js';
 import { ProxyTesterProvider } from './schema-editor/HttpTest.js';
 import { WebhooksApiProvider } from './webhooks/WebhookSection.js';
 import { HistoryApiProvider } from './history/CellHistoryDialog.js';
+import { AiApiProvider } from './schema-editor/AiSchemaPanel.js';
 import { HistoryPage } from './history/HistoryPage.js';
 import { SessionGate } from './session/SessionGate.js';
 import { SecretsPage } from './secrets/SecretsPage.js';
@@ -312,7 +313,9 @@ export function App({
               <ProxyTesterProvider value={session.proxy}>
                 <WebhooksApiProvider value={session.webhooks}>
                   <HistoryApiProvider value={session.history}>
-                    <SessionGate>{page}</SessionGate>
+                    <AiApiProvider value={session.ai}>
+                      <SessionGate>{page}</SessionGate>
+                    </AiApiProvider>
                   </HistoryApiProvider>
                 </WebhooksApiProvider>
               </ProxyTesterProvider>

@@ -19,4 +19,6 @@ export interface AiTaskConfig {
 export const AI_TASK_CONFIG: Readonly<Record<AiTask, AiTaskConfig>> = {
   /** Questions about a workbook's structure: plain-text answers. */
   explainWorkbook: { model: 'claude-opus-5-5', maxOutputTokens: 16_000, effort: 'medium' },
+  /** Cell schemas from a description (P46): one JSON object, checked and previewed. */
+  generateSchema: { model: 'claude-opus-5-5', maxOutputTokens: 16_000, effort: 'medium' },
 };

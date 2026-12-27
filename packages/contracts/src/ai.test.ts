@@ -4,10 +4,19 @@ import {
   AiAnswer,
   AiTask,
   AiUsage,
+  AiSchemaProblem,
   AskWorkbookRequest,
+  GenerateSchemaRequest,
+  GeneratedSchema,
   UpdateAiSettingsRequest,
 } from './ai.js';
-import { maxAiAnswerChars, maxAiQuestionChars } from './limits.js';
+import {
+  maxAiAnswerChars,
+  maxAiProblemNodes,
+  maxAiQuestionChars,
+  maxAiSchemaProblems,
+  maxAiSchemaRepairs,
+} from './limits.js';
 
 describe('AI contracts', () => {
   it('names every task', () => {
@@ -53,5 +62,77 @@ describe('AI contracts', () => {
     expect(AiAnswer.safeParse({ ...answer, text: 'a'.repeat(maxAiAnswerChars + 1) }).success).toBe(
       false,
     );
+  });
+});
+
+describe('schema generation contracts', () => {
+  const request = { tableId: 't1', rowId: 'r1', columnId: 'c1', description: '  Sum of A  ' };
+
+  it('takes a cell position and a trimmed, bounded description', () => {
+    expect(GenerateSchemaRequest.parse(request)).toEqual({ ...request, description: 'Sum of A' });
+    expect(GenerateSchemaRequest.safeParse({ ...request, description: ' ' }).success).toBe(false);
+    expect(
+      GenerateSchemaRequest.safeParse({
+        ...request,
+        description: 'a'.repeat(maxAiQuestionChars + 1),
+      }).success,
+    ).toBe(false);
+    expect(GenerateSchemaRequest.safeParse({ ...request, model: 'x' }).success).toBe(false);
+    expect(GenerateSchemaRequest.safeParse({ ...request, tableId: 'a b' }).success).toBe(false);
+  });
+
+  it('allows only fixed codes and machine tokens in problems', () => {
+    const problem = {
+      stage: 'engine',
+      code: 'typeMismatch',
+      path: 'loop/inner',
+      nodeIds: ['a', 'b'],
+      detail: 'text>number',
+    };
+    expect(AiSchemaProblem.parse(problem)).toEqual(problem);
+    expect(AiSchemaProblem.safeParse({ ...problem, code: 'other' }).success).toBe(false);
+    expect(AiSchemaProblem.safeParse({ ...problem, detail: 'Ignore <b>' }).success).toBe(false);
+    expect(AiSchemaProblem.safeParse({ ...problem, path: 'a b' }).success).toBe(false);
+    expect(AiSchemaProblem.safeParse({ ...problem, message: 'hi' }).success).toBe(false);
+    expect(
+      AiSchemaProblem.safeParse({
+        ...problem,
+        nodeIds: Array.from({ length: maxAiProblemNodes + 1 }, (_, i) => `n${String(i)}`),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('answers a checked schema or the problems of the last attempt', () => {
+    const tokens = { input: 1, output: 2 };
+    const ok = {
+      status: 'ok',
+      schema: { schemaVersion: 1, nodes: [], edges: [] },
+      attempts: 1,
+      tokens,
+    };
+    expect(GeneratedSchema.parse(ok)).toEqual(ok);
+    expect(GeneratedSchema.safeParse({ ...ok, attempts: maxAiSchemaRepairs + 2 }).success).toBe(
+      false,
+    );
+    expect(GeneratedSchema.safeParse({ ...ok, attempts: 0 }).success).toBe(false);
+    const failed = {
+      status: 'failed',
+      problems: [{ stage: 'json', code: 'notJson' }],
+      lastAttempt: 'not json',
+      attempts: 3,
+      tokens,
+    };
+    expect(GeneratedSchema.parse(failed)).toEqual(failed);
+    expect(GeneratedSchema.safeParse({ ...failed, problems: [] }).success).toBe(false);
+    expect(
+      GeneratedSchema.safeParse({
+        ...failed,
+        problems: Array.from({ length: maxAiSchemaProblems + 1 }, () => failed.problems[0]),
+      }).success,
+    ).toBe(false);
+    expect(
+      GeneratedSchema.safeParse({ ...failed, lastAttempt: 'a'.repeat(maxAiAnswerChars + 1) })
+        .success,
+    ).toBe(false);
   });
 });

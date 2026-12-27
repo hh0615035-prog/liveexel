@@ -6,7 +6,7 @@ import { maxAiAnswerChars, type AiTask, type RequestId } from '@livetables/contr
 import type { Logger } from '@livetables/logger';
 import { usageDayOf, type Actor } from '@livetables/server-core';
 import type { AiTaskConfig } from './config.js';
-import { SYSTEM_PROMPT } from './prompt.js';
+import { SYSTEM_PROMPTS } from './prompt.js';
 import { NO_USAGE, type AiProvider, type ProviderResult, type ProviderUsage } from './provider.js';
 import type { AiStore } from './store.js';
 
@@ -65,7 +65,7 @@ export const createAiGateway = (deps: AiGatewayDeps): AiGateway => {
       try {
         result = await deps.provider.complete({
           model: config.model,
-          system: SYSTEM_PROMPT,
+          system: SYSTEM_PROMPTS[task],
           prompt,
           maxOutputTokens: config.maxOutputTokens,
           effort: config.effort,

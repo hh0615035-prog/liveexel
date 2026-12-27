@@ -499,3 +499,20 @@ export const maxAiAnswerChars = 20_000;
 
 /** Named rows per table listed in the AI context (row labels are metadata); the count is always given. */
 export const maxAiRowNamesPerTable = 50;
+
+// Schema generation (P46): a cell schema written by the AI assistant from a description.
+
+/** Automatic repair attempts after a generated schema fails its checks (so at most 3 calls). */
+export const maxAiSchemaRepairs = 2;
+
+/** Most problems of a failed attempt returned to the member and fed back to the model. */
+export const maxAiSchemaProblems = 20;
+
+/** Most node IDs one problem lists (a long cycle is cut). */
+export const maxAiProblemNodes = 20;
+
+/** Longest location of a problem in a schema ("nodes.2.config.op"), in characters. */
+export const maxAiProblemPathChars = 200;
+
+/** Most existing cells listed for the model to reference (IDs, names and types, never values). */
+export const maxAiReferableCells = 300;

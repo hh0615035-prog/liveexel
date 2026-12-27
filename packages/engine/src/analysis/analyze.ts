@@ -22,7 +22,7 @@ import type { ChangeAnalysis, ChangeDiagnostic } from './types.js';
 type Cells = ReadonlyMap<CellId, CellEntry>;
 type Diagnostic<C extends ChangeDiagnostic['code']> = Extract<ChangeDiagnostic, { code: C }>;
 
-const NO_FINDINGS: SchemaFindings = { cycles: [], mismatches: [] };
+const NO_FINDINGS: SchemaFindings = { cycles: [], mismatches: [], errors: [] };
 
 /** The entry of a cell that exists (its row and column too), or undefined. */
 const live = (cells: Cells, id: CellId): CellEntry | undefined => {

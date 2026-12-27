@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import type { AiApi } from '../api/ai.js';
 import type { DraftsApi } from '../api/drafts.js';
 import type { HistoryApi } from '../api/history.js';
 import type { MembersApi } from '../api/members.js';
@@ -36,6 +37,8 @@ export interface SessionSetup {
   readonly drafts?: DraftsApi | undefined;
   /** Snapshots, rollback, the change history and cells' past values (P44). Absent with `workbooks`. */
   readonly history?: HistoryApi | undefined;
+  /** Schema generation by the AI assistant (P46): the schema editor's AI panel. Absent with `workbooks`. */
+  readonly ai?: AiApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

@@ -148,6 +148,11 @@ describe('limits', () => {
         'maxAiProviderResponseBytes',
         'maxAiAnswerChars',
         'maxAiRowNamesPerTable',
+        'maxAiSchemaRepairs',
+        'maxAiSchemaProblems',
+        'maxAiProblemNodes',
+        'maxAiProblemPathChars',
+        'maxAiReferableCells',
       ].sort(),
     );
   });
@@ -164,6 +169,10 @@ describe('limits', () => {
     expect(limits.maxAiSampleValueChars).toBeLessThan(limits.maxAiContextChars);
     expect(Number.isSafeInteger(limits.maxAiDailyTokenCap)).toBe(true);
     expect(limits.maxAiAnswerChars).toBeLessThan(limits.maxAiProviderResponseBytes);
+    // At most two automatic repairs: three model calls per generated schema.
+    expect(limits.maxAiSchemaRepairs).toBe(2);
+    expect(limits.maxAiSchemaProblems).toBeGreaterThan(0);
+    expect(limits.maxAiProblemNodes).toBeGreaterThan(0);
   });
 
   it('has positive integer ports in proxyAllowedPorts, 443 first', () => {

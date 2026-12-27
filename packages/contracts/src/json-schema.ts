@@ -29,7 +29,15 @@ import { CellValue } from './values.js';
 import { Operation } from './operation.js';
 import { DraftSummary, MergeConflict, MergeResolution } from './review.js';
 import { RevisionSummary, RollbackRequest } from './history.js';
-import { AiAnswer, AiUsage, AskWorkbookRequest, UpdateAiSettingsRequest } from './ai.js';
+import {
+  AiAnswer,
+  AiSchemaProblem,
+  AiUsage,
+  AskWorkbookRequest,
+  GenerateSchemaRequest,
+  GeneratedSchema,
+  UpdateAiSettingsRequest,
+} from './ai.js';
 import { Cell, Column, MergedRange, Row, Table, Workbook } from './workbook.js';
 
 /**
@@ -86,6 +94,9 @@ export const jsonSchemas = {
   AiUsage: z.toJSONSchema(AiUsage),
   AskWorkbookRequest: z.toJSONSchema(AskWorkbookRequest),
   AiAnswer: z.toJSONSchema(AiAnswer),
+  GenerateSchemaRequest: z.toJSONSchema(GenerateSchemaRequest),
+  AiSchemaProblem: z.toJSONSchema(AiSchemaProblem),
+  GeneratedSchema: z.toJSONSchema(GeneratedSchema),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

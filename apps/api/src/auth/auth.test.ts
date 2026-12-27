@@ -112,6 +112,7 @@ describe('access guards', () => {
       'POST /secrets',
       'POST /workbooks',
       'POST /workbooks/:id/ai/explain',
+      'POST /workbooks/:id/ai/schema',
       'POST /workbooks/:id/cells/:cellId/webhooks',
       'POST /workbooks/:id/draft/submit',
       'POST /workbooks/:id/drafts/:branchId/approve',
@@ -236,6 +237,7 @@ describe('access guards', () => {
     ['GET', '/ai/usage'],
     ['PUT', '/ai/settings'],
     ['POST', '/workbooks/some-id/ai/explain'],
+    ['POST', '/workbooks/some-id/ai/schema'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });

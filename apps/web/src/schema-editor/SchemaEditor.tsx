@@ -98,6 +98,7 @@ import {
 } from './debug.js';
 import { shorten } from './describe.js';
 import { PREVIEW_MAKER, runDraft, type RunClock, type RunOutcome } from './run.js';
+import { AiSchemaPanel } from './AiSchemaPanel.js';
 import { RunResult } from './RunResult.js';
 import { SaveBlockDialog, type SaveBlockChoice } from './SaveBlockDialog.js';
 import { SchemaNodeView } from './SchemaNodeView.js';
@@ -622,6 +623,27 @@ export function SchemaEditor({
     }
   };
 
+  /** Applies a schema the member confirmed in the AI panel, like apply(): one operation. */
+  const applyGenerated = (proposed: CellSchema): boolean => {
+    const plan = applyPlan(workbook, position, proposed, maker);
+    if (plan.kind === 'gone') {
+      setMessage(t('schema.gone'));
+      return false;
+    }
+    if (plan.kind === 'operation') {
+      const result = store.dispatch(plan.operation);
+      if (!result.ok) {
+        setMessage(describeHistoryError(result.error, workbook, t));
+        return false;
+      }
+    }
+    drafts.clear(key);
+    setSelected(NO_IDS, false);
+    setRefusal(undefined);
+    setMessage(t('ai.schema.applied'));
+    return true;
+  };
+
   const discard = () => {
     drafts.clear(key);
     setSelected(NO_IDS, false);
@@ -754,6 +776,16 @@ export function SchemaEditor({
           </div>
         )}
       </div>
+      {site === undefined ? null : (
+        <AiSchemaPanel
+          workbook={workbook}
+          position={position}
+          current={storedFormOf(schema)}
+          dirty={dirty}
+          show={show}
+          onApply={applyGenerated}
+        />
+      )}
       <div
         className={split ? 'schema-editor__body schema-editor__body--split' : 'schema-editor__body'}
       >

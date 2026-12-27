@@ -21,6 +21,7 @@ import {
   type CompiledNode,
 } from '../schema/compile.js';
 import { placeholdersOf } from '../schema/templates.js';
+import type { EvaluationError } from '../schema/types.js';
 import type { BodyPath, ConvertSuggestion } from './types.js';
 
 export interface PortMismatch {
@@ -37,9 +38,17 @@ export interface NodeCycle {
   readonly cycle: readonly NodeId[];
 }
 
+/** A structural error of a schema or one of its bodies, found by compiling it (not a cycle). */
+export interface SchemaError {
+  readonly path: BodyPath;
+  readonly error: EvaluationError;
+}
+
 export interface SchemaFindings {
   readonly cycles: readonly NodeCycle[];
   readonly mismatches: readonly PortMismatch[];
+  /** Everything else compiling found: unknown nodes or ports, bad configs, unknown blocks. */
+  readonly errors: readonly SchemaError[];
 }
 
 /** The type a cellRef reads from a cell: its column's type, or `any` when unknown. */
@@ -200,6 +209,7 @@ export const checkSchema = (
 ): SchemaFindings => {
   const cycles: NodeCycle[] = [];
   const mismatches: PortMismatch[] = [];
+  const errors: SchemaError[] = [];
   const pending: { schema: CellSchema; path: BodyPath }[] = [{ schema, path: [] }];
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const { path } = item;
@@ -211,6 +221,7 @@ export const checkSchema = (
     const compiled = compileSchema(item.schema, path.length, [], context);
     for (const error of compiled.errors) {
       if (error.code === 'CycleDetected') cycles.push({ path, cycle: error.cycle });
+      else errors.push({ path, error });
     }
     const byId = new Map(compiled.order.map((entry) => [entry.node.id, entry]));
     for (const entry of compiled.order) {
@@ -235,5 +246,5 @@ export const checkSchema = (
       }
     }
   }
-  return { cycles, mismatches };
+  return { cycles, mismatches, errors };
 };

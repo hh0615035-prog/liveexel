@@ -9,6 +9,7 @@ import { createMemoryWebhookStore } from './testing/memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './testing/memory-workbook-store.js';
 import { createTestProxy } from './testing/fake-proxy.js';
 import { testAuth } from './testing/test-app.js';
+import { testObservability } from './testing/test-observability.js';
 
 const now = () => 0;
 const limiter = () => createInMemoryRateLimiter({ limit: 10, windowMs: 1000, maxKeys: 10, now });
@@ -41,12 +42,19 @@ const app = createApp({
     byIp: limiter(),
   },
   ai: { gateway: null, store: createMemoryAiStore().store },
+  observability: testObservability({ logger: createLogger({ name: 'api', level: 'silent' }) }).deps,
 });
 
 describe('GET /health', () => {
   it('returns 200 with status ok', async () => {
     const res = await app.request('/health');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: 'ok' });
+    expect(await res.json()).toEqual({
+      status: 'ok',
+      checks: { database: { status: 'ok', latencyMillis: 2 } },
+      uptimeSeconds: 0,
+      features: { ai: false, webhooks: false, metrics: false },
+      degradationBanner: false,
+    });
   });
 });

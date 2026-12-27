@@ -533,3 +533,43 @@ export const maxAiFixSummaryChars = 500;
 
 /** Most trace entries of the cell's run sent to the model (the rest are counted). */
 export const maxAiTraceEntries = 200;
+
+// Observability (P48): error reports, metrics, the extended health check, the degradation banner.
+
+/** Longest degradation banner text the API serves through GET /status, in characters. */
+export const maxDegradationBannerChars = 500;
+
+/** How often the web app asks GET /status again for the degradation banner, in seconds. */
+export const statusPollSeconds = 60;
+
+/** Longest error message of an error report, in characters (after PII scrubbing). */
+export const maxErrorMessageChars = 1_000;
+
+/** Longest stack trace of an error report, in characters (after PII scrubbing). */
+export const maxErrorStackChars = 8_000;
+
+/** Largest body of POST /client-errors (one error report from the web app), in bytes. */
+export const maxClientErrorReportBytes = 16_384;
+
+/** Most error reports one page of the web app sends (a repeated error is sent once). */
+export const maxClientErrorReportsPerPage = 10;
+
+/** Error reports from the web app accepted per client IP per minute. */
+export const clientErrorReportsPerMinutePerIp = 30;
+
+/** Upper bounds of the request latency histogram buckets, in milliseconds (ascending). */
+export const requestLatencyBucketsMillis = [
+  5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000,
+] as const;
+
+/** Shortest METRICS_TOKEN, the bearer token a metrics scraper sends to GET /metrics. */
+export const minMetricsTokenLength = 32;
+
+/** How often the worker writes its metrics (queue depth, job failures, upstream errors) to the log. */
+export const workerMetricsLogSeconds = 60;
+
+/** A database ping slower than this makes GET /health report "degraded", in milliseconds. */
+export const healthDatabaseSlowMillis = 1_000;
+
+/** A database ping that takes longer than this counts as failed in GET /health, in milliseconds. */
+export const healthDatabaseTimeoutMillis = 2_000;

@@ -22,6 +22,7 @@ import { createMemoryPublicLinkStore } from './memory-public-link-store.js';
 import { createMemorySecretStore } from './memory-secret-store.js';
 import { createMemoryWebhookStore } from './memory-webhook-store.js';
 import { createMemoryWorkbookStore } from './memory-workbook-store.js';
+import { testObservability } from './test-observability.js';
 
 export const APP_URL = 'https://app.example.com';
 export const ALLOWED_ORIGIN = APP_URL;
@@ -79,6 +80,12 @@ export interface TestAppOptions extends TestAuthOptions {
   readonly ai?: boolean;
   /** AI_DAILY_TOKEN_CAP. Default 1000000. */
   readonly aiDailyTokenCap?: number;
+  /** DEGRADATION_BANNER. Default none. */
+  readonly degradationBanner?: string | null;
+  /** METRICS_TOKEN. Default none. */
+  readonly metricsToken?: string | null;
+  /** Reports to POST /client-errors per client IP per minute. Default 1000. */
+  readonly clientErrorLimit?: number;
 }
 
 /** The API with test dependencies; IP and user for rate limits come from test headers. */
@@ -92,6 +99,9 @@ export const testApp = ({
   publicIpLimit = 1000,
   ai = true,
   aiDailyTokenCap = 1_000_000,
+  degradationBanner = null,
+  metricsToken = null,
+  clientErrorLimit = 1000,
   ...authOptions
 }: TestAppOptions = {}) => {
   let n = 0;
@@ -110,6 +120,13 @@ export const testApp = ({
   const logger = createLogger({
     name: 'api',
     destination: { write: (line: string) => logLines.push(line) },
+  });
+  const observability = testObservability({
+    logger,
+    now: () => handles.clock.ms,
+    degradationBanner,
+    metricsToken,
+    clientErrorLimit,
   });
   const publicLimiter = (limit: number) =>
     createInMemoryRateLimiter({
@@ -162,6 +179,7 @@ export const testApp = ({
         : null,
       store: aiStore.store,
     },
+    observability: observability.deps,
   });
   return {
     app,
@@ -174,6 +192,7 @@ export const testApp = ({
     aiStore,
     aiProvider,
     upstream: proxy.upstream,
+    observability,
     ...handles,
   };
 };

@@ -327,6 +327,8 @@ export const es: Messages = {
   'status.warn': 'Advertencia',
   'status.error': 'Error',
 
+  'degradationBanner.label': 'Aviso del servicio',
+
   'states.loading': 'Cargando…',
   'states.retry': 'Reintentar',
 

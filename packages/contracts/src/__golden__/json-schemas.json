@@ -55129,5 +55129,168 @@
       "deleted"
     ],
     "additionalProperties": false
+  },
+  "ClientErrorReport": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "error",
+          "unhandledRejection",
+          "render"
+        ]
+      },
+      "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[A-Za-z_$][A-Za-z0-9_$.]*$"
+      },
+      "message": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "stack": {
+        "type": "string",
+        "maxLength": 8000
+      },
+      "path": {
+        "type": "string",
+        "maxLength": 2048,
+        "pattern": "^\\/[^?#\\s]*$"
+      },
+      "occurredAt": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+      }
+    },
+    "required": [
+      "kind",
+      "name",
+      "message",
+      "path",
+      "occurredAt"
+    ],
+    "additionalProperties": false
+  },
+  "ClientErrorReceipt": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "received": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "received"
+    ],
+    "additionalProperties": false
+  },
+  "ServiceStatus": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "banner": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "banner"
+    ],
+    "additionalProperties": false
+  },
+  "HealthReport": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "degraded",
+          "down"
+        ]
+      },
+      "checks": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "degraded",
+                  "down"
+                ]
+              },
+              "latencyMillis": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "status",
+              "latencyMillis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "database"
+        ],
+        "additionalProperties": false
+      },
+      "uptimeSeconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "features": {
+        "type": "object",
+        "properties": {
+          "ai": {
+            "type": "boolean"
+          },
+          "webhooks": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ai",
+          "webhooks",
+          "metrics"
+        ],
+        "additionalProperties": false
+      },
+      "degradationBanner": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "status",
+      "checks",
+      "uptimeSeconds",
+      "features",
+      "degradationBanner"
+    ],
+    "additionalProperties": false
   }
 }

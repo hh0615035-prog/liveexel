@@ -48,6 +48,11 @@ import {
   type WorkbookProblem,
 } from './compute.js';
 import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import {
+  createdWorkbookEvents,
+  savedBatchEvents,
+  type ProductEvents,
+} from '../observability/product-events.js';
 import type { SecretStore } from '../secrets/store.js';
 import type { WorkbookStore } from './store.js';
 
@@ -60,6 +65,8 @@ export interface WorkbookRouteDeps {
   readonly generateId: IdGenerator;
   /** Which secretRefs are secrets of the workspace (checked on every save). */
   readonly secrets: Pick<SecretStore, 'missingSecretRefs'>;
+  /** Product events: workbook created, the workspace's first schema and first live cell. */
+  readonly events: ProductEvents;
 }
 
 /** Plain JSON copy of engine data (typed errors, cycle paths) for an error envelope's details. */
@@ -213,6 +220,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       );
       switch (created.status) {
         case 'created': {
+          await deps.events.record(c, actor, createdWorkbookEvents(prepared.workbook), workbook.id);
           const data: CreatedWorkbook = { id: workbook.id, name: workbook.name, revision: 0 };
           return success(c, data);
         }
@@ -330,6 +338,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
     switch (appended.status) {
       case 'appended': {
         if (report === null) throw new Error('appended without a report');
+        await deps.events.record(c, actor, savedBatchEvents(body.operations, null), id);
         const data: WorkbookOperationsResult = { ...report, draftId: appended.branch.id };
         return success(c, data);
       }
@@ -366,6 +375,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
       // save is then refused with values_changed, and the batch is applied again on them.
       let saved: SaveWorkbookResult = { status: 'not_found' };
       let report: WorkbookOperationsResult | null = null;
+      let savedWorkbook: Workbook | null = null;
       for (let attempt = 0; attempt < maxValueWriteAttempts; attempt += 1) {
         const state = await store.loadWorkbookState(actor, id);
         if (state === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
@@ -391,11 +401,13 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
           operations: body.operations,
         });
         report = { revision: next.revision, ...computed.report };
+        savedWorkbook = next;
         if (saved.status !== 'values_changed') break;
       }
       switch (saved.status) {
         case 'saved': {
           if (report === null) throw new Error('saved without a report');
+          await deps.events.record(c, actor, savedBatchEvents(body.operations, savedWorkbook), id);
           const data: WorkbookOperationsResult = { ...report, revision: saved.revision };
           return success(c, data);
         }

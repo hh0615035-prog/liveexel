@@ -19,6 +19,7 @@ import {
   type DraftSummary,
   type MergeResolution,
   type MyDrafts,
+  type Operation,
 } from '@livetables/contracts';
 import {
   changedCellsOf,
@@ -38,6 +39,7 @@ import {
 import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../app-env.js';
 import { limitBody } from '../middleware/body-limit.js';
+import { savedBatchEvents } from '../observability/product-events.js';
 import { errorResponse, successResponse } from '../respond.js';
 import { limitProblem, recomputeAndStore, type ComputeDeps } from './compute.js';
 import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
@@ -234,6 +236,7 @@ export const registerDraftReviewRoutes = (app: Hono<AppEnv>, deps: WorkbookRoute
         // save is then refused with values_changed, and the merge is done again on them.
         let saved: SaveWorkbookResult = { status: 'not_found' };
         let summary: DraftSummary | null = null;
+        let approved: { workbook: Workbook; operations: readonly Operation[] } | null = null;
         for (let attempt = 0; attempt < maxValueWriteAttempts; attempt += 1) {
           const state = await store.loadWorkbookState(actor, ids.id);
           if (state === null) return failure(c, 'NOT_FOUND', 'errors.workbook.notFound');
@@ -305,11 +308,19 @@ export const registerDraftReviewRoutes = (app: Hono<AppEnv>, deps: WorkbookRoute
             operations: [...merged.operations],
             merge: { branchId: ids.branchId, note },
           });
+          approved = { workbook: next, operations: merged.operations };
           if (saved.status !== 'values_changed') break;
         }
         switch (saved.status) {
           case 'saved': {
-            if (summary === null) throw new Error('approved without a draft');
+            if (summary === null || approved === null) throw new Error('approved without a draft');
+            // The draft's schemas were counted when saved; its live cells run from now on.
+            await deps.events.record(
+              c,
+              actor,
+              savedBatchEvents(approved.operations, approved.workbook),
+              ids.id,
+            );
             const data: DraftDecision = {
               draft: {
                 ...summary,

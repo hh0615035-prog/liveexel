@@ -7,8 +7,10 @@ import { publicLinkTokenOf, type Workbook } from '@livetables/contracts';
 import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
-import { createApiClient } from './api/client.js';
+import { createApiClient, type ApiClient } from './api/client.js';
+import { observabilityApi, type ObservabilityApi } from './api/observability.js';
 import { publicViewApi } from './api/public-links.js';
+import { createErrorReporter, installErrorHandlers } from './errors/error-reporter.js';
 import { translate } from './i18n/translate.js';
 import {
   forgetPendingInvitation,
@@ -37,9 +39,46 @@ const localWorkbook = async (): Promise<Workbook> => {
   return emptyWorkbook(translate(DEFAULT_PREFERENCES.locale, 'topBar.workbookName'), browserIds);
 };
 
+/**
+ * Error tracking and the degradation banner (P48), with an API only. Their requests carry no
+ * cookies: neither needs the session. Reports go to the API only, never to a third party.
+ */
+const observabilityOf = (apiUrl: string) => {
+  const client: ApiClient = createApiClient({
+    baseUrl: apiUrl,
+    fetch: (url, init) => fetch(url, init),
+    credentials: 'omit',
+  });
+  const api: ObservabilityApi = observabilityApi(client);
+  const reporter = createErrorReporter({
+    send: (report) => api.reportError(report),
+    pathname: () => window.location.pathname,
+    now: () => new Date(),
+  });
+  installErrorHandlers(window, reporter);
+  return {
+    api,
+    /** React's render errors: reported, then passed on as the browser reports them by default. */
+    rootOptions: {
+      onUncaughtError: (error: unknown) => {
+        reporter.report(error, 'render');
+        window.reportError(error);
+      },
+      onCaughtError: (error: unknown) => {
+        reporter.report(error, 'render');
+      },
+    },
+  };
+};
+
 const start = async (): Promise<void> => {
   const container = document.getElementById('root');
   if (!container) return;
+  const observability =
+    webEnv.VITE_PUBLIC_API_URL === undefined
+      ? undefined
+      : observabilityOf(webEnv.VITE_PUBLIC_API_URL);
+  const rootOptions = observability?.rootOptions;
   // A public view link (P40): no session at all, the API asked without cookies, and the page
   // kept out of search engines. Its token stays in the fragment (never sent to a server).
   const apiUrl = webEnv.VITE_PUBLIC_API_URL;
@@ -50,7 +89,7 @@ const start = async (): Promise<void> => {
       fetch: (url, init) => fetch(url, init),
       credentials: 'omit',
     });
-    createRoot(container).render(
+    createRoot(container, rootOptions).render(
       createElement(
         StrictMode,
         null,
@@ -58,6 +97,7 @@ const start = async (): Promise<void> => {
           api: publicViewApi(client),
           token: publicLinkTokenOf(window.location.hash),
           initialLocale: browserLocale(navigator.languages),
+          serviceStatus: observability?.api,
         }),
       ),
     );
@@ -87,11 +127,12 @@ const start = async (): Promise<void> => {
   }
   // IndexedDB keeps changes the server has not confirmed (sent later) and schema drafts.
   const hasIndexedDb = typeof indexedDB !== 'undefined';
-  createRoot(container).render(
+  createRoot(container, rootOptions).render(
     createElement(
       StrictMode,
       null,
       createElement(App, {
+        serviceStatus: observability?.api,
         path: pathWithInvitation(window.location.pathname, invitationToken),
         workbook: session === undefined ? await localWorkbook() : undefined,
         draftStorage: hasIndexedDb ? indexedDbDraftStorage(indexedDB) : undefined,

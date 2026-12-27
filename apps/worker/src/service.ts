@@ -12,17 +12,19 @@ import {
 import type { ServerEnv } from '@livetables/contracts/server-env';
 import type { Logger } from '@livetables/logger';
 import {
+  METRICS,
   createDatabase,
   createInvitationDeliveryRepository,
   createNotificationDeliveryRepository,
   createWorkbookRepository,
   createWorkerRepository,
+  instrumentProxy,
   vaultKeyringFromEnv,
   type Database,
 } from '@livetables/server-core';
 import { createPostgresProxy, type Proxy } from '@livetables/server-core/proxy';
 import { handleRunCellBatch } from './batch.js';
-import type { RunCellJob } from './jobs.js';
+import { RUN_CELL_QUEUE, type RunCellJob } from './jobs.js';
 import { cleanUpLogs } from './cleanup.js';
 import {
   createPostmarkProvider,
@@ -32,8 +34,14 @@ import {
 } from './email.js';
 import { sendPendingInvitationEmails } from './invitation-email.js';
 import { recordRunNotifications } from './notify.js';
+import {
+  createWorkerObservability,
+  instrumentEmailProvider,
+  startMetricsReporter,
+  type WorkerObservability,
+} from './observability.js';
 import { startPoller, type Poller } from './poller.js';
-import { createPgBossQueue, type JobQueue } from './queue.js';
+import { CLEANUP_QUEUE, EMAIL_QUEUE, createPgBossQueue, type JobQueue } from './queue.js';
 import { createWindowLimiter } from './rate-limit.js';
 import { createRequestPool } from './request-pool.js';
 
@@ -59,6 +67,10 @@ export interface ServiceDeps {
    * invitations wait unsent (an admin sees "email not sent yet").
    */
   readonly email?: EmailSetup;
+  /** Error tracking and metrics; to the logger by default. */
+  readonly observability?: WorkerObservability;
+  /** How often the metrics are logged; workerMetricsLogSeconds by default. */
+  readonly metricsLogMillis?: number;
 }
 
 export interface EmailSetup {
@@ -76,7 +88,39 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
     queue.enqueueRunCell(job, startAfter);
   const delivery = createNotificationDeliveryRepository(db);
   const invitations = createInvitationDeliveryRepository(db);
-  const { email } = deps;
+  const observability = deps.observability ?? createWorkerObservability(logger);
+  const { metrics, errors } = observability;
+  const proxy = instrumentProxy(deps.proxy, metrics);
+  const email =
+    deps.email === undefined
+      ? undefined
+      : { ...deps.email, provider: instrumentEmailProvider(deps.email.provider, metrics) };
+  const jobFailed = (queueName: string, count = 1) => {
+    metrics.increment(METRICS.jobFailures, { queue: queueName }, count);
+  };
+
+  const runCellBatch = (jobs: Parameters<typeof handleRunCellBatch>[0]) =>
+    handleRunCellBatch(jobs, {
+      store: {
+        actorForWorkspace: worker.actorForWorkspace,
+        loadWorkbookState: workbooks.loadWorkbookState,
+        saveWorkbookParts: workbooks.saveWorkbookParts,
+      },
+      createPool: () => createRequestPool(proxy),
+      now,
+      generateId: deps.generateId,
+      enqueue,
+      notify: async (run) => {
+        const queued = await recordRunNotifications(run, {
+          recordNotifications: delivery.recordNotifications,
+          appUrl: deps.appUrl,
+          emailEnabled: email !== undefined,
+          logger,
+        });
+        if (queued > 0) void sendEmails();
+      },
+      logger,
+    });
 
   // One sending round at a time; a request during a round asks for one more round after it.
   let sending: Promise<void> | null = null;
@@ -112,7 +156,8 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
           });
         } while (sendAgain);
       } catch (error: unknown) {
-        logger.error({ err: error }, 'sending emails failed');
+        jobFailed(EMAIL_QUEUE);
+        errors.capture(error, 'worker', { operation: 'send emails' });
       } finally {
         sending = null;
       }
@@ -121,31 +166,27 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
     return sending;
   };
 
-  await queue.workRunCell((jobs) =>
-    handleRunCellBatch(jobs, {
-      store: {
-        actorForWorkspace: worker.actorForWorkspace,
-        loadWorkbookState: workbooks.loadWorkbookState,
-        saveWorkbookParts: workbooks.saveWorkbookParts,
-      },
-      createPool: () => createRequestPool(deps.proxy),
-      now,
-      generateId: deps.generateId,
-      enqueue,
-      notify: async (run) => {
-        const queued = await recordRunNotifications(run, {
-          recordNotifications: delivery.recordNotifications,
-          appUrl: deps.appUrl,
-          emailEnabled: email !== undefined,
-          logger,
-        });
-        if (queued > 0) void sendEmails();
-      },
-      logger,
-    }),
-  );
+  await queue.workRunCell(async (jobs) => {
+    try {
+      const handled = await runCellBatch(jobs);
+      const failed = handled.filter((job) => job.failed).length;
+      if (failed > 0) jobFailed(RUN_CELL_QUEUE, failed);
+      return handled;
+    } catch (error: unknown) {
+      // pg-boss retries the whole batch.
+      jobFailed(RUN_CELL_QUEUE, jobs.length);
+      errors.capture(error, 'worker', { operation: 'run-cell batch' });
+      throw error;
+    }
+  });
   await queue.workDailyCleanup(async () => {
-    await cleanUpLogs({ deleteExpiredLogs: worker.deleteExpiredLogs, now, logger });
+    try {
+      await cleanUpLogs({ deleteExpiredLogs: worker.deleteExpiredLogs, now, logger });
+    } catch (error: unknown) {
+      jobFailed(CLEANUP_QUEUE);
+      errors.capture(error, 'worker', { operation: 'daily clean-up' });
+      throw error;
+    }
   });
   if (email !== undefined) {
     let lastBouncePoll = Number.NEGATIVE_INFINITY;
@@ -162,7 +203,7 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
           logger,
         });
       } catch (error: unknown) {
-        logger.error({ err: error }, 'email bounce poll failed');
+        errors.capture(error, 'worker', { operation: 'email bounce poll' });
       }
     });
   }
@@ -170,6 +211,12 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
     { listRunnableCells: worker.listRunnableCells, enqueue, now, logger },
     deps.pollMillis,
   );
+  const reporter = startMetricsReporter({
+    stats: () => queue.stats(),
+    observability,
+    logger,
+    ...(deps.metricsLogMillis === undefined ? {} : { intervalMillis: deps.metricsLogMillis }),
+  });
   logger.info({ emailEnabled: email !== undefined }, 'worker started');
 
   let stopping: Promise<void> | null = null;
@@ -177,6 +224,7 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
     stop: () => {
       stopping ??= (async () => {
         await poller.stop();
+        await reporter.stop();
         await queue.stop();
         await sending;
         await db.close();

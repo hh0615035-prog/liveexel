@@ -4,6 +4,7 @@
 import { workerBatchSize, workerJobRetries, workerShutdownMillis } from '@livetables/contracts';
 import { PgBoss, type Job } from 'pg-boss';
 import { RUN_CELL_QUEUE, runCellJobKey, type RunCellJob } from './jobs.js';
+import type { QueueStats } from './observability.js';
 
 export const CLEANUP_QUEUE = 'cleanup-logs';
 /** Every day at 03:00 UTC. */
@@ -30,6 +31,8 @@ export interface JobQueue {
   workDailyCleanup(handler: () => Promise<void>): Promise<void>;
   /** Runs `handler` every minute (EMAIL_CRON). */
   workEmails(handler: () => Promise<void>): Promise<void>;
+  /** Jobs in each queue of the worker, as pg-boss last counted them (the queue depth). */
+  stats(): Promise<readonly QueueStats[]>;
   /** Stops taking jobs and waits up to workerShutdownMillis for those in progress. */
   stop(): Promise<void>;
 }
@@ -84,6 +87,13 @@ export const createPgBossQueue = async (
         await handler();
       });
     },
+    stats: async () =>
+      (await boss.getQueues([RUN_CELL_QUEUE, CLEANUP_QUEUE, EMAIL_QUEUE])).map((queue) => ({
+        queue: queue.name,
+        queued: queue.queuedCount,
+        active: queue.activeCount,
+        failed: queue.failedCount,
+      })),
     stop: () => boss.stop({ graceful: true, timeout: workerShutdownMillis, close: true }),
   };
 };

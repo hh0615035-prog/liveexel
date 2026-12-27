@@ -6,6 +6,8 @@ import type { PublicViewApi } from '../api/public-links.js';
 import { I18nProvider } from '../i18n/I18nProvider.js';
 import { DEFAULT_LOCALE, translate, type Locale } from '../i18n/translate.js';
 import { DEFAULT_PREFERENCES, preferenceAttributes } from '../preferences.js';
+import { DegradationBanner } from '../shell/DegradationBanner.js';
+import { useServiceBanner, type ServiceStatusSource } from '../shell/service-status.js';
 import { TooltipProvider } from '../ui/Tooltip.js';
 import { PublicViewPage } from './PublicViewPage.js';
 
@@ -16,10 +18,18 @@ export interface PublicAppProps {
   readonly api: PublicViewApi;
   readonly token: PublicLinkToken | null;
   readonly initialLocale?: Locale;
+  /** The operator's degradation banner (GET /status, P48). Absent: no banner. */
+  readonly serviceStatus?: ServiceStatusSource | undefined;
 }
 
-export function PublicApp({ api, token, initialLocale = DEFAULT_LOCALE }: PublicAppProps) {
+export function PublicApp({
+  api,
+  token,
+  initialLocale = DEFAULT_LOCALE,
+  serviceStatus,
+}: PublicAppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
+  const banner = useServiceBanner(serviceStatus);
 
   // The document's language and title follow the chosen locale.
   useEffect(() => {
@@ -31,6 +41,7 @@ export function PublicApp({ api, token, initialLocale = DEFAULT_LOCALE }: Public
     <I18nProvider locale={locale}>
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
         <div className="app app--page" {...preferenceAttributes(DEFAULT_PREFERENCES)}>
+          <DegradationBanner text={banner} />
           <PublicViewPage api={api} token={token} locale={locale} onLocaleChange={setLocale} />
         </div>
       </TooltipProvider>

@@ -44,6 +44,12 @@ import {
   GeneratedSchema,
   UpdateAiSettingsRequest,
 } from './ai.js';
+import {
+  ClientErrorReceipt,
+  ClientErrorReport,
+  HealthReport,
+  ServiceStatus,
+} from './observability.js';
 import { Cell, Column, MergedRange, Row, Table, Workbook } from './workbook.js';
 
 /**
@@ -109,6 +115,10 @@ export const jsonSchemas = {
   DebugCellRequest: z.toJSONSchema(DebugCellRequest),
   DebugCellAnswer: z.toJSONSchema(DebugCellAnswer),
   DeletedCellChat: z.toJSONSchema(DeletedCellChat),
+  ClientErrorReport: z.toJSONSchema(ClientErrorReport),
+  ClientErrorReceipt: z.toJSONSchema(ClientErrorReceipt),
+  ServiceStatus: z.toJSONSchema(ServiceStatus),
+  HealthReport: z.toJSONSchema(HealthReport),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

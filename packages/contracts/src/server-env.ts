@@ -6,7 +6,12 @@ import {
   type EnvProblem,
   type EnvSource,
 } from './env-core.js';
-import { maxAiDailyTokenCap, minSessionSecretLength } from './limits.js';
+import {
+  maxAiDailyTokenCap,
+  maxDegradationBannerChars,
+  minMetricsTokenLength,
+  minSessionSecretLength,
+} from './limits.js';
 
 /**
  * Server-only environment variables of apps/api and apps/worker (and the database scripts of
@@ -141,6 +146,27 @@ export const ApiEnv = ServerEnv.extend({
     .transform(Number)
     .pipe(z.int().max(maxAiDailyTokenCap))
     .optional(),
+  /**
+   * The degradation banner (P48): one line of plain text the web app shows on every page while
+   * it is set (served by GET /status). Absent: no banner. Not a secret; never markup.
+   */
+  DEGRADATION_BANNER: z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxDegradationBannerChars)
+    .regex(/^\P{Cc}+$/u)
+    .optional(),
+  /**
+   * Bearer token a metrics scraper sends to GET /metrics (P48). Absent: GET /metrics answers 404.
+   * A secret: never log it or send it anywhere.
+   */
+  METRICS_TOKEN: z
+    .string()
+    .min(minMetricsTokenLength)
+    .max(500)
+    .regex(/^[\x21-\x7e]+$/)
+    .optional(),
 });
 export type ApiEnv = z.infer<typeof ApiEnv>;
 
@@ -225,6 +251,8 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   AI_API_KEY:
     'the API key of the AI provider (visible ASCII, no spaces; required with FEATURE_AI=true)',
   AI_DAILY_TOKEN_CAP: `a whole number of tokens from 1 to ${String(maxAiDailyTokenCap)} (required with FEATURE_AI=true)`,
+  DEGRADATION_BANNER: `one line of plain text, at most ${String(maxDegradationBannerChars)} characters`,
+  METRICS_TOKEN: `at least ${String(minMetricsTokenLength)} visible ASCII characters, no spaces`,
 };
 
 /** EMAIL_FROM and PUBLIC_API_URL when EMAIL_API_KEY is set but they are not. */

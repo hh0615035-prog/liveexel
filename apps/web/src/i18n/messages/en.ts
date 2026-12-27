@@ -324,6 +324,8 @@ export const en = {
   'status.warn': 'Warning',
   'status.error': 'Error',
 
+  'degradationBanner.label': 'Service notice',
+
   'states.loading': 'Loading…',
   'states.retry': 'Try again',
 

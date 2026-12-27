@@ -49,6 +49,7 @@ import { createNotificationDeliveryRepository, messageHash } from './notificatio
 import { createNotificationRepository } from './notifications.js';
 import { createOperationLogRepository } from './operations-log.js';
 import { createPublicLinkRepository } from './public-links.js';
+import { createProductEventRepository } from './product-events.js';
 import { createPublicViewRepository } from './public-view.js';
 import { pageSize } from './page.js';
 import { createRequestLogRepository, hostAndPath } from './request-log.js';
@@ -274,6 +275,9 @@ const callEveryMethod = async (who: Actor) => {
   const chat = createAiChatRepository(db);
   // Appending and deleting are covered in 'AI chat history' (their rows need their own answers).
   await chat.listCellChat(who, cell);
+  const events = createProductEventRepository(db);
+  await events.recordProductEvent(who, 'signup');
+  await events.recordProductEvent(who, 'first_schema_saved', cell.workbookId);
   return statements;
 };
 
@@ -292,6 +296,7 @@ describe('every repository statement', () => {
         'UPDATE workbooks w',
         'WITH u AS',
         'INSERT INTO operations_log',
+        'INSERT INTO product_events',
       ]),
     );
     for (const statement of statements) {

@@ -41,7 +41,10 @@ import {
 import {
   SEED_WORKBOOK,
   createDatabase,
+  createErrorTracker,
+  createMetrics,
   createNotificationDeliveryRepository,
+  pingDatabase,
   runMigrations,
   sql,
   type Database,
@@ -65,6 +68,7 @@ import { createPostgresNotificationStore } from './notifications/store.js';
 import { createPostgresPublicLinkStore } from './public-links/store.js';
 import { createPostgresWebhookStore } from './webhooks/store.js';
 import { createPostgresWorkbookStore } from './workbooks/store.js';
+import { createPostgresProductEventStore } from './observability/product-events.js';
 import {
   IDP_CLIENT_CREDENTIAL,
   IDP_CLIENT_ID,
@@ -149,6 +153,17 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
           logger: createLogger({ name: 'api', level: 'silent' }),
         }),
         store: createPostgresAiStore(db),
+      },
+      observability: {
+        metrics: createMetrics(),
+        errors: createErrorTracker({ sinks: [] }),
+        productEvents: createPostgresProductEventStore(db),
+        checkDatabase: () => pingDatabase(db, { now: () => Date.now() }),
+        degradationBanner: null,
+        metricsToken: null,
+        clientErrorLimiter: limiter,
+        startedAt: Date.now(),
+        clock: () => performance.now(),
       },
     });
   };
@@ -479,6 +494,35 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       sql`SELECT deleted_at IS NOT NULL AS deleted FROM workbooks WHERE id = ${id}`,
     );
     expect(row).toEqual({ deleted: true });
+  });
+
+  it('product events: signup once, workbook created, first schema once; health sees the database', async () => {
+    const api = app();
+    const ada = await devSignIn(api, email('pe-ada'));
+    // Signing in again is not a second signup.
+    await devSignIn(api, email('pe-ada'));
+    for (const key of ['pe-create-000001', 'pe-create-000002']) {
+      const created = await ada.request('/workbooks', jsonMutation('POST', SEED_WORKBOOK, key));
+      expect(created.status).toBe(200);
+    }
+    const rows = await db.query(sql`
+      SELECT event, user_id FROM product_events
+      WHERE workspace_id = ${ada.info.workspace.id} ORDER BY id`);
+    expect(rows.map((r) => (r as { event: string }).event)).toEqual([
+      'signup',
+      'workbook_created',
+      'first_schema_saved',
+      'workbook_created',
+    ]);
+    expect(rows.every((r) => (r as { user_id: string }).user_id === ada.info.user.id)).toBe(true);
+
+    const health = await api.request('/health');
+    expect(health.status).toBe(200);
+    expect(await health.json()).toMatchObject({
+      status: 'ok',
+      checks: { database: { status: 'ok' } },
+      degradationBanner: false,
+    });
   });
 
   it('drafts: a member batch goes to their open draft, an admin batch is logged, IDOR', async () => {

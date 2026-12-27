@@ -28,6 +28,7 @@ import {
   testApp,
   testAuth,
 } from '../testing/test-app.js';
+import { testObservability } from '../testing/test-observability.js';
 import { hashSessionToken, deriveAuthKeys, randomToken } from './crypto.js';
 import { assertEveryRouteGuarded, createGuards, isAccessGuard } from './guards.js';
 import { devUserId, oidcUserId } from './identity.js';
@@ -82,10 +83,12 @@ describe('access guards', () => {
       'GET /health',
       'GET /invitations',
       'GET /members',
+      'GET /metrics',
       'GET /notifications',
       'GET /notifications/email',
       'GET /public/:token',
       'GET /secrets',
+      'GET /status',
       'GET /workbooks',
       'GET /workbooks/:id',
       'GET /workbooks/:id/cells/:cellId/webhooks',
@@ -100,6 +103,7 @@ describe('access guards', () => {
       'GET /workbooks/:id/values',
       'POST /auth/dev-login',
       'POST /auth/logout',
+      'POST /client-errors',
       'POST /email/unsubscribe/:token',
       'POST /hooks/:token',
       'POST /invitations',
@@ -291,6 +295,8 @@ describe('access guards', () => {
           byIp: limiter,
         },
         ai: { gateway: null, store: createMemoryAiStore().store },
+        observability: testObservability({ logger: createLogger({ name: 'api', level: 'silent' }) })
+          .deps,
       }),
     ).toThrow(RangeError);
   });

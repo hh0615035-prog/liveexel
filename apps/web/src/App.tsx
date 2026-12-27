@@ -31,6 +31,8 @@ import {
   type SchemaDrafts,
 } from './schema-editor/drafts.js';
 import { AppShell } from './shell/AppShell.js';
+import { DegradationBanner } from './shell/DegradationBanner.js';
+import { useServiceBanner, type ServiceStatusSource } from './shell/service-status.js';
 import { SettingsDialog } from './shell/SettingsDialog.js';
 import { TopBar } from './shell/TopBar.js';
 import { TooltipProvider } from './ui/Tooltip.js';
@@ -51,6 +53,10 @@ const TOOLTIP_DELAY_MS = 400;
 
 /** Without a server nothing is saved, and the top bar says so. */
 const NOT_SAVED: SaveStatus = { kind: 'notSaved' };
+
+/** The app's grid gets one more row on top while the degradation banner shows. */
+export const appClassName = (fullPage: boolean, withBanner: boolean): string =>
+  fullPage ? 'app app--page' : withBanner ? 'app app--with-banner' : 'app';
 
 const browserNavigate = (path: string) => {
   window.location.assign(path);
@@ -98,6 +104,11 @@ export interface AppProps {
   readonly invitationToken?: InvitationToken | undefined;
   /** Forgets that token (accepted, or put aside). */
   readonly forgetInvitation?: () => void;
+  /**
+   * Where the operator's degradation banner comes from (the API's GET /status, P48). Absent:
+   * no banner (no API configured).
+   */
+  readonly serviceStatus?: ServiceStatusSource | undefined;
 }
 
 /** A workbook kept in this page only (no server): its store and schema drafts. */
@@ -159,8 +170,10 @@ export function App({
   session,
   invitationToken,
   forgetInvitation = () => undefined,
+  serviceStatus,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
+  const banner = useServiceBanner(serviceStatus);
   const [maker] = useState(() => ({ identity, newId }));
   const workbooksApi = session?.workbooks;
   // With a server: its workbook routes, the offline queue, and how to move between pages.
@@ -302,10 +315,11 @@ export function App({
     <I18nProvider locale={locale}>
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
         <div
-          className={fullPage ? 'app app--page' : 'app'}
+          className={appClassName(fullPage, banner !== null)}
           {...preferenceAttributes(preferences)}
           data-animations={motion.animate ? 'on' : 'off'}
         >
+          <DegradationBanner text={banner} />
           {session === undefined ? (
             page
           ) : (

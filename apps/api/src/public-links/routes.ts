@@ -38,6 +38,7 @@ import type { RateLimiter } from '../rate-limit/rate-limiter.js';
 import { readJsonBody } from '../request-body.js';
 import { errorResponse, successResponse } from '../respond.js';
 import { failure, runIdempotent, success, type IdempotencyStore } from '../workbooks/idempotent.js';
+import type { ProductEvents } from '../observability/product-events.js';
 import type { PublicLinkStore } from './store.js';
 import { effectStylesOf, publicViewKey, publicViewOf, type PublicViewCache } from './view.js';
 
@@ -62,6 +63,8 @@ export interface PublicLinkRouteDeps {
   readonly generateId: IdGenerator;
   /** Clock, epoch milliseconds: expiry, Retry-After and the time of clock blocks. */
   readonly now: () => number;
+  /** Product events: the workspace's first public link. */
+  readonly events: ProductEvents;
 }
 
 const MS_PER_SECOND = 1000;
@@ -244,6 +247,7 @@ export const registerPublicLinkRoutes = (app: Hono<AppEnv>, deps: PublicLinkRout
           table: result.link.tableId,
           expires: result.link.expiresAt === null ? null : result.link.expiresAt.toISOString(),
         });
+        await deps.events.record(c, actor, ['first_public_link'], result.link.workbookId);
         const data: CreatedPublicLink = {
           link: publicLinkSummaryOf(result.link, now),
           url: publicViewLink(deps.appUrl, PublicLinkToken.parse(token)),

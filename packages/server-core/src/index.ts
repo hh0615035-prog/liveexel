@@ -42,3 +42,9 @@ export * from './seed.js';
 export * from './vault/keyring.js';
 export * from './vault/vault.js';
 export * from './workbook-parts.js';
+// Product events (P48): signup, workbook created and the workspace's firsts.
+export * from './repositories/product-events.js';
+// Error tracking, metrics and the health check (P48), for apps/api and apps/worker.
+export * from './observability/error-tracker.js';
+export * from './observability/health.js';
+export * from './observability/metrics.js';

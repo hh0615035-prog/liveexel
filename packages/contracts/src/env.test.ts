@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EnvValidationError, PUBLIC_CLIENT_ENV_PREFIX, parseWebEnv } from './env.js';
-import { maxAiDailyTokenCap, minSessionSecretLength } from './limits.js';
+import {
+  maxAiDailyTokenCap,
+  maxDegradationBannerChars,
+  minMetricsTokenLength,
+  minSessionSecretLength,
+} from './limits.js';
 import {
   loadEnvOrExit,
   oidcEnvNames,
@@ -115,10 +120,12 @@ describe('parseServerEnv', () => {
       'AI_DAILY_TOKEN_CAP',
       'CORS_ALLOWED_ORIGINS',
       'DATABASE_URL',
+      'DEGRADATION_BANNER',
       'EMAIL_API_KEY',
       'EMAIL_FROM',
       'FEATURE_AI',
       'FEATURE_WEBHOOKS',
+      'METRICS_TOKEN',
       'NODE_ENV',
       'OIDC_CLIENT_ID',
       'OIDC_CLIENT_SECRET',
@@ -552,5 +559,42 @@ describe('secrets vault keys', () => {
 
   it('does not need the keys for the database scripts', () => {
     expect(() => parseDatabaseEnv({ DATABASE_URL })).not.toThrow();
+  });
+});
+
+describe('parseApiEnv: observability variables (P48)', () => {
+  const TOKEN = 'metrics-token-for-tests-only-0000000000'; // secret-scan:allow test value
+
+  it('needs neither: no banner and no metrics endpoint by default', () => {
+    const env = parseApiEnv(apiValid);
+    expect(env.DEGRADATION_BANNER).toBeUndefined();
+    expect(env.METRICS_TOKEN).toBeUndefined();
+  });
+
+  it('reads a one-line banner, trimmed, and a metrics token', () => {
+    const env = parseApiEnv({
+      ...apiValid,
+      DEGRADATION_BANNER: '  Saving is slow right now.  ',
+      METRICS_TOKEN: TOKEN,
+    });
+    expect(env.DEGRADATION_BANNER).toBe('Saving is slow right now.');
+    expect(env.METRICS_TOKEN).toBe(TOKEN);
+  });
+
+  it.each([
+    ['two lines', 'Line one\nline two'],
+    ['too long', 'x'.repeat(maxDegradationBannerChars + 1)],
+  ])('rejects a banner that is %s', (_case, value) => {
+    const error = envError(() => parseApiEnv({ ...apiValid, DEGRADATION_BANNER: value }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['DEGRADATION_BANNER', 'invalid'],
+    ]);
+  });
+
+  it('rejects a short metrics token without printing it', () => {
+    const short = 'x'.repeat(minMetricsTokenLength - 1);
+    const error = envError(() => parseApiEnv({ ...apiValid, METRICS_TOKEN: short }));
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([['METRICS_TOKEN', 'invalid']]);
+    expect(error.message).not.toContain(short);
   });
 });

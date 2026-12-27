@@ -83,6 +83,21 @@ body {
   height: auto;
 }
 
+/* The operator's degradation banner (P48) takes a row of its own above the top bar. */
+.app--with-banner {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.degradation-banner {
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-cell-recompute);
+  color: var(--color-text);
+  border-bottom: 1px solid var(--color-border);
+  border-left: var(--space-1) solid var(--color-status-warn);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .top-bar {
   display: flex;
   align-items: center;

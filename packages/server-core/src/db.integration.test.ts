@@ -54,6 +54,7 @@ import {
 } from './repositories/notification-delivery.js';
 import { createNotificationRepository } from './repositories/notifications.js';
 import { createOperationLogRepository } from './repositories/operations-log.js';
+import { createProductEventRepository } from './repositories/product-events.js';
 import { createPublicLinkRepository } from './repositories/public-links.js';
 import { createPublicViewRepository } from './repositories/public-view.js';
 import { createRequestLogRepository } from './repositories/request-log.js';
@@ -191,6 +192,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         'notifications',
         'operations_log',
         'pgmigrations',
+        'product_events',
         'public_links',
         'request_log',
         'secrets',
@@ -3040,6 +3042,77 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('product events', () => {
+    const events = () => createProductEventRepository(db);
+    const countOf = async (event: string): Promise<number> => {
+      const [row] = await db.query(sql`
+        SELECT count(*)::int AS n FROM product_events
+        WHERE workspace_id = ${aliceWs} AND event = ${event}`);
+      return (row as { n: number }).n;
+    };
+    let workbookId: Workbook['id'];
+
+    beforeAll(async () => {
+      const workbook = freshWorkbook();
+      await createWorkbookRepository(db).createWorkbook(alice, workbook);
+      workbookId = workbook.id;
+    });
+
+    it('records the first_* events once per workspace and workbook_created every time', async () => {
+      expect(await events().recordProductEvent(dave, 'first_schema_saved', workbookId)).toBe(true);
+      expect(await events().recordProductEvent(alice, 'first_schema_saved', workbookId)).toBe(
+        false,
+      );
+      expect(await countOf('first_schema_saved')).toBe(1);
+      expect(await events().recordProductEvent(alice, 'workbook_created', workbookId)).toBe(true);
+      expect(await events().recordProductEvent(alice, 'workbook_created', workbookId)).toBe(true);
+      expect(await countOf('workbook_created')).toBe(2);
+      const [row] = await db.query(sql`
+        SELECT user_id, workbook_id FROM product_events
+        WHERE workspace_id = ${aliceWs} AND event = 'first_schema_saved'`);
+      expect(row).toEqual({ user_id: dave.userId, workbook_id: workbookId });
+    });
+
+    it('records signup once per user', async () => {
+      expect(await events().recordProductEvent(carol, 'signup')).toBe(true);
+      expect(await events().recordProductEvent(carol, 'signup')).toBe(false);
+      expect(await countOf('signup')).toBe(1);
+    });
+
+    it('IDOR: never records for another workspace, a forged session or a foreign workbook', async () => {
+      expect(await events().recordProductEvent(forged, 'first_live_cell', workbookId)).toBe(false);
+      expect(await events().recordProductEvent(bob, 'first_live_cell', workbookId)).toBe(false);
+      expect(await countOf('first_live_cell')).toBe(0);
+      const [bobs] = await db.query(sql`
+        SELECT count(*)::int AS n FROM product_events WHERE workspace_id = ${bob.workspaceId}`);
+      expect(bobs).toEqual({ n: 0 });
+    });
+
+    it('skips a deleted workbook and a blocked member', async () => {
+      await db.query(sql`UPDATE workbooks SET deleted_at = now() WHERE id = ${workbookId}`);
+      expect(await events().recordProductEvent(alice, 'first_public_link', workbookId)).toBe(false);
+      await db.query(sql`UPDATE workbooks SET deleted_at = NULL WHERE id = ${workbookId}`);
+      await db.query(sql`
+        UPDATE members SET blocked_at = now() WHERE workspace_id = ${aliceWs} AND user_id = ${dave.userId}`);
+      try {
+        expect(await events().recordProductEvent(dave, 'first_public_link', workbookId)).toBe(
+          false,
+        );
+      } finally {
+        await db.query(sql`
+          UPDATE members SET blocked_at = NULL WHERE workspace_id = ${aliceWs} AND user_id = ${dave.userId}`);
+      }
+      expect(await events().recordProductEvent(dave, 'first_public_link', workbookId)).toBe(true);
+    });
+
+    it('keeps only the five known events, even if code tried another', async () => {
+      await expect(
+        db.query(sql`
+          INSERT INTO product_events (workspace_id, event) VALUES (${aliceWs}, 'page_view')`),
+      ).rejects.toThrow(/product_events_event_check/);
+    });
+  });
+
   describe('AI settings and token usage', () => {
     const ai = () => createAiRepository(db);
 
@@ -3237,8 +3310,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(30);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(30);
+      expect(reverted).toHaveLength(31);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(31);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

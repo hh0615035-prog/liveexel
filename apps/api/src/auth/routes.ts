@@ -10,6 +10,7 @@ import type { Logger } from '@livetables/logger';
 import { ANY_ROLE, type Actor, type VerifiedIdentity } from '@livetables/server-core';
 import type { Context, Hono } from 'hono';
 import type { AppEnv } from '../app-env.js';
+import type { ProductEvents } from '../observability/product-events.js';
 import { readJsonBody } from '../request-body.js';
 import { errorResponse, successResponse } from '../respond.js';
 import {
@@ -42,6 +43,8 @@ export interface AuthRouteDeps {
   /** IDs for new personal workspaces. */
   readonly generateId: IdGenerator;
   readonly logger: Logger;
+  /** Product events: "signup" on a user's first sign-in. */
+  readonly events: ProductEvents;
 }
 
 type SignInOutcome =
@@ -96,6 +99,7 @@ export const registerAuthRoutes = (app: Hono<AppEnv>, deps: AuthRouteDeps): void
       method,
       firstLogin: result.firstLogin,
     });
+    if (result.firstLogin) await deps.events.record(c, result.actor, ['signup']);
     return { ok: true, actor: result.actor, token };
   };
 

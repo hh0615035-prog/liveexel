@@ -1,19 +1,27 @@
 import { createLogger } from '@livetables/logger';
-import type { Database } from '@livetables/server-core';
+import { METRICS, type Database } from '@livetables/server-core';
 import type { Proxy } from '@livetables/server-core/proxy';
 import { describe, expect, it } from 'vitest';
 import { cleanUpLogs } from './cleanup.js';
 import type { JobQueue } from './queue.js';
+import { createWorkerObservability, type WorkerObservability } from './observability.js';
 import { createWindowLimiter } from './rate-limit.js';
 import { startService, type ServiceDeps } from './service.js';
 
 const silent = () => createLogger({ name: 'worker-test', level: 'silent' });
 
 /** Starts the service on fakes; `events` records what was started and stopped, in order. */
-const started = async (email?: ServiceDeps['email']) => {
+const started = async (
+  email?: ServiceDeps['email'],
+  options: { failQueries?: boolean; observability?: WorkerObservability } = {},
+) => {
   const events: string[] = [];
+  const handlers: { cleanup?: () => Promise<void> } = {};
   const db: Database = {
-    query: () => Promise.resolve([]),
+    query: () =>
+      options.failQueries === true
+        ? Promise.reject(new Error('database unavailable'))
+        : Promise.resolve([]),
     transaction: (work) => work({ query: () => Promise.resolve([]) }),
     close: () => {
       events.push('db closed');
@@ -26,14 +34,16 @@ const started = async (email?: ServiceDeps['email']) => {
       events.push('run-cell worker');
       return Promise.resolve();
     },
-    workDailyCleanup: () => {
+    workDailyCleanup: (handler) => {
       events.push('cleanup worker');
+      handlers.cleanup = handler;
       return Promise.resolve();
     },
     workEmails: () => {
       events.push('email worker');
       return Promise.resolve();
     },
+    stats: () => Promise.resolve([{ queue: 'run-cell', queued: 3, active: 1, failed: 0 }]),
     stop: () => {
       events.push('queue stopped');
       return Promise.resolve();
@@ -50,8 +60,9 @@ const started = async (email?: ServiceDeps['email']) => {
     pollMillis: 60_000,
     appUrl: 'https://app.example.com',
     ...(email === undefined ? {} : { email }),
+    ...(options.observability === undefined ? {} : { observability: options.observability }),
   });
-  return { service, events };
+  return { service, events, handlers };
 };
 
 describe('the worker service', () => {
@@ -76,6 +87,31 @@ describe('the worker service', () => {
       'email worker',
       'queue stopped',
       'db closed',
+    ]);
+  });
+});
+
+describe('job failures', () => {
+  it('counts a failed clean-up job, reports it scrubbed, and lets pg-boss retry it', async () => {
+    const lines: string[] = [];
+    const logger = createLogger({
+      name: 'worker-test',
+      destination: { write: (line: string) => lines.push(line) },
+    });
+    const observability = createWorkerObservability(logger);
+    const { service, handlers } = await started(undefined, { failQueries: true, observability });
+    await expect(handlers.cleanup?.()).rejects.toThrow('database unavailable');
+    await service.stop();
+    expect(observability.metrics.value(METRICS.jobFailures, { queue: 'cleanup-logs' })).toBe(1);
+    const captured = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((line) => line['event'] === 'error.captured');
+    expect(captured).toEqual([
+      expect.objectContaining({
+        source: 'worker',
+        operation: 'daily clean-up',
+        errorMessage: 'database unavailable',
+      }),
     ]);
   });
 });

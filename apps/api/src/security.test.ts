@@ -168,15 +168,21 @@ describe('error logging', () => {
     ]) {
       expect(output).not.toContain(leaked);
     }
-    expect(JSON.parse(output)).toMatchObject({
+    // Error tracking (P48) scrubs the error, then the logger redacts the line once more.
+    const line = JSON.parse(output) as Record<string, unknown>;
+    expect(line).toMatchObject({
       level: 50,
       name: 'api',
-      msg: 'unhandled error',
+      msg: 'error captured',
+      event: 'error.captured',
+      source: 'api',
       requestId: 'req1',
       method: 'GET',
-      path: '/leaky',
-      err: { type: 'Error', message: 'provider refused key [REDACTED] for [REDACTED_EMAIL]' },
+      route: '/leaky',
+      errorName: 'Error',
     });
+    expect(line['errorMessage']).toMatch(/^provider refused key \S+ for \[email\]$/);
+    expect(line['path']).toBeUndefined();
   });
 
   it('does not log handled responses', async () => {

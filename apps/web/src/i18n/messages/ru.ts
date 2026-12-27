@@ -325,6 +325,8 @@ export const ru: Messages = {
   'status.warn': 'Предупреждение',
   'status.error': 'Ошибка',
 
+  'degradationBanner.label': 'Уведомление о работе сервиса',
+
   'states.loading': 'Загрузка…',
   'states.retry': 'Повторить',
 

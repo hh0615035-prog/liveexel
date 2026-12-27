@@ -158,6 +158,18 @@ describe('limits', () => {
         'maxAiDebugFixes',
         'maxAiFixSummaryChars',
         'maxAiTraceEntries',
+        'maxDegradationBannerChars',
+        'statusPollSeconds',
+        'maxErrorMessageChars',
+        'maxErrorStackChars',
+        'maxClientErrorReportBytes',
+        'maxClientErrorReportsPerPage',
+        'clientErrorReportsPerMinutePerIp',
+        'requestLatencyBucketsMillis',
+        'minMetricsTokenLength',
+        'workerMetricsLogSeconds',
+        'healthDatabaseSlowMillis',
+        'healthDatabaseTimeoutMillis',
       ].sort(),
     );
   });
@@ -180,6 +192,17 @@ describe('limits', () => {
     expect(limits.maxAiProblemNodes).toBeGreaterThan(0);
     expect(limits.maxAiChatMessagesInPrompt).toBeLessThanOrEqual(limits.maxAiChatMessagesPerCell);
     expect(limits.maxAiFixSummaryChars).toBeLessThan(limits.maxAiAnswerChars);
+  });
+
+  it('keeps observability limits consistent', () => {
+    const buckets = limits.requestLatencyBucketsMillis;
+    expect(buckets.every((bound, index) => index === 0 || bound > (buckets[index - 1] ?? 0))).toBe(
+      true,
+    );
+    expect(limits.healthDatabaseSlowMillis).toBeLessThan(limits.healthDatabaseTimeoutMillis);
+    expect(limits.maxErrorMessageChars + limits.maxErrorStackChars).toBeLessThan(
+      limits.maxClientErrorReportBytes,
+    );
   });
 
   it('has positive integer ports in proxyAllowedPorts, 443 first', () => {

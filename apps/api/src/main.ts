@@ -18,6 +18,9 @@ logger.info(
     featureAi: env.FEATURE_AI,
     featureWebhooks: env.FEATURE_WEBHOOKS,
     singleSignOn: env.OIDC_ISSUER !== undefined,
+    // Whether they are set, never their values.
+    degradationBanner: env.DEGRADATION_BANNER !== undefined,
+    metricsEndpoint: env.METRICS_TOKEN !== undefined,
   },
   'environment validated',
 );

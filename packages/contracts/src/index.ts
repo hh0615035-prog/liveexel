@@ -24,6 +24,8 @@ export * from './drafts.js';
 export * from './review.js';
 export * from './history.js';
 export * from './ai.js';
+export * from './observability.js';
+export * from './pii.js';
 export * from './http-headers.js';
 export * from './proxy.js';
 export * from './settings.js';

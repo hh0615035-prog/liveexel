@@ -2,9 +2,11 @@ import {
   makeError,
   maxCachedPublicViews,
   minSessionSecretLength,
+  type HealthCheck,
   type IdGenerator,
 } from '@livetables/contracts';
 import type { Logger } from '@livetables/logger';
+import { instrumentProxy, type ErrorTracker, type Metrics } from '@livetables/server-core';
 import { Hono } from 'hono';
 import type { AiGateway } from './ai/gateway.js';
 import { registerAiRoutes } from './ai/routes.js';
@@ -24,6 +26,10 @@ import { registerPublicLinkRoutes } from './public-links/routes.js';
 import type { PublicLinkStore } from './public-links/store.js';
 import { createPublicViewCache } from './public-links/view.js';
 import { cors } from './middleware/cors.js';
+import { requestMetrics, routePatternOf } from './middleware/metrics.js';
+import { createProductEvents, type ProductEventStore } from './observability/product-events.js';
+import { registerObservabilityRoutes } from './observability/routes.js';
+import { instrumentAiGateway } from './observability/upstream.js';
 import { rateLimit, type RateLimitOptions } from './middleware/rate-limit.js';
 import { requestId } from './middleware/request-id.js';
 import { securityHeaders } from './middleware/security-headers.js';
@@ -111,6 +117,30 @@ export interface AiDeps {
   readonly store: AiStore;
 }
 
+export interface ObservabilityDeps {
+  /**
+   * Request latency, 4xx and 5xx counts and the upstream error rate (in memory, per API process),
+   * served by GET /metrics.
+   */
+  readonly metrics: Metrics;
+  /** Error tracking: unhandled errors and the web app's reports, scrubbed of personal data. */
+  readonly errors: ErrorTracker;
+  /** Product events (Postgres in production). */
+  readonly productEvents: ProductEventStore;
+  /** The database check of GET /health (server-core's pingDatabase in production). */
+  readonly checkDatabase: () => Promise<HealthCheck>;
+  /** DEGRADATION_BANNER: the text GET /status serves to the web app; null when not set. */
+  readonly degradationBanner: string | null;
+  /** METRICS_TOKEN: the Bearer token GET /metrics requires; null: GET /metrics answers 404. */
+  readonly metricsToken: string | null;
+  /** Reports to POST /client-errors per client IP: clientErrorReportsPerMinutePerIp per minute. */
+  readonly clientErrorLimiter: RateLimiter;
+  /** When the API process started, epoch milliseconds (the uptime of GET /health). */
+  readonly startedAt: number;
+  /** Milliseconds for request latency (performance.now in production). */
+  readonly clock: () => number;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -130,6 +160,7 @@ export interface AppDeps {
   readonly notifications: NotificationDeps;
   readonly publicLinks: PublicLinkDeps;
   readonly ai: AiDeps;
+  readonly observability: ObservabilityDeps;
 }
 
 /**
@@ -138,7 +169,8 @@ export interface AppDeps {
  * origins before any work; rate limiting runs before routes; CSRF protection refuses forged
  * state-changing requests before any handler (`POST /hooks/<token>` and
  * `POST /email/unsubscribe/<token>` are the exemptions: they are authenticated by their tokens,
- * never by cookies). Every route starts with an access guard
+ * never by cookies). Request metrics wrap everything after the request ID, refusals included.
+ * Every route starts with an access guard
  * (`requireRole` or `allowAnonymous`); building the app fails if one does not.
  */
 export const createApp = (deps: AppDeps) => {
@@ -148,20 +180,39 @@ export const createApp = (deps: AppDeps) => {
   const keys = deriveAuthKeys(deps.auth.sessionSecret);
   const guards = createGuards({ store: deps.auth.store, keys });
   const app = new Hono<AppEnv>();
+  const { observability } = deps;
+  const events = createProductEvents(observability.productEvents, observability.errors);
+  const proxy = instrumentProxy(deps.proxy.proxy, observability.metrics);
+  const gateway =
+    deps.ai.gateway === null ? null : instrumentAiGateway(deps.ai.gateway, observability.metrics);
 
   app.use(requestId(deps.generateId));
+  app.use(requestMetrics(observability.metrics, observability.clock));
   app.use(securityHeaders());
   app.use(cors(deps.allowedOrigins));
   app.use(rateLimit(deps.rateLimit));
   app.use(csrfProtection(keys));
 
-  app.get('/health', guards.allowAnonymous(), (c) => c.json({ status: 'ok' }));
+  registerObservabilityRoutes(app, {
+    guards,
+    metrics: observability.metrics,
+    errors: observability.errors,
+    checkDatabase: observability.checkDatabase,
+    degradationBanner: observability.degradationBanner,
+    metricsToken: observability.metricsToken,
+    clientErrorLimiter: observability.clientErrorLimiter,
+    clientIp: deps.rateLimit.clientIp,
+    features: { ai: deps.ai.gateway !== null, webhooks: deps.webhooks.enabled },
+    startedAt: observability.startedAt,
+    now: deps.workbooks.now,
+  });
   registerAuthRoutes(app, {
     ...deps.auth,
     keys,
     guards,
     generateId: deps.generateId,
     logger: deps.logger,
+    events,
   });
   registerMemberRoutes(app, { store: deps.auth.store, guards });
   registerInvitationRoutes(app, {
@@ -177,6 +228,7 @@ export const createApp = (deps: AppDeps) => {
     now: deps.workbooks.now,
     generateId: deps.generateId,
     secrets: deps.secrets.store,
+    events,
   };
   registerWorkbookRoutes(app, workbookRouteDeps);
   registerDraftReviewRoutes(app, workbookRouteDeps);
@@ -186,7 +238,7 @@ export const createApp = (deps: AppDeps) => {
     guards,
     idempotency: deps.workbooks.store,
   });
-  registerProxyRoutes(app, { proxy: deps.proxy.proxy, guards });
+  registerProxyRoutes(app, { proxy, guards });
   registerNotificationRoutes(app, { store: deps.notifications.store, guards });
   registerWebhookRoutes(app, {
     ...deps.webhooks,
@@ -207,10 +259,12 @@ export const createApp = (deps: AppDeps) => {
     cache: createPublicViewCache(maxCachedPublicViews),
     generateId: deps.generateId,
     now: deps.workbooks.now,
+    events,
   });
 
   registerAiRoutes(app, {
     ...deps.ai,
+    gateway,
     workbooks: deps.workbooks.store,
     guards,
     idempotency: deps.workbooks.store,
@@ -226,12 +280,14 @@ export const createApp = (deps: AppDeps) => {
   );
   app.onError((error, c) => {
     const requestId = c.get('requestId');
-    // The client only gets the generic envelope; details go to the (redacted) log, keyed by the
-    // request ID the client sees. The path excludes the query string, which may carry tokens.
-    deps.logger.error(
-      { err: error, requestId, method: c.req.method, path: c.req.path },
-      'unhandled error',
-    );
+    // The client only gets the generic envelope; details go to error tracking (scrubbed of
+    // personal data, then the redacted log), keyed by the request ID the client sees. The route
+    // is its pattern: raw paths may carry IDs and tokens.
+    observability.errors.capture(error, 'api', {
+      requestId,
+      method: c.req.method,
+      route: routePatternOf(c),
+    });
     return c.json(makeError({ code: 'INTERNAL', message: 'errors.internal', requestId }), 500);
   });
 

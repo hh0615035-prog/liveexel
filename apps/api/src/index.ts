@@ -15,6 +15,7 @@ export {
   type AppDeps,
   type AuthDeps,
   type NotificationDeps,
+  type ObservabilityDeps,
   type ProxyDeps,
   type PublicLinkDeps,
   type SecretDeps,
@@ -40,6 +41,11 @@ export {
   type RateLimiter,
 } from './rate-limit/rate-limiter.js';
 export { createPostgresNotificationStore, type NotificationStore } from './notifications/store.js';
+export { observabilityFromEnv, type ObservabilityRuntime } from './observability/env.js';
+export {
+  createPostgresProductEventStore,
+  type ProductEventStore,
+} from './observability/product-events.js';
 export { createPostgresPublicLinkStore, type PublicLinkStore } from './public-links/store.js';
 export { createPostgresSecretStore, type SecretStore } from './secrets/store.js';
 export { createPostgresWebhookStore, type WebhookStore } from './webhooks/store.js';

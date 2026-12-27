@@ -7,6 +7,8 @@ import {
   Operation,
   SnapshotId,
   maxChangesPerDraft,
+  maxHistoryRevisionsListed,
+  maxRollbackLogEntries,
   maxSnapshotsPerWorkbook,
   IdempotencyKey,
   PublicLinkId,
@@ -256,7 +258,11 @@ const callEveryMethod = async (who: Actor) => {
   });
   await snapshots.listSnapshots(who, cell.workbookId);
   await snapshots.loadSnapshot(who, cell.workbookId, SnapshotId.parse('sn'));
-  await createOperationLogRepository(db).listOperationLog(who, cell.workbookId);
+  const log = createOperationLogRepository(db);
+  await log.listOperationLog(who, cell.workbookId);
+  await log.loadOperationsSince(who, cell.workbookId, 0);
+  await log.loadRollbackOperations(who, cell.workbookId, 0, 2);
+  await log.listRevisionHistory(who, cell.workbookId, 5);
   return statements;
 };
 
@@ -1186,6 +1192,9 @@ describe('operations log', () => {
         author_name: null,
         branch_id: null,
         branch_name: null,
+        rollback_revision: 2,
+        rollback_snapshot_id: null,
+        rollback_snapshot_name: null,
         applied_at: new Date(0),
       },
     ]);
@@ -1204,6 +1213,9 @@ describe('operations log', () => {
         authorName: null,
         branchId: null,
         branchName: null,
+        rollbackRevision: 2,
+        rollbackSnapshotId: null,
+        rollbackSnapshotName: null,
         appliedAt: new Date(0).toISOString(),
       },
     ]);
@@ -1251,6 +1263,131 @@ describe('operations log', () => {
     const approved = statements.at(-1);
     expect(approved?.text).toContain("status = 'approved'");
     expect(approved?.values).toEqual(expect.arrayContaining(['ok', edited.revision, 'br1']));
+  });
+
+  it('rolls back only with operations and never as a merge', async () => {
+    const rollback = { revision: 3, snapshotId: null, snapshotName: null };
+    await expect(
+      workbooks.saveWorkbookParts(actor('admin'), SEED_WORKBOOK, edited, { rollback }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      workbooks.saveWorkbookParts(actor('admin'), SEED_WORKBOOK, edited, {
+        operations: [operation],
+        rollback,
+        merge: { branchId: BranchId.parse('br1'), note: null },
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('logs a rollback with what it restored, by the admin', async () => {
+    const { db: recording, statements } = fakeDatabase(writesSucceed);
+    const saved = await createWorkbookRepository(recording).saveWorkbookParts(
+      actor('admin'),
+      SEED_WORKBOOK,
+      edited,
+      {
+        operations: [operation],
+        rollback: { revision: 3, snapshotId: SnapshotId.parse('sn1'), snapshotName: 'Before' },
+      },
+    );
+    expect(saved).toMatchObject({ status: 'saved' });
+    const log = statements.find((s) => s.text.includes('INSERT INTO operations_log'));
+    expect(log?.text).toContain('rollback_snapshot_name');
+    expect(log?.values).toEqual(
+      expect.arrayContaining(['user-under-test', 3, 'sn1', 'Before', null]),
+    );
+  });
+
+  it('loads what a rollback undoes only when every revision in between is logged', async () => {
+    const answering = (revisions: number, rows: number) =>
+      createOperationLogRepository(
+        fakeDatabase((statement) =>
+          statement.text.includes('AS revisions')
+            ? [{ revisions }]
+            : Array.from({ length: rows }, () => ({ operation })),
+        ).db,
+      );
+    const viewer = actor('viewer');
+    expect(await answering(2, 3).loadRollbackOperations(viewer, cell.workbookId, 4, 6)).toEqual({
+      status: 'listed',
+      operations: [operation, operation, operation],
+    });
+    expect(await answering(1, 3).loadRollbackOperations(viewer, cell.workbookId, 4, 6)).toEqual({
+      status: 'incomplete',
+    });
+    expect(
+      await answering(2, maxRollbackLogEntries + 1).loadRollbackOperations(
+        viewer,
+        cell.workbookId,
+        4,
+        6,
+      ),
+    ).toEqual({ status: 'too_many' });
+    const { db: silent, statements } = fakeDatabase();
+    expect(
+      await createOperationLogRepository(silent).loadRollbackOperations(
+        viewer,
+        cell.workbookId,
+        6,
+        6,
+      ),
+    ).toEqual({ status: 'listed', operations: [] });
+    expect(statements).toEqual([]);
+  });
+
+  it('summarizes revisions newest first, kinds in contract order, a page at a time', async () => {
+    const row = (revision: number) => ({
+      revision,
+      applied_at: new Date(0),
+      operations: '3',
+      author_id: 'user-1',
+      author_name: 'Ann',
+      branch_id: revision === 9 ? 'br1' : null,
+      branch_name: revision === 9 ? 'Price fixes' : null,
+      rollback_revision: revision === 8 ? 2 : null,
+      rollback_snapshot_id: revision === 8 ? 'sn1' : null,
+      rollback_snapshot_name: revision === 8 ? 'Before' : null,
+      kinds: [
+        { kind: 'renameTable', count: '1' },
+        { kind: 'setCellValue', count: 2 },
+      ],
+    });
+    const { db: answering, statements } = fakeDatabase(() => [row(9), row(8)]);
+    const history = await createOperationLogRepository(answering).listRevisionHistory(
+      actor('viewer'),
+      cell.workbookId,
+      10,
+    );
+    expect(history.nextBefore).toBeNull();
+    expect(history.revisions[0]).toEqual({
+      revision: 9,
+      appliedAt: new Date(0).toISOString(),
+      authorId: 'user-1',
+      authorName: 'Ann',
+      branchId: 'br1',
+      branchName: 'Price fixes',
+      operations: 3,
+      kinds: [
+        { kind: 'setCellValue', count: 2 },
+        { kind: 'renameTable', count: 1 },
+      ],
+      rollback: null,
+    });
+    expect(history.revisions[1]?.rollback).toEqual({
+      revision: 2,
+      snapshotId: 'sn1',
+      snapshotName: 'Before',
+    });
+    expect(statements[0]?.values).toEqual(
+      expect.arrayContaining([10, maxHistoryRevisionsListed + 1]),
+    );
+
+    const full = Array.from({ length: maxHistoryRevisionsListed + 1 }, (_, i) => row(100 - i));
+    const paged = await createOperationLogRepository(
+      fakeDatabase(() => full).db,
+    ).listRevisionHistory(actor('viewer'), cell.workbookId, null);
+    expect(paged.revisions).toHaveLength(maxHistoryRevisionsListed);
+    expect(paged.nextBefore).toBe(100 - maxHistoryRevisionsListed + 1);
   });
 });
 
@@ -1467,26 +1604,33 @@ describe('drafts', () => {
 describe('snapshots', () => {
   const input = { id: SnapshotId.parse('sn'), workbookId: cell.workbookId, name: 'Before' };
 
-  it('lets only admins take snapshots', async () => {
+  it('lets admins and members take snapshots, never viewers', async () => {
     const { db, statements } = fakeDatabase();
     const snapshots = createSnapshotRepository(db);
-    for (const role of ['member', 'viewer'] as const) {
-      expect(await snapshots.createSnapshot(actor(role), input)).toEqual({ status: 'forbidden' });
-    }
+    expect(await snapshots.createSnapshot(actor('viewer'), input)).toEqual({
+      status: 'forbidden',
+    });
     expect(statements).toEqual([]);
+    for (const role of ['admin', 'member'] as const) {
+      // The fake finds no workbook: the request got as far as the database.
+      expect(await snapshots.createSnapshot(actor(role), input)).toEqual({ status: 'not_found' });
+    }
+    expect(statements[0]?.values).toEqual(expect.arrayContaining([['admin', 'member']]));
   });
 
-  it('refuses a demoted admin, an unknown workbook and one snapshot too many', async () => {
+  it('refuses a demoted writer, an unknown workbook, a used name and one snapshot too many', async () => {
     const answers =
-      (admin: boolean, snapshots: number) =>
+      (writer: boolean, snapshots: number, sameName = 0) =>
       (statement: SqlQuery): unknown[] => {
-        if (statement.text.includes('AS admin FROM workbooks w')) return [{ admin }];
-        if (statement.text.includes('AS snapshots')) return [{ snapshots }];
+        if (statement.text.includes('AS writer FROM workbooks w')) return [{ writer }];
+        if (statement.text.includes('AS snapshots')) {
+          return [{ snapshots, same_name: sameName }];
+        }
         return [];
       };
-    const take = (admin: boolean, count: number) =>
-      createSnapshotRepository(fakeDatabase(answers(admin, count)).db).createSnapshot(
-        actor('admin'),
+    const take = (writer: boolean, count: number, sameName = 0) =>
+      createSnapshotRepository(fakeDatabase(answers(writer, count, sameName)).db).createSnapshot(
+        actor('member'),
         input,
       );
     expect(await take(false, 0)).toEqual({ status: 'forbidden' });
@@ -1494,6 +1638,7 @@ describe('snapshots', () => {
       status: 'too_many',
       max: maxSnapshotsPerWorkbook,
     });
+    expect(await take(true, 3, 1)).toEqual({ status: 'name_taken' });
     // The workbook's parts are not found by the fake: nothing to copy.
     expect(await take(true, 0)).toEqual({ status: 'not_found' });
     expect(

@@ -92,6 +92,8 @@ describe('the daily clean-up', () => {
           webhookEvents: 2,
           notifications: 5,
           emailBounces: 1,
+          cellHistoryExpired: 3,
+          cellHistoryDownsampled: 6,
         });
       },
       now: () => Date.UTC(2026, 11, 25, 3),
@@ -103,6 +105,8 @@ describe('the daily clean-up', () => {
       webhookEvents: 2,
       notifications: 5,
       emailBounces: 1,
+      cellHistoryExpired: 3,
+      cellHistoryDownsampled: 6,
     });
     expect(asked).toEqual([new Date(Date.UTC(2026, 11, 25, 3))]);
   });

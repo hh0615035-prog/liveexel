@@ -441,3 +441,26 @@ export const maxDraftsListed = 100;
  * (each is checked for conflicts); an older draft is refused and its author starts again.
  */
 export const maxMergeLogEntries = 10_000;
+
+// Snapshots, rollback and history (P44).
+
+/** Most logged operations one rollback undoes; an older point can only be reached by a snapshot newer than it. */
+export const maxRollbackLogEntries = 10_000;
+
+/** Revisions one page of a workbook's change history lists, newest first. */
+export const maxHistoryRevisionsListed = 50;
+
+/** Past values of a live cell one request lists, newest first. */
+export const maxCellHistoryEntriesListed = 200;
+
+/** Past values of live cells (cell_history) older than this are deleted by the worker's daily job. */
+export const cellHistoryRetentionDays = 365;
+
+/** Past values older than this are downsampled by the daily job (see cellHistoryDownsampleMinutes). */
+export const cellHistoryDownsampleAfterDays = 30;
+
+/**
+ * Of the downsampled past values (older than cellHistoryDownsampleAfterDays), only the newest one of
+ * each cell in each period of this many minutes is kept.
+ */
+export const cellHistoryDownsampleMinutes = 60;

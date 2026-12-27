@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { fakeDraftsApi } from '../drafts/drafts-testing.js';
+import { fakeHistoryApi } from '../history/history-testing.js';
 import { I18nProvider } from '../i18n/I18nProvider.js';
 import { translatorFor } from '../i18n/translate.js';
 import { SessionProvider, type SessionSetup } from '../session/SessionProvider.js';
@@ -17,7 +18,11 @@ const t = translatorFor('en');
 
 const render = (
   role: 'admin' | 'member' | 'viewer',
-  { drafts = true, server = true }: { drafts?: boolean; server?: boolean } = {},
+  {
+    drafts = true,
+    server = true,
+    history = true,
+  }: { drafts?: boolean; server?: boolean; history?: boolean } = {},
 ) => {
   const session: SessionSetup = {
     store: createSessionStore(fakeAuthApi().api, {
@@ -28,6 +33,7 @@ const render = (
     loginUrl: 'https://api.example.com/auth/login',
     devLogin: false,
     ...(drafts ? { drafts: fakeDraftsApi().api } : {}),
+    ...(history ? { history: fakeHistoryApi().api } : {}),
   };
   return renderToStaticMarkup(
     <I18nProvider locale="en">
@@ -59,5 +65,20 @@ describe('TopBar on a server workbook (P43)', () => {
   it('shows nothing of drafts without the API or for a workbook kept on this device', () => {
     expect(render('admin', { drafts: false })).not.toContain(t('drafts.review.open'));
     expect(render('admin', { server: false })).not.toContain(t('drafts.review.open'));
+  });
+});
+
+describe('TopBar history link (P44)', () => {
+  it("links every member to the workbook's snapshots and history", () => {
+    for (const role of ['admin', 'member', 'viewer'] as const) {
+      expect(render(role)).toContain(
+        `<a class="button top-bar__link" href="/workbooks/${sampleWorkbook.id}/history">${t('history.open')}</a>`,
+      );
+    }
+  });
+
+  it('shows no history link without the API or for a workbook kept on this device', () => {
+    expect(render('admin', { history: false })).not.toContain(t('history.open'));
+    expect(render('admin', { server: false })).not.toContain(t('history.open'));
   });
 });

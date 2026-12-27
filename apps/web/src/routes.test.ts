@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { draftsPath, isPublicViewPath, serverPageOf, workbookPath } from './routes.js';
+import { draftsPath, historyPath, isPublicViewPath, serverPageOf, workbookPath } from './routes.js';
 
 describe('serverPageOf', () => {
   it.each([
@@ -27,6 +27,12 @@ describe('serverPageOf', () => {
     ['/workbooks//drafts', { kind: 'list' }],
     ['/workbooks/a/b/drafts', { kind: 'list' }],
     ['/workbooks/wb-1/drafts/x', { kind: 'list' }],
+    ['/workbooks/wb-1/history', { kind: 'history', id: 'wb-1' }],
+    ['/workbooks/wb-1/history/', { kind: 'history', id: 'wb-1' }],
+    ['/workbooks/history', { kind: 'workbook', id: 'history' }],
+    ['/workbooks//history', { kind: 'list' }],
+    ['/workbooks/a/b/history', { kind: 'list' }],
+    ['/workbooks/wb-1/drafts/history', { kind: 'list' }],
     ['/workbooks/%E0%A4%A', { kind: 'list' }],
     ['/unknown', { kind: 'list' }],
   ])('%s → %o', (path, page) => {
@@ -46,6 +52,13 @@ describe('draftsPath', () => {
   it("is the workbook's review screen, and reads back to it", () => {
     expect(draftsPath('wb-1')).toBe('/workbooks/wb-1/drafts');
     expect(serverPageOf(draftsPath('a/b c'))).toEqual({ kind: 'drafts', id: 'a/b c' });
+  });
+});
+
+describe('historyPath', () => {
+  it("is the workbook's history page, and reads back to it", () => {
+    expect(historyPath('wb-1')).toBe('/workbooks/wb-1/history');
+    expect(serverPageOf(historyPath('a/b c'))).toEqual({ kind: 'history', id: 'a/b c' });
   });
 });
 

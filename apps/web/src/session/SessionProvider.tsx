@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import type { DraftsApi } from '../api/drafts.js';
+import type { HistoryApi } from '../api/history.js';
 import type { MembersApi } from '../api/members.js';
 import type { NotificationsApi } from '../api/notifications.js';
 import type { ProxyApi } from '../api/proxy.js';
@@ -33,6 +34,8 @@ export interface SessionSetup {
   readonly publicLinks?: PublicLinksApi | undefined;
   /** A member's drafts and an admin's review of submitted drafts (P43). Absent with `workbooks`. */
   readonly drafts?: DraftsApi | undefined;
+  /** Snapshots, rollback, the change history and cells' past values (P44). Absent with `workbooks`. */
+  readonly history?: HistoryApi | undefined;
 }
 
 const SessionContext = createContext<SessionSetup | undefined>(undefined);

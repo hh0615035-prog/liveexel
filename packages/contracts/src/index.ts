@@ -22,6 +22,7 @@ export * from './invitations.js';
 export * from './public-links.js';
 export * from './drafts.js';
 export * from './review.js';
+export * from './history.js';
 export * from './http-headers.js';
 export * from './proxy.js';
 export * from './settings.js';

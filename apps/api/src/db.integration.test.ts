@@ -5,6 +5,8 @@
 import { createLogger } from '@livetables/logger';
 import {
   CellId,
+  CellValueHistory,
+  ChangeHistory,
   CreatedPublicLink,
   CreatedWebhook,
   CreatedWorkbook,
@@ -20,9 +22,12 @@ import {
   NotificationList,
   PublicLinkList,
   PublicView,
+  RollbackResult,
   SecretList,
   SecretSummary,
   SessionInfo,
+  SnapshotList,
+  SnapshotSummary,
   WebhookDelivery,
   WorkbookDetail,
   WorkbookOperationsResult,
@@ -701,6 +706,115 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
     ]);
     const again = await post(ada, `/drafts/${miaDraft.branchId}/reject`, {}, 'ap-reject-000000002');
     expect((await errorOf(again)).message).toBe('errors.draft.notSubmitted');
+  });
+
+  it('history: member snapshots with unique names, admin rollback as a new revision, IDOR', async () => {
+    const api = app();
+    const ann = await devSignIn(api, email('hi-ann'), 'Ann');
+    const ws = ann.info.workspace.id;
+    const eve = await devSignIn(api, email('hi-eve'));
+    const memberId = devUserId(email('hi-max'));
+    await db.query(sql`
+      INSERT INTO users (id, email, display_name) VALUES (${memberId}, ${email('hi-max')}, 'Max')`);
+    await db.query(sql`
+      INSERT INTO members (workspace_id, user_id, role) VALUES (${ws}, ${memberId}, 'member')`);
+    const max = await devSignIn(api, email('hi-max'));
+    const created = await ann.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'hi-create-0000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await created.json()).data;
+    const post = (who: typeof ann, path: string, body: unknown, key: string) =>
+      who.request(`/workbooks/${id}${path}`, jsonMutation('POST', body, key));
+    const quantity = (opId: string, from: string, to: string) => ({
+      id: opId,
+      at: '2026-01-01T00:00:00Z',
+      kind: 'setCellValue',
+      cell: {
+        tableId: 'order',
+        cellId: 'order-quantity-1',
+        rowId: 'order-r1',
+        columnId: 'order-quantity',
+      },
+      presence: 'existing',
+      from: { type: 'number', value: from },
+      to: { type: 'number', value: to },
+    });
+    const load = async () =>
+      successEnvelope(WorkbookDetail).parse(await (await ann.request(`/workbooks/${id}`)).json())
+        .data.workbook;
+    const original = await load();
+
+    const one = { baseRevision: 0, operations: [quantity('hi-1', '2', '9')] };
+    expect((await post(ann, '/operations', one, 'hi-ops-000000001')).status).toBe(200);
+    // Max (a member) takes a snapshot; the name is taken for the workbook, case ignored.
+    const snap = await post(max, '/snapshots', { name: 'Nine' }, 'hi-snap-00000001');
+    expect(snap.status).toBe(200);
+    const taken = successEnvelope(SnapshotSummary).parse(await snap.json()).data;
+    expect(taken).toMatchObject({ revision: 1, createdBy: memberId, createdByName: 'Max' });
+    const twice = await post(ann, '/snapshots', { name: 'nine' }, 'hi-snap-00000002');
+    expect((await errorOf(twice)).message).toBe('errors.snapshot.nameTaken');
+    const two = { baseRevision: 1, operations: [quantity('hi-2', '9', '4')] };
+    expect((await post(ann, '/operations', two, 'hi-ops-000000002')).status).toBe(200);
+
+    // Only admins roll back; Ann goes back to the snapshot, then to before every change.
+    const toSnapshot = { baseRevision: 2, target: { kind: 'snapshot', snapshotId: taken.id } };
+    expect((await post(max, '/rollback', toSnapshot, 'hi-back-00000001')).status).toBe(403);
+    expect((await post(eve, '/rollback', toSnapshot, 'hi-back-00000002')).status).toBe(404);
+    const back = await post(ann, '/rollback', toSnapshot, 'hi-back-00000003');
+    expect(successEnvelope(RollbackResult).parse(await back.json()).data).toEqual({
+      revision: 3,
+      restoredRevision: 1,
+      undone: 1,
+    });
+    const toStart = { baseRevision: 3, target: { kind: 'revision', revision: 0 } };
+    expect((await post(ann, '/rollback', toStart, 'hi-back-00000004')).status).toBe(200);
+    expect({ ...(await load()), revision: 0 }).toEqual(original);
+    expect(
+      await db.query(sql`
+        SELECT revision, author_id, rollback_revision, rollback_snapshot_id, rollback_snapshot_name
+        FROM operations_log WHERE workspace_id = ${ws} AND workbook_id = ${id} AND revision >= 3
+        ORDER BY revision, seq`),
+    ).toEqual([
+      {
+        revision: 3,
+        author_id: ann.info.user.id,
+        rollback_revision: 1,
+        rollback_snapshot_id: taken.id,
+        rollback_snapshot_name: 'Nine',
+      },
+      ...[0, 1, 2].map(() => ({
+        revision: 4,
+        author_id: ann.info.user.id,
+        rollback_revision: 0,
+        rollback_snapshot_id: null,
+        rollback_snapshot_name: null,
+      })),
+    ]);
+
+    const history = successEnvelope(ChangeHistory).parse(
+      await (await max.request(`/workbooks/${id}/history`)).json(),
+    ).data;
+    expect(history.revisions.map((r) => [r.revision, r.operations, r.rollback?.revision])).toEqual([
+      [4, 3, 0],
+      [3, 1, 1],
+      [2, 1, undefined],
+      [1, 1, undefined],
+    ]);
+    expect(
+      successEnvelope(SnapshotList).parse(
+        await (await eve.request(`/workbooks/${id}/snapshots`)).json(),
+      ).data.snapshots,
+    ).toEqual([]);
+    expect(
+      successEnvelope(ChangeHistory).parse(
+        await (await eve.request(`/workbooks/${id}/history`)).json(),
+      ).data.revisions,
+    ).toEqual([]);
+    const past = successEnvelope(CellValueHistory).parse(
+      await (await max.request(`/workbooks/${id}/tables/order/cells/order-total-1/history`)).json(),
+    ).data;
+    expect(past).toMatchObject({ tableId: 'order', cellId: 'order-total-1' });
   });
 
   it('secrets: stored encrypted, metadata only in responses, logged, IDOR', async () => {

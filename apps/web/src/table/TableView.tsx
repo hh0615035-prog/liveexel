@@ -53,6 +53,11 @@ import {
 import { evaluatedCells, tableModelOf } from './table-model.js';
 import { useEvaluation } from '../evaluation/EvaluationProvider.js';
 import { useWebhooksApi } from '../webhooks/WebhookSection.js';
+import {
+  CellHistoryDialog,
+  recordsPastValues,
+  useHistoryApi,
+} from '../history/CellHistoryDialog.js';
 
 interface Freeze {
   readonly rows: number;
@@ -67,7 +72,9 @@ type DialogState =
     }
   | { readonly kind: 'insertColumn'; readonly index: number }
   | { readonly kind: 'style' }
-  | { readonly kind: 'cellSettings'; readonly rowId: string; readonly columnId: string };
+  | { readonly kind: 'cellSettings'; readonly rowId: string; readonly columnId: string }
+  /** The past values of a live cell with history on (P44, server workbooks). */
+  | { readonly kind: 'cellHistory'; readonly rowId: string; readonly columnId: string };
 
 const START: GridSelection = {
   range: { top: 0, left: 0, bottom: 0, right: 0 },
@@ -141,6 +148,7 @@ export function TableView({
   const workbook = useWorkbook(selectWorkbook);
   const schemaEditor = useSchemaEditorOpener();
   const webhooksApi = useWebhooksApi();
+  const historyApi = useHistoryApi();
   const clipboard = useInternalClipboard();
   const model = tableModelOf(table);
   const evaluation = useEvaluation();
@@ -329,6 +337,22 @@ export function TableView({
               });
             },
           },
+          // Past values are recorded on the server, only for cells with history on.
+          ...(historyApi === undefined || !recordsPastValues(activeCell)
+            ? []
+            : [
+                {
+                  id: 'past-values',
+                  label: t('cellHistory.open'),
+                  onSelect: () => {
+                    setDialog({
+                      kind: 'cellHistory',
+                      rowId: activeCell.rowId,
+                      columnId: activeCell.columnId,
+                    });
+                  },
+                },
+              ]),
         ];
 
   /** Copies the selected cells with their schemas to the internal clipboard (never the system's). */
@@ -577,6 +601,20 @@ export function TableView({
             onSubmit={(settings) => {
               runAndClose([setCellSettings(model, dialog.rowId, dialog.columnId, settings, maker)]);
             }}
+            onClose={close}
+          />
+        );
+      }
+      case 'cellHistory': {
+        const cell = model.cellAt(dialog.rowId, dialog.columnId);
+        if (cell === undefined || historyApi === undefined) return null;
+        return (
+          <CellHistoryDialog
+            api={historyApi}
+            workbookId={workbook.id}
+            tableId={table.id}
+            cellId={cell.id}
+            cellName={cellLabelOf(workbook, cell.id, t)}
             onClose={close}
           />
         );

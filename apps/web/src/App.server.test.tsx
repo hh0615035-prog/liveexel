@@ -4,6 +4,7 @@ import { App } from './App.js';
 import { MESSAGES, translate } from './i18n/translate.js';
 import { DEFAULT_PREFERENCES } from './preferences.js';
 import { fakeDraftsApi } from './drafts/drafts-testing.js';
+import { fakeHistoryApi } from './history/history-testing.js';
 import { fakeMembersApi } from './members/members-testing.js';
 import { fakeSecretsApi } from './secrets/secrets-testing.js';
 import type { SessionSetup } from './session/SessionProvider.js';
@@ -26,6 +27,7 @@ const setup = (state: SessionState): SessionSetup => ({
   secrets: fakeSecretsApi().api,
   members: fakeMembersApi().api,
   drafts: fakeDraftsApi().api,
+  history: fakeHistoryApi().api,
 });
 
 const render = (path: string, state: SessionState = signedIn(), token?: string) =>
@@ -102,6 +104,20 @@ describe('App with a server', () => {
     expect(html).toContain('href="/workbooks/wb-1"');
     expect(leakedKeys(html)).toEqual([]);
     expect(render('/workbooks/not%20an%20id/drafts')).toContain('class="workbook-list"');
+  });
+
+  it("shows a workbook's snapshots and history at its /history path, loading", () => {
+    const html = render('/workbooks/wb-1/history', signedIn('member'));
+    expect(count(html, '<header class="top-bar"')).toBe(1);
+    expect(count(html, '<main ')).toBe(1);
+    expect(html).toContain('<main class="member-list history-page" id="main" tabindex="-1">');
+    expect(html).toContain(translate('en', 'history.changes.loading'));
+    // A member may take snapshots; rolling back is for admins.
+    expect(html).toContain(translate('en', 'history.snapshots.take'));
+    expect(html).toContain(translate('en', 'history.intro'));
+    expect(render('/workbooks/wb-1/history')).toContain(translate('en', 'history.introAdmin'));
+    expect(leakedKeys(html)).toEqual([]);
+    expect(render('/workbooks/not%20an%20id/history')).toContain('class="workbook-list"');
   });
 
   it('shows the members at "/members", with invitations and the invite button for admins', () => {

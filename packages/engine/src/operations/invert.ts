@@ -23,7 +23,11 @@ const OPPOSITE_PRESENCE: Readonly<Record<CellPresence, CellPresence>> = {
   remove: 'create',
 };
 
-const inverseOf = (operation: Operation, identity: OperationIdentity): Operation => {
+/**
+ * The inverse of an operation as it was recorded, without checking that it applies (unlike
+ * invertOperation): for operations from a log, whose original workbook is no longer at hand.
+ */
+export const inverseOf = (operation: Operation, identity: OperationIdentity): Operation => {
   const { id, at } = identity;
   switch (operation.kind) {
     case 'setCellValue':

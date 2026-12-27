@@ -65,6 +65,8 @@ export const Snapshot = z
     workbook: Workbook,
     /** Null when the account that took it was deleted. */
     createdBy: UserId.nullable(),
+    /** Its display name now (P44); null when the account was deleted. */
+    createdByName: z.string().nullable().optional(),
     createdAt: UtcDateTime,
   })
   .strict()
@@ -82,6 +84,8 @@ export const SnapshotSummary = z
     name: DisplayName,
     revision: Revision,
     createdBy: UserId.nullable(),
+    /** Its display name now (P44); null when the account was deleted. */
+    createdByName: z.string().nullable().optional(),
     createdAt: UtcDateTime,
   })
   .strict();
@@ -105,6 +109,12 @@ export const OperationLogEntry = z
     branchId: BranchId.nullable().optional(),
     /** That draft's name. */
     branchName: z.string().nullable().optional(),
+    /** A rollback (P44): the revision whose state it restored; null for any other change. */
+    rollbackRevision: Revision.nullable().optional(),
+    /** The snapshot it restored, when it was a rollback to one. */
+    rollbackSnapshotId: SnapshotId.nullable().optional(),
+    /** That snapshot's name. */
+    rollbackSnapshotName: z.string().nullable().optional(),
   })
   .strict();
 export type OperationLogEntry = z.infer<typeof OperationLogEntry>;

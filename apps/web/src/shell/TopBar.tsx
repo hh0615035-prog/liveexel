@@ -8,6 +8,7 @@ import {
   SECRETS_PATH,
   WORKBOOK_LIST_PATH,
   draftsPath,
+  historyPath,
 } from '../routes.js';
 import { useOptionalSession, useSessionState } from '../session/SessionProvider.js';
 import { ROLE_LABELS, userLabel } from '../session/account.js';
@@ -127,6 +128,17 @@ function ReviewDraftsLink() {
   );
 }
 
+/** The link to the loaded server workbook's snapshots and change history (P44, any member). */
+function HistoryLink() {
+  const { t } = useI18n();
+  const workbookId = useWorkbook(selectWorkbook).id;
+  return (
+    <a className="button top-bar__link" href={historyPath(workbookId)}>
+      {t('history.open')}
+    </a>
+  );
+}
+
 export interface MainMenuActions {
   /** With a server: links to the workbook list and to the workspace's secrets. */
   readonly showWorkbookList?: boolean | undefined;
@@ -236,6 +248,12 @@ export function TopBar({
           />
         ) : null}
         {draftsOn?.role === 'admin' ? <ReviewDraftsLink /> : null}
+        {signedIn !== undefined &&
+        session?.history !== undefined &&
+        store !== undefined &&
+        showWorkbookList === true ? (
+          <HistoryLink />
+        ) : null}
         {signedIn === undefined ||
         session?.publicLinks === undefined ||
         store === undefined ||

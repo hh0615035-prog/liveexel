@@ -18,6 +18,8 @@ import { DEFAULT_PREFERENCES, preferenceAttributes, type Preferences } from './p
 import { routeOf, serverPageOf } from './routes.js';
 import { ProxyTesterProvider } from './schema-editor/HttpTest.js';
 import { WebhooksApiProvider } from './webhooks/WebhookSection.js';
+import { HistoryApiProvider } from './history/CellHistoryDialog.js';
+import { HistoryPage } from './history/HistoryPage.js';
 import { SessionGate } from './session/SessionGate.js';
 import { SecretsPage } from './secrets/SecretsPage.js';
 import { createSecretListStore, type SecretListStore } from './secrets/secret-list.js';
@@ -240,6 +242,9 @@ export function App({
       serverPage.kind === 'workbook' ? WorkbookId.safeParse(serverPage.id) : undefined;
     const reviewedId =
       serverPage.kind === 'drafts' ? WorkbookId.safeParse(serverPage.id) : undefined;
+    const historyId =
+      serverPage.kind === 'history' ? WorkbookId.safeParse(serverPage.id) : undefined;
+    const historyApi = session?.history;
     const draftsApi = session?.drafts;
     if (serverPage.kind === 'design') {
       fullPage = true;
@@ -266,6 +271,10 @@ export function App({
         ) : reviewedId?.success === true && draftsApi !== undefined ? (
           <ServerScreen {...screen}>
             <DraftReviewPage api={draftsApi} workbookId={reviewedId.data} newKey={newKey} />
+          </ServerScreen>
+        ) : historyId?.success === true && historyApi !== undefined ? (
+          <ServerScreen {...screen}>
+            <HistoryPage api={historyApi} workbookId={historyId.data} newKey={newKey} />
           </ServerScreen>
         ) : serverPage.kind === 'members' && membersApi !== undefined ? (
           <ServerScreen {...screen}>
@@ -302,7 +311,9 @@ export function App({
             <SessionProvider setup={session}>
               <ProxyTesterProvider value={session.proxy}>
                 <WebhooksApiProvider value={session.webhooks}>
-                  <SessionGate>{page}</SessionGate>
+                  <HistoryApiProvider value={session.history}>
+                    <SessionGate>{page}</SessionGate>
+                  </HistoryApiProvider>
                 </WebhooksApiProvider>
               </ProxyTesterProvider>
             </SessionProvider>

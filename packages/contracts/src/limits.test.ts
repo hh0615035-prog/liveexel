@@ -132,11 +132,23 @@ describe('limits', () => {
         'maxDraftNoteLength',
         'maxDraftsListed',
         'maxMergeLogEntries',
+        'maxRollbackLogEntries',
+        'maxHistoryRevisionsListed',
+        'maxCellHistoryEntriesListed',
+        'cellHistoryRetentionDays',
+        'cellHistoryDownsampleAfterDays',
+        'cellHistoryDownsampleMinutes',
       ].sort(),
     );
   });
 
   const numbers = entries.filter((entry): entry is [string, number] => !Array.isArray(entry[1]));
+
+  it('downsamples cell history only before deleting it, in whole minutes', () => {
+    expect(limits.cellHistoryDownsampleAfterDays).toBeLessThan(limits.cellHistoryRetentionDays);
+    expect(Number.isInteger(limits.cellHistoryDownsampleMinutes)).toBe(true);
+    expect(limits.cellHistoryDownsampleMinutes).toBeGreaterThan(0);
+  });
 
   it('has positive integer ports in proxyAllowedPorts, 443 first', () => {
     expect(limits.proxyAllowedPorts[0]).toBe(443);

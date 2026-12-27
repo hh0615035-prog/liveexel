@@ -27,6 +27,7 @@ import { securityHeaders } from './middleware/security-headers.js';
 import type { RateLimiter } from './rate-limit/rate-limiter.js';
 import { registerSecretRoutes } from './secrets/routes.js';
 import type { SecretStore } from './secrets/store.js';
+import { registerHistoryRoutes } from './workbooks/history-routes.js';
 import { registerDraftReviewRoutes } from './workbooks/review-routes.js';
 import { registerWorkbookRoutes } from './workbooks/routes.js';
 import type { WorkbookStore } from './workbooks/store.js';
@@ -165,6 +166,7 @@ export const createApp = (deps: AppDeps) => {
   };
   registerWorkbookRoutes(app, workbookRouteDeps);
   registerDraftReviewRoutes(app, workbookRouteDeps);
+  registerHistoryRoutes(app, workbookRouteDeps);
   registerSecretRoutes(app, {
     store: deps.secrets.store,
     guards,

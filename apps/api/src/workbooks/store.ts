@@ -1,12 +1,16 @@
 import {
   createBranchRepository,
+  createCellHistoryRepository,
   createIdempotencyRepository,
   createOperationLogRepository,
+  createSnapshotRepository,
   createWorkbookRepository,
   type BranchRepository,
+  type CellHistoryRepository,
   type Database,
   type IdempotencyRepository,
   type OperationLogRepository,
+  type SnapshotRepository,
   type WorkbookRepository,
 } from '@livetables/server-core';
 
@@ -40,13 +44,20 @@ export type WorkbookStore = Pick<
     | 'loadSubmittedDraft'
     | 'rejectDraft'
   > &
-  Pick<OperationLogRepository, 'loadOperationsSince'>;
+  Pick<
+    OperationLogRepository,
+    'loadOperationsSince' | 'loadRollbackOperations' | 'listRevisionHistory'
+  > &
+  Pick<SnapshotRepository, 'createSnapshot' | 'listSnapshots' | 'loadSnapshot'> &
+  Pick<CellHistoryRepository, 'listCellHistory'>;
 
 export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
   const workbooks = createWorkbookRepository(db);
   const idempotency = createIdempotencyRepository(db);
   const branches = createBranchRepository(db);
   const log = createOperationLogRepository(db);
+  const snapshots = createSnapshotRepository(db);
+  const cellHistory = createCellHistoryRepository(db);
   return {
     listWorkbooks: workbooks.listWorkbooks,
     createWorkbook: workbooks.createWorkbook,
@@ -67,5 +78,11 @@ export const createPostgresWorkbookStore = (db: Database): WorkbookStore => {
     loadSubmittedDraft: branches.loadSubmittedDraft,
     rejectDraft: branches.rejectDraft,
     loadOperationsSince: log.loadOperationsSince,
+    loadRollbackOperations: log.loadRollbackOperations,
+    listRevisionHistory: log.listRevisionHistory,
+    createSnapshot: snapshots.createSnapshot,
+    listSnapshots: snapshots.listSnapshots,
+    loadSnapshot: snapshots.loadSnapshot,
+    listCellHistory: cellHistory.listCellHistory,
   };
 };

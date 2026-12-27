@@ -10,6 +10,9 @@ import {
   UserId,
   WorkbookId,
   WorkspaceId,
+  cellHistoryDownsampleAfterDays,
+  cellHistoryDownsampleMinutes,
+  cellHistoryRetentionDays,
   notificationRetentionDays,
   requestLogRetentionDays,
   securityLogRetentionDays,
@@ -60,6 +63,13 @@ export interface DeletedLogs {
   readonly notifications: number;
   /** Email bounce and complaint reports older than notificationRetentionDays (P38). */
   readonly emailBounces: number;
+  /** Cell history entries older than cellHistoryRetentionDays (P44). */
+  readonly cellHistoryExpired: number;
+  /**
+   * Cell history entries older than cellHistoryDownsampleAfterDays that were not the newest of
+   * their cell in their cellHistoryDownsampleMinutes period (P44).
+   */
+  readonly cellHistoryDownsampled: number;
 }
 
 const RunnableRow = z.object({
@@ -140,7 +150,9 @@ export const createWorkerRepository = (db: Database) => ({
    * Deletes request_log rows older than requestLogRetentionDays and security_log rows older than
    * securityLogRetentionDays, webhook event keys older than webhookDedupeHours (they no
    * longer count as repeats), and notifications, their emails and bounce reports older than
-   * notificationRetentionDays, counted back from `now`.
+   * notificationRetentionDays, counted back from `now`. Cell history (P44): entries older than
+   * cellHistoryRetentionDays go; of older than cellHistoryDownsampleAfterDays, only the newest of
+   * each cell in each cellHistoryDownsampleMinutes period stays.
    */
   deleteExpiredLogs: async (now: Date): Promise<DeletedLogs> => {
     const requestCutoff = new Date(now.getTime() - requestLogRetentionDays * DAY_MILLIS);
@@ -162,7 +174,29 @@ export const createWorkerRepository = (db: Database) => ({
     const [bounces] = await db.query(sql`
       WITH d AS (DELETE FROM email_bounces WHERE bounced_at < ${notificationCutoff} RETURNING 1)
       SELECT count(*) AS deleted FROM d`);
+    const historyCutoff = new Date(now.getTime() - cellHistoryRetentionDays * DAY_MILLIS);
+    const [historyExpired] = await db.query(sql`
+      WITH d AS (DELETE FROM cell_history WHERE recorded_at < ${historyCutoff} RETURNING 1)
+      SELECT count(*) AS deleted FROM d`);
+    const downsampleCutoff = new Date(now.getTime() - cellHistoryDownsampleAfterDays * DAY_MILLIS);
+    const periodSeconds = cellHistoryDownsampleMinutes * 60;
+    const [downsampled] = await db.query(sql`
+      WITH ranked AS (
+        SELECT h.id, row_number() OVER (
+          PARTITION BY h.workspace_id, h.workbook_id, h.table_id, h.cell_id,
+            floor(extract(epoch FROM h.recorded_at) / ${periodSeconds}::integer)
+          ORDER BY h.id DESC
+        ) AS n
+        FROM cell_history h
+        WHERE h.recorded_at < ${downsampleCutoff}
+      ),
+      d AS (
+        DELETE FROM cell_history h USING ranked r WHERE h.id = r.id AND r.n > 1 RETURNING 1
+      )
+      SELECT count(*) AS deleted FROM d`);
     return {
+      cellHistoryExpired: CountRow.parse(historyExpired).deleted,
+      cellHistoryDownsampled: CountRow.parse(downsampled).deleted,
       requestLog: CountRow.parse(requests).deleted,
       securityLog: CountRow.parse(security).deleted,
       webhookEvents: CountRow.parse(events).deleted,

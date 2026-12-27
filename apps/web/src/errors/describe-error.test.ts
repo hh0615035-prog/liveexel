@@ -98,6 +98,12 @@ describe('describeError', () => {
     ['VALIDATION', 'errors.draft.resolutionInvalid', 'error.validation.action'],
     ['VALIDATION', 'errors.draft.brokenLinks', 'error.validation.action'],
     ['VALIDATION', 'errors.draft.nothingToApply', 'error.validation.action'],
+    ['CONFLICT', 'errors.snapshot.nameTaken', 'error.conflict.action'],
+    ['NOT_FOUND', 'errors.snapshot.notFound', 'error.notFound.action'],
+    ['VALIDATION', 'errors.rollback.nothingToUndo', 'error.validation.action'],
+    ['VALIDATION', 'errors.rollback.historyIncomplete', 'error.validation.action'],
+    ['VALIDATION', 'errors.rollback.tooFar', 'error.validation.action'],
+    ['CONFLICT', 'errors.rollback.notApplicable', 'error.conflict.action'],
   ])('describes the workbook error %s %s with its own text', (code, message, action) => {
     expect(describeError({ error: apiError(code, { message }) })).toMatchObject({
       code,

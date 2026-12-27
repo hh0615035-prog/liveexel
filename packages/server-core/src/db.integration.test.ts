@@ -1710,17 +1710,42 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       expect(
         await snapshots().createSnapshot(alice, { id, workbookId: base.id, name: 'Again' }),
       ).toEqual({ status: 'id_taken' });
-      for (const who of [dave, carol, demoted]) {
-        expect(
-          await snapshots().createSnapshot(who, {
-            id: SnapshotId.parse(`snap2-${base.id}`),
-            workbookId: base.id,
-            name: 'X',
-          }),
-        ).toEqual({ status: 'forbidden' });
-      }
+      expect(
+        await snapshots().createSnapshot(carol, {
+          id: SnapshotId.parse(`snap2-${base.id}`),
+          workbookId: base.id,
+          name: 'X',
+        }),
+      ).toEqual({ status: 'forbidden' });
+      // Members take snapshots too (P44), under a name not used in the workbook (case ignored).
+      expect(
+        await snapshots().createSnapshot(dave, {
+          id: SnapshotId.parse(`snap3-${base.id}`),
+          workbookId: base.id,
+          name: 'BEFORE',
+        }),
+      ).toEqual({ status: 'name_taken' });
+      const byMember = SnapshotId.parse(`snap4-${base.id}`);
+      expect(
+        await snapshots().createSnapshot(demoted, {
+          id: byMember,
+          workbookId: base.id,
+          name: 'Dave’s copy',
+        }),
+      ).toMatchObject({
+        status: 'created',
+        snapshot: { createdBy: dave.userId, createdByName: 'Dave' },
+      });
+      // The database refuses a second name too, even past the repository.
+      await expect(
+        db.query(sql`
+          INSERT INTO snapshots (workspace_id, id, workbook_id, name, revision, state)
+          VALUES (${aliceWs}, ${`snap5-${base.id}`}, ${base.id}, 'before', 0, '{}'::jsonb)`),
+      ).rejects.toThrow(/snapshots_name_key/);
 
-      expect((await snapshots().listSnapshots(carol, base.id)).map((s) => s.id)).toEqual([id]);
+      expect((await snapshots().listSnapshots(carol, base.id)).map((s) => s.id).sort()).toEqual(
+        [id, byMember].sort(),
+      );
       const read = await snapshots().loadSnapshot(carol, base.id, id);
       expect(read?.workbook).toEqual(
         await createWorkbookRepository(db).loadWorkbook(alice, base.id),
@@ -1759,7 +1784,70 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       await snapshots().createSnapshot(admin, { id, workbookId: base.id, name: 'Kept' });
       await db.query(sql`DELETE FROM users WHERE id = 'test-snap-admin'`);
       const [summary] = await snapshots().listSnapshots(alice, base.id);
-      expect(summary).toMatchObject({ id, name: 'Kept', createdBy: null });
+      expect(summary).toMatchObject({ id, name: 'Kept', createdBy: null, createdByName: null });
+    });
+
+    it('logs a rollback as a new revision with what it restored, and loads what it undoes', async () => {
+      const base = await stored();
+      const workbooks = createWorkbookRepository(db);
+      const tea = { ...withCellValue(base, 'prices-item-1', text('Tea')), revision: 1 };
+      await workbooks.saveWorkbookParts(alice, base, tea, { operations: [op('test-r-1', 'Tea')] });
+      const milk = { ...withCellValue(tea, 'prices-item-1', text('Milk')), revision: 2 };
+      const batch = [op('test-r-2', 'Milk'), op('test-r-3', 'Milk')];
+      await workbooks.saveWorkbookParts(alice, tea, milk, { operations: batch });
+
+      expect(await log().loadRollbackOperations(carol, base.id, 0, 2)).toEqual({
+        status: 'listed',
+        operations: [op('test-r-1', 'Tea'), ...batch],
+      });
+      expect(await log().loadRollbackOperations(carol, base.id, 1, 2)).toEqual({
+        status: 'listed',
+        operations: batch,
+      });
+      // Revision 3 is not logged (yet): nothing can be undone through it.
+      expect(await log().loadRollbackOperations(carol, base.id, 1, 3)).toEqual({
+        status: 'incomplete',
+      });
+      expect(await log().loadRollbackOperations(bob, base.id, 1, 2)).toEqual({
+        status: 'incomplete',
+      });
+
+      const snapshotId = SnapshotId.parse(`snap-r-${base.id}`);
+      const back = { ...withCellValue(milk, 'prices-item-1', text('Tea')), revision: 3 };
+      expect(
+        await workbooks.saveWorkbookParts(alice, milk, back, {
+          operations: [op('test-r-4', 'Tea')],
+          rollback: { revision: 1, snapshotId, snapshotName: 'After tea' },
+        }),
+      ).toMatchObject({ status: 'saved', revision: 3 });
+      expect((await log().listOperationLog(carol, base.id, 2))[0]).toMatchObject({
+        revision: 3,
+        authorId: alice.userId,
+        branchId: null,
+        rollbackRevision: 1,
+        rollbackSnapshotId: snapshotId,
+        rollbackSnapshotName: 'After tea',
+      });
+
+      const history = await log().listRevisionHistory(carol, base.id, null);
+      expect(history.nextBefore).toBeNull();
+      expect(history.revisions.map((r) => r.revision)).toEqual([3, 2, 1]);
+      expect(history.revisions[0]).toMatchObject({
+        operations: 1,
+        kinds: [{ kind: 'setCellValue', count: 1 }],
+        rollback: { revision: 1, snapshotId, snapshotName: 'After tea' },
+      });
+      expect(history.revisions[1]).toMatchObject({
+        revision: 2,
+        operations: 2,
+        kinds: [{ kind: 'setCellValue', count: 2 }],
+        rollback: null,
+      });
+      expect(
+        (await log().listRevisionHistory(carol, base.id, 2)).revisions.map((r) => r.revision),
+      ).toEqual([1]);
+      expect((await log().listRevisionHistory(bob, base.id, null)).revisions).toEqual([]);
+      expect((await log().listRevisionHistory(forged, base.id, null)).revisions).toEqual([]);
     });
 
     it('submits a member draft, lists it to admins only and rejects only that draft', async () => {
@@ -2611,6 +2699,39 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       const values = (await history().listCellHistory(alice, tracked)).map((e) => e.value);
       expect(values).not.toContainEqual(amount('666'));
     });
+
+    it('thins old entries to one per cell and period, and deletes them after a year', async () => {
+      const now = new Date();
+      const hourStart = (daysAgo: number) => {
+        const at = new Date(now.getTime() - daysAgo * 86_400_000);
+        at.setUTCMinutes(0, 0, 0);
+        return at;
+      };
+      const minutesAfter = (start: Date, minutes: number) =>
+        new Date(start.getTime() + minutes * 60_000);
+      const old = hourStart(40);
+      const recent = hourStart(5);
+      const rows: [Date, string][] = [
+        [hourStart(400), '1'],
+        [minutesAfter(old, 5), '2'],
+        [minutesAfter(old, 20), '3'],
+        [minutesAfter(old, 50), '4'],
+        [minutesAfter(old, 70), '5'],
+        [minutesAfter(recent, 5), '6'],
+        [minutesAfter(recent, 10), '7'],
+      ];
+      for (const [at, value] of rows) {
+        await db.query(sql`
+          INSERT INTO cell_history (workspace_id, workbook_id, table_id, cell_id, value, recorded_at)
+          VALUES (${aliceWs}, ${untracked.workbookId}, ${untracked.tableId}, ${untracked.cellId},
+            ${JSON.stringify(amount(value))}::jsonb, ${at})`);
+      }
+      const deleted = await createWorkerRepository(db).deleteExpiredLogs(now);
+      expect(deleted.cellHistoryExpired).toBeGreaterThanOrEqual(1);
+      expect(deleted.cellHistoryDownsampled).toBeGreaterThanOrEqual(2);
+      const left = await history().listCellHistory(alice, untracked);
+      expect(left.map((e) => e.value)).toEqual(['7', '6', '5', '4'].map(amount));
+    });
   });
 
   describe('secrets', () => {
@@ -2961,8 +3082,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(27);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(27);
+      expect(reverted).toHaveLength(28);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(28);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

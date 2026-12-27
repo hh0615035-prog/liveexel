@@ -1,15 +1,20 @@
 // Test support only (excluded from the build): an in-memory WorkbookStore with the same rules as
 // the server-core repositories (workspace ownership, admin-only writes, soft delete, optimistic
 // concurrency, values versions and the run state of live cells, Idempotency-Keys per user and
-// workspace), members' drafts and the operations log (P41), the approval flow (P43), which
-// db.integration.test.ts
+// workspace), members' drafts and the operations log (P41), the approval flow (P43), snapshots,
+// rollbacks, the change history and cell history (P44), which db.integration.test.ts
 // checks against PostgreSQL. Membership and blocking are left to the session guard here. Worker
 // runs (failure counts) are not simulated.
 import {
   CellErrorCode,
+  OPERATION_KINDS,
   maxChangesPerDraft,
   maxDraftsListed,
+  maxHistoryRevisionsListed,
+  maxLogEntriesPerPage,
   maxMergeLogEntries,
+  maxRollbackLogEntries,
+  maxSnapshotsPerWorkbook,
   type Branch,
   type BranchId,
   type Change,
@@ -18,7 +23,10 @@ import {
   type DraftSummary,
   type IdempotencyKey,
   type OperationLogEntry,
+  type RevisionSummary,
   type ServerCellState,
+  type Snapshot,
+  type TableId,
   type UserId,
   type Workbook,
   type WorkbookId,
@@ -26,9 +34,11 @@ import {
 import {
   ADMIN_ROLES,
   DRAFT_ROLES,
+  WRITER_ROLES,
   hasRole,
   type Actor,
   type CellRunUpdate,
+  type HistoryEntry,
   type WorkbookSummary,
 } from '@livetables/server-core';
 import type { WorkbookStore } from '../workbooks/store.js';
@@ -141,6 +151,21 @@ export const createMemoryWorkbookStore = (now: () => number) => {
   const nameOf = (id: UserId) => names.get(id) ?? id;
   /** The operations log, in the order the saves happened. */
   const log: OperationLogEntry[] = [];
+  /** Snapshots (P44), in the order they were taken. */
+  const snapshots: (Snapshot & { workspaceId: string })[] = [];
+  /** Cell history entries by "workspace\u0000workbook\u0000table\u0000cell", oldest first. */
+  const cellHistory = new Map<string, HistoryEntry[]>();
+  const historyKey = (workspaceId: string, id: WorkbookId, tableId: TableId, cellId: CellId) =>
+    `${workspaceId}\u0000${id}\u0000${tableId}\u0000${cellId}`;
+  const snapshotSummary = (snapshot: Snapshot) => ({
+    id: snapshot.id,
+    workbookId: snapshot.workbookId,
+    name: snapshot.name,
+    revision: snapshot.revision,
+    createdBy: snapshot.createdBy,
+    createdByName: snapshot.createdBy === null ? null : nameOf(snapshot.createdBy),
+    createdAt: snapshot.createdAt,
+  });
   /**
    * Run inside every save before the revision check, and inside every draft append before its
    * checks (to simulate concurrent writers).
@@ -275,6 +300,10 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       if (merge !== null && operations.length === 0) {
         throw new RangeError('a merge logs the operations it applies');
       }
+      const rollback = options.rollback ?? null;
+      if (rollback !== null && (operations.length === 0 || merge !== null)) {
+        throw new RangeError('a rollback logs the operations it applies, and is not a merge');
+      }
       if (!hasRole(actor, ADMIN_ROLES)) return Promise.resolve({ status: 'forbidden' });
       hooks.beforeSave?.();
       let merged: StoredReview | undefined;
@@ -312,6 +341,9 @@ export const createMemoryWorkbookStore = (now: () => number) => {
           authorName: names.get(author) ?? null,
           branchId: merged?.branch.id ?? null,
           branchName: merged?.name ?? null,
+          rollbackRevision: rollback?.revision ?? null,
+          rollbackSnapshotId: rollback?.snapshotId ?? null,
+          rollbackSnapshotName: rollback?.snapshotName ?? null,
         });
       });
       if (merged !== undefined && merge !== null) {
@@ -509,6 +541,142 @@ export const createMemoryWorkbookStore = (now: () => number) => {
       });
     },
 
+    loadRollbackOperations: (actor, id, afterRevision, throughRevision) => {
+      if (throughRevision <= afterRevision) {
+        return Promise.resolve({ status: 'listed', operations: [] });
+      }
+      const entries =
+        visible(actor, id) === undefined
+          ? []
+          : log.filter(
+              (entry) =>
+                entry.workbookId === id &&
+                entry.revision > afterRevision &&
+                entry.revision <= throughRevision,
+            );
+      const revisions = new Set(entries.map((entry) => entry.revision));
+      if (revisions.size !== throughRevision - afterRevision) {
+        return Promise.resolve({ status: 'incomplete' });
+      }
+      if (entries.length > maxRollbackLogEntries) return Promise.resolve({ status: 'too_many' });
+      return Promise.resolve({
+        status: 'listed',
+        operations: entries.map((entry) => structuredClone(entry.operation)),
+      });
+    },
+
+    listRevisionHistory: (actor, id, before) => {
+      if (visible(actor, id) === undefined) {
+        return Promise.resolve({ revisions: [], nextBefore: null });
+      }
+      const byRevision = new Map<number, OperationLogEntry[]>();
+      for (const entry of log) {
+        if (entry.workbookId !== id || (before !== null && entry.revision >= before)) continue;
+        byRevision.set(entry.revision, [...(byRevision.get(entry.revision) ?? []), entry]);
+      }
+      const all: RevisionSummary[] = [...byRevision.entries()]
+        .sort(([a], [b]) => b - a)
+        .map(([revision, entries]) => {
+          const [first] = entries;
+          if (first === undefined) throw new Error('a revision without entries');
+          const counts = new Map<string, number>();
+          for (const entry of entries) {
+            counts.set(entry.operation.kind, (counts.get(entry.operation.kind) ?? 0) + 1);
+          }
+          return {
+            revision,
+            appliedAt: first.appliedAt,
+            authorId: first.authorId,
+            authorName: first.authorName ?? null,
+            branchId: first.branchId ?? null,
+            branchName: first.branchName ?? null,
+            operations: entries.length,
+            kinds: OPERATION_KINDS.flatMap((kind) => {
+              const count = counts.get(kind);
+              return count === undefined ? [] : [{ kind, count }];
+            }),
+            rollback:
+              first.rollbackRevision === null || first.rollbackRevision === undefined
+                ? null
+                : {
+                    revision: first.rollbackRevision,
+                    snapshotId: first.rollbackSnapshotId ?? null,
+                    snapshotName: first.rollbackSnapshotName ?? null,
+                  },
+          };
+        });
+      const page = all.slice(0, maxHistoryRevisionsListed);
+      const last = page.at(-1);
+      return Promise.resolve({
+        revisions: page,
+        nextBefore:
+          all.length > maxHistoryRevisionsListed && last !== undefined ? last.revision : null,
+      });
+    },
+
+    createSnapshot: (actor, input) => {
+      if (!hasRole(actor, WRITER_ROLES)) return Promise.resolve({ status: 'forbidden' });
+      const stored = visible(actor, input.workbookId);
+      if (stored === undefined) return Promise.resolve({ status: 'not_found' });
+      const ofWorkbook = snapshots.filter(
+        (s) => s.workspaceId === actor.workspaceId && s.workbookId === input.workbookId,
+      );
+      if (ofWorkbook.some((s) => s.name.toLowerCase() === input.name.toLowerCase())) {
+        return Promise.resolve({ status: 'name_taken' });
+      }
+      if (ofWorkbook.length >= maxSnapshotsPerWorkbook) {
+        return Promise.resolve({ status: 'too_many', max: maxSnapshotsPerWorkbook });
+      }
+      if (snapshots.some((s) => s.workspaceId === actor.workspaceId && s.id === input.id)) {
+        return Promise.resolve({ status: 'id_taken' });
+      }
+      const snapshot: Snapshot = {
+        id: input.id,
+        workbookId: input.workbookId,
+        name: input.name,
+        revision: stored.workbook.revision,
+        createdBy: actor.userId,
+        createdAt: new Date(now()).toISOString(),
+        workbook: structuredClone(stored.workbook),
+      };
+      snapshots.push({ ...snapshot, workspaceId: actor.workspaceId });
+      return Promise.resolve({ status: 'created', snapshot: snapshotSummary(snapshot) });
+    },
+
+    listSnapshots: (actor, id) => {
+      if (visible(actor, id) === undefined) return Promise.resolve([]);
+      return Promise.resolve(
+        snapshots
+          .filter((s) => s.workspaceId === actor.workspaceId && s.workbookId === id)
+          .reverse()
+          .map(snapshotSummary),
+      );
+    },
+
+    loadSnapshot: (actor, id, snapshotId) => {
+      const found = snapshots.find(
+        (s) => s.workspaceId === actor.workspaceId && s.workbookId === id && s.id === snapshotId,
+      );
+      if (visible(actor, id) === undefined || found === undefined) return Promise.resolve(null);
+      return Promise.resolve({
+        ...snapshotSummary(found),
+        workbook: structuredClone(found.workbook),
+      });
+    },
+
+    listCellHistory: (actor, cell, limit = maxLogEntriesPerPage) => {
+      const entries =
+        cellHistory.get(
+          historyKey(actor.workspaceId, cell.workbookId, cell.tableId, cell.cellId),
+        ) ?? [];
+      return Promise.resolve(
+        [...entries]
+          .reverse()
+          .slice(0, Math.min(Math.max(limit, 1), maxLogEntriesPerPage))
+          .map((entry) => structuredClone(entry)),
+      );
+    },
+
     claimIdempotencyKey: (actor, key, requestHash) => {
       const id = keyOf(actor, key);
       const found = keys.get(id);
@@ -553,5 +721,18 @@ export const createMemoryWorkbookStore = (now: () => number) => {
     reviews,
     /** Display names of users, as the users table has them (set by tests). */
     names,
+    /** Snapshots, oldest first (for assertions). */
+    snapshots,
+    /** Records a past value of a cell, as a save of a cell with history on does (for tests). */
+    recordCellValue: (
+      workspaceId: string,
+      id: WorkbookId,
+      tableId: TableId,
+      cellId: CellId,
+      entry: HistoryEntry,
+    ) => {
+      const key = historyKey(workspaceId, id, tableId, cellId);
+      cellHistory.set(key, [...(cellHistory.get(key) ?? []), entry]);
+    },
   };
 };

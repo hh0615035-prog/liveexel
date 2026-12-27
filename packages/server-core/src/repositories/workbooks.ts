@@ -22,7 +22,7 @@ import {
   updateCellRuns,
   type CellRunUpdate,
 } from './cell-runs.js';
-import { appendOperationLog, type LogOrigin } from './operations-log.js';
+import { appendOperationLog, type LogOrigin, type LogRollback } from './operations-log.js';
 import {
   assembleWorkbook,
   diffParts,
@@ -83,6 +83,11 @@ export interface SaveOptions {
    * author and name, and the draft becomes approved, with the actor as decider and `note`.
    */
   readonly merge?: { readonly branchId: BranchId; readonly note: string | null };
+  /**
+   * The save is a rollback (P44): the operations are the inverses, logged with what they
+   * restored. Not with `merge`.
+   */
+  readonly rollback?: LogRollback;
 }
 
 export type SaveWorkbookResult =
@@ -520,6 +525,10 @@ export const createWorkbookRepository = (db: Database) => ({
     if (merge !== null && operations.length === 0) {
       throw new RangeError('a merge logs the operations it applies');
     }
+    const rollback = options.rollback ?? null;
+    if (rollback !== null && (operations.length === 0 || merge !== null)) {
+      throw new RangeError('a rollback logs the operations it applies, and is not a merge');
+    }
 
     return db.transaction(async (tx): Promise<SaveWorkbookResult> => {
       // A merged draft must still be submitted; its row stays locked until commit, so it is
@@ -584,7 +593,7 @@ export const createWorkbookRepository = (db: Database) => ({
         options.cells ?? [],
         true,
       );
-      await appendOperationLog(tx, actor, id, next.revision, operations, origin);
+      await appendOperationLog(tx, actor, id, next.revision, operations, origin, rollback);
       if (merge !== null) {
         const approved = await tx.query(sql`
           UPDATE branches b

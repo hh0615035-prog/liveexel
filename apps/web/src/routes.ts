@@ -36,12 +36,19 @@ const DRAFTS_SUFFIX = '/drafts';
 /** The path of a server workbook's draft review screen (admins, P43). */
 export const draftsPath = (id: string): string => `${workbookPath(id)}${DRAFTS_SUFFIX}`;
 
+const HISTORY_SUFFIX = '/history';
+
+/** The path of a server workbook's snapshots and change history (P44). */
+export const historyPath = (id: string): string => `${workbookPath(id)}${HISTORY_SUFFIX}`;
+
 /** A page when the app works with a server. */
 export type ServerPage =
   | { readonly kind: 'list' }
   | { readonly kind: 'workbook'; readonly id: string }
   /** The submitted drafts of a workbook, for admins to review (P43). */
   | { readonly kind: 'drafts'; readonly id: string }
+  /** The snapshots and change history of a workbook (P44). */
+  | { readonly kind: 'history'; readonly id: string }
   | { readonly kind: 'secrets' }
   | { readonly kind: 'members' }
   /** An invitation link (P39); its token is in the fragment, read at start. */
@@ -65,10 +72,12 @@ export const serverPageOf = (pathname: string): ServerPage => {
   if (path === INVITATION_PATH) return { kind: 'invitation' };
   if (path.startsWith(WORKBOOKS_PREFIX)) {
     const segment = path.slice(WORKBOOKS_PREFIX.length);
-    const drafts = segment.endsWith(DRAFTS_SUFFIX);
-    const idPart = drafts ? segment.slice(0, -DRAFTS_SUFFIX.length) : segment;
+    const suffix = [DRAFTS_SUFFIX, HISTORY_SUFFIX].find((end) => segment.endsWith(end));
+    const idPart = suffix === undefined ? segment : segment.slice(0, -suffix.length);
     const id = idPart.includes('/') ? undefined : decoded(idPart);
-    if (id !== undefined && id !== '') return { kind: drafts ? 'drafts' : 'workbook', id };
+    const kind =
+      suffix === DRAFTS_SUFFIX ? 'drafts' : suffix === HISTORY_SUFFIX ? 'history' : 'workbook';
+    if (id !== undefined && id !== '') return { kind, id };
   }
   return { kind: 'list' };
 };

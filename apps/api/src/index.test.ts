@@ -1,6 +1,7 @@
 import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
 import { createApp, createInMemoryRateLimiter } from './index.js';
+import { createMemoryAiStore } from './testing/memory-ai-store.js';
 import { createMemoryNotificationStore } from './testing/memory-notification-store.js';
 import { createMemoryPublicLinkStore } from './testing/memory-public-link-store.js';
 import { createMemorySecretStore } from './testing/memory-secret-store.js';
@@ -39,6 +40,7 @@ const app = createApp({
     byLink: limiter(),
     byIp: limiter(),
   },
+  ai: { gateway: null, store: createMemoryAiStore().store },
 });
 
 describe('GET /health', () => {

@@ -385,6 +385,11 @@ export const en = {
   'errors.secret.nameTaken': 'Another secret already has this name.',
   'errors.secret.notFound': 'This secret does not exist or was deleted.',
   'errors.secret.tooLarge': 'The value is too long to store.',
+  'errors.ai.disabled': 'The AI assistant is turned off on this server.',
+  'errors.ai.dailyCapReached':
+    'The AI assistant has used its token allowance for today. Try again after midnight UTC.',
+  'errors.ai.refused': 'The AI assistant declined to answer this question.',
+  'errors.ai.unavailable': 'The AI assistant is not reachable right now. Try again later.',
   'errors.webhook.disabled': 'Webhooks are turned off on this server.',
   'errors.webhook.notFound': 'This webhook does not exist or was revoked.',
   'errors.webhook.cellNotFound':

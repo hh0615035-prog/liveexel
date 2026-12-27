@@ -29,6 +29,7 @@ import { CellValue } from './values.js';
 import { Operation } from './operation.js';
 import { DraftSummary, MergeConflict, MergeResolution } from './review.js';
 import { RevisionSummary, RollbackRequest } from './history.js';
+import { AiAnswer, AiUsage, AskWorkbookRequest, UpdateAiSettingsRequest } from './ai.js';
 import { Cell, Column, MergedRange, Row, Table, Workbook } from './workbook.js';
 
 /**
@@ -81,6 +82,10 @@ export const jsonSchemas = {
   MergeConflict: z.toJSONSchema(MergeConflict),
   RollbackRequest: z.toJSONSchema(RollbackRequest),
   RevisionSummary: z.toJSONSchema(RevisionSummary),
+  UpdateAiSettingsRequest: z.toJSONSchema(UpdateAiSettingsRequest),
+  AiUsage: z.toJSONSchema(AiUsage),
+  AskWorkbookRequest: z.toJSONSchema(AskWorkbookRequest),
+  AiAnswer: z.toJSONSchema(AiAnswer),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

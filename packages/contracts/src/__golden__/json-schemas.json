@@ -41105,5 +41105,119 @@
       "rollback"
     ],
     "additionalProperties": false
+  },
+  "UpdateAiSettingsRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "includeSampleValues": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "includeSampleValues"
+    ],
+    "additionalProperties": false
+  },
+  "AiUsage": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "settings": {
+        "type": "object",
+        "properties": {
+          "includeSampleValues": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "includeSampleValues"
+        ],
+        "additionalProperties": false
+      },
+      "today": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "output": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "additionalProperties": false
+      },
+      "available": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "settings",
+      "today",
+      "available"
+    ],
+    "additionalProperties": false
+  },
+  "AskWorkbookRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "question": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 2000
+      }
+    },
+    "required": [
+      "question"
+    ],
+    "additionalProperties": false
+  },
+  "AiAnswer": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 20000
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "tokens": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "output": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "text",
+      "truncated",
+      "tokens"
+    ],
+    "additionalProperties": false
   }
 }

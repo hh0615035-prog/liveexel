@@ -1,6 +1,8 @@
 // Test support only (excluded from the build): builds the API with in-memory sign-in, a fake
 // identity provider, counter IDs, a settable clock and a logger that collects lines.
 import { createLogger } from '@livetables/logger';
+import { AI_TASK_CONFIG } from '../ai/config.js';
+import { createAiGateway } from '../ai/gateway.js';
 import { createApp, type AuthDeps } from '../app.js';
 import { createOidcClient } from '../auth/oidc.js';
 import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
@@ -11,7 +13,9 @@ import {
   IDP_REDIRECT_URI,
   createFakeIdp,
 } from './fake-idp.js';
+import { createFakeAiProvider } from './fake-ai-provider.js';
 import { createTestProxy } from './fake-proxy.js';
+import { createMemoryAiStore } from './memory-ai-store.js';
 import { createMemoryAuthStore } from './memory-auth-store.js';
 import { createMemoryNotificationStore } from './memory-notification-store.js';
 import { createMemoryPublicLinkStore } from './memory-public-link-store.js';
@@ -71,6 +75,10 @@ export interface TestAppOptions extends TestAuthOptions {
   readonly publicLinkLimit?: number;
   /** Requests to public links per client IP per minute. Default 1000. */
   readonly publicIpLimit?: number;
+  /** FEATURE_AI. Default true. */
+  readonly ai?: boolean;
+  /** AI_DAILY_TOKEN_CAP. Default 1000000. */
+  readonly aiDailyTokenCap?: number;
 }
 
 /** The API with test dependencies; IP and user for rate limits come from test headers. */
@@ -82,6 +90,8 @@ export const testApp = ({
   webhookLimit = 1000,
   publicLinkLimit = 1000,
   publicIpLimit = 1000,
+  ai = true,
+  aiDailyTokenCap = 1_000_000,
   ...authOptions
 }: TestAppOptions = {}) => {
   let n = 0;
@@ -95,6 +105,12 @@ export const testApp = ({
   const hooks = createMemoryWebhookStore(() => handles.clock.ms, workbooks.peek);
   const notifications = createMemoryNotificationStore(() => handles.clock.ms);
   const publicLinks = createMemoryPublicLinkStore(() => handles.clock.ms, workbooks.peek);
+  const aiStore = createMemoryAiStore();
+  const aiProvider = createFakeAiProvider();
+  const logger = createLogger({
+    name: 'api',
+    destination: { write: (line: string) => logLines.push(line) },
+  });
   const publicLimiter = (limit: number) =>
     createInMemoryRateLimiter({
       limit,
@@ -112,10 +128,7 @@ export const testApp = ({
       userId: (c) => c.req.header('x-test-user'),
       now,
     },
-    logger: createLogger({
-      name: 'api',
-      destination: { write: (line: string) => logLines.push(line) },
-    }),
+    logger,
     auth: handles.auth,
     workbooks: { store: workbooks.store, now: () => handles.clock.ms },
     secrets: { store: secrets.store },
@@ -136,6 +149,19 @@ export const testApp = ({
       byLink: publicLimiter(publicLinkLimit),
       byIp: publicLimiter(publicIpLimit),
     },
+    ai: {
+      gateway: ai
+        ? createAiGateway({
+            provider: aiProvider.provider,
+            store: aiStore.store,
+            dailyTokenCap: aiDailyTokenCap,
+            tasks: AI_TASK_CONFIG,
+            now: () => handles.clock.ms,
+            logger,
+          })
+        : null,
+      store: aiStore.store,
+    },
   });
   return {
     app,
@@ -145,6 +171,8 @@ export const testApp = ({
     hooks,
     notifications,
     publicLinks,
+    aiStore,
+    aiProvider,
     upstream: proxy.upstream,
     ...handles,
   };

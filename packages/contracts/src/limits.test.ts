@@ -138,6 +138,16 @@ describe('limits', () => {
         'cellHistoryRetentionDays',
         'cellHistoryDownsampleAfterDays',
         'cellHistoryDownsampleMinutes',
+        'maxAiDailyTokenCap',
+        'maxAiQuestionChars',
+        'maxAiContextChars',
+        'maxAiSampleValuesPerColumn',
+        'maxAiSampleValueChars',
+        'maxAiOutputTokens',
+        'aiProviderTimeoutMs',
+        'maxAiProviderResponseBytes',
+        'maxAiAnswerChars',
+        'maxAiRowNamesPerTable',
       ].sort(),
     );
   });
@@ -148,6 +158,12 @@ describe('limits', () => {
     expect(limits.cellHistoryDownsampleAfterDays).toBeLessThan(limits.cellHistoryRetentionDays);
     expect(Number.isInteger(limits.cellHistoryDownsampleMinutes)).toBe(true);
     expect(limits.cellHistoryDownsampleMinutes).toBeGreaterThan(0);
+  });
+
+  it('keeps AI limits consistent', () => {
+    expect(limits.maxAiSampleValueChars).toBeLessThan(limits.maxAiContextChars);
+    expect(Number.isSafeInteger(limits.maxAiDailyTokenCap)).toBe(true);
+    expect(limits.maxAiAnswerChars).toBeLessThan(limits.maxAiProviderResponseBytes);
   });
 
   it('has positive integer ports in proxyAllowedPorts, 443 first', () => {

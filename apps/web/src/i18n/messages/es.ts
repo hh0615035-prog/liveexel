@@ -392,6 +392,12 @@ export const es: Messages = {
   'errors.secret.nameTaken': 'Ya hay otro secreto con este nombre.',
   'errors.secret.notFound': 'Este secreto no existe o se eliminó.',
   'errors.secret.tooLarge': 'El valor es demasiado largo para guardarlo.',
+  'errors.ai.disabled': 'El asistente de IA está desactivado en este servidor.',
+  'errors.ai.dailyCapReached':
+    'El asistente de IA agotó su cupo de tokens de hoy. Vuelve a intentarlo después de la medianoche UTC.',
+  'errors.ai.refused': 'El asistente de IA se negó a responder esta pregunta.',
+  'errors.ai.unavailable':
+    'El asistente de IA no está disponible ahora. Vuelve a intentarlo más tarde.',
   'errors.webhook.disabled': 'Los webhooks están desactivados en este servidor.',
   'errors.webhook.notFound': 'Este webhook no existe o se revocó.',
   'errors.webhook.cellNotFound':

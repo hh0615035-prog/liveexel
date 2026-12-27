@@ -9,6 +9,8 @@ afterEach(() => {
 const SESSION_KEY = 's'.repeat(40);
 /** A well-formed SECRET_KEY_V1 (43 base64 characters), not a real key. */
 const VAULT_KEY = 'k'.repeat(43);
+/** A well-formed AI_API_KEY, not a real key. */
+const AI_KEY = 'ai-startup-test-key'; // secret-scan:allow test value, not a real key
 
 describe('api startup', () => {
   it('validates the environment once at startup', async () => {
@@ -24,6 +26,8 @@ describe('api startup', () => {
     vi.stubEnv('OIDC_CLIENT_SECRET', 'x1-dummy');
     vi.stubEnv('OIDC_REDIRECT_URI', 'https://api.example.com/auth/callback');
     vi.stubEnv('SESSION_SECRET', SESSION_KEY);
+    vi.stubEnv('AI_API_KEY', AI_KEY);
+    vi.stubEnv('AI_DAILY_TOKEN_CAP', '2000000');
     const { env, logger } = await import('./main.js');
     expect(env).toEqual({
       PUBLIC_APP_URL: 'https://app.example.com',
@@ -38,6 +42,8 @@ describe('api startup', () => {
       OIDC_REDIRECT_URI: 'https://api.example.com/auth/callback',
       SESSION_SECRET: SESSION_KEY,
       SECRET_KEY_V1: VAULT_KEY,
+      AI_API_KEY: AI_KEY,
+      AI_DAILY_TOKEN_CAP: 2_000_000,
     });
     expect(logger.bindings()).toEqual({ name: 'api' });
   });

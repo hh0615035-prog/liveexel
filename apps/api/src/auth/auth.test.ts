@@ -8,6 +8,7 @@ import { createApp } from '../app.js';
 import { createInMemoryRateLimiter } from '../rate-limit/rate-limiter.js';
 import { IDP_ISSUER } from '../testing/fake-idp.js';
 import { createTestProxy } from '../testing/fake-proxy.js';
+import { createMemoryAiStore } from '../testing/memory-ai-store.js';
 import { createMemorySecretStore } from '../testing/memory-secret-store.js';
 import { createMemoryNotificationStore } from '../testing/memory-notification-store.js';
 import { createMemoryPublicLinkStore } from '../testing/memory-public-link-store.js';
@@ -73,6 +74,7 @@ describe('access guards', () => {
       'DELETE /workbooks/:id',
       'DELETE /workbooks/:id/cells/:cellId/webhooks/:webhookId',
       'DELETE /workbooks/:id/public-links/:linkId',
+      'GET /ai/usage',
       'GET /auth/callback',
       'GET /auth/login',
       'GET /auth/session',
@@ -109,6 +111,7 @@ describe('access guards', () => {
       'POST /public/:token/reports',
       'POST /secrets',
       'POST /workbooks',
+      'POST /workbooks/:id/ai/explain',
       'POST /workbooks/:id/cells/:cellId/webhooks',
       'POST /workbooks/:id/draft/submit',
       'POST /workbooks/:id/drafts/:branchId/approve',
@@ -117,6 +120,7 @@ describe('access guards', () => {
       'POST /workbooks/:id/public-links',
       'POST /workbooks/:id/rollback',
       'POST /workbooks/:id/snapshots',
+      'PUT /ai/settings',
       'PUT /members/:userId/role',
       'PUT /notifications/email',
       'PUT /secrets/:id',
@@ -229,6 +233,9 @@ describe('access guards', () => {
     ['GET', '/workbooks/some-id/public-links'],
     ['POST', '/workbooks/some-id/public-links'],
     ['DELETE', '/workbooks/some-id/public-links/pl_1'],
+    ['GET', '/ai/usage'],
+    ['PUT', '/ai/settings'],
+    ['POST', '/workbooks/some-id/ai/explain'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });
@@ -275,6 +282,7 @@ describe('access guards', () => {
           byLink: limiter,
           byIp: limiter,
         },
+        ai: { gateway: null, store: createMemoryAiStore().store },
       }),
     ).toThrow(RangeError);
   });

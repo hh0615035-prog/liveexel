@@ -1,6 +1,17 @@
+export { aiGatewayFromEnv, type AiRuntime } from './ai/env.js';
+export {
+  ANTHROPIC_MESSAGES_URL,
+  createAnthropicProvider,
+  type AnthropicProviderOptions,
+} from './ai/anthropic.js';
+export { AI_TASK_CONFIG, type AiEffort, type AiTaskConfig } from './ai/config.js';
+export { createAiGateway, type AiGateway, type AiGatewayDeps } from './ai/gateway.js';
+export type { AiProvider, ProviderRequest, ProviderResult } from './ai/provider.js';
+export { createPostgresAiStore, type AiStore } from './ai/store.js';
 export type { AppEnv } from './app-env.js';
 export {
   createApp,
+  type AiDeps,
   type AppDeps,
   type AuthDeps,
   type NotificationDeps,

@@ -39,6 +39,7 @@ import { createDatabase, type Database, type Queryable } from './db/database.js'
 import { sql, type SqlQuery } from './db/sql.js';
 import { runMigrations } from './migrate.js';
 import { createAuthRepository, type VerifiedIdentity } from './repositories/auth.js';
+import { createAiRepository } from './repositories/ai.js';
 import { createBranchRepository } from './repositories/branches.js';
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createEmailUnsubscribeRepository } from './repositories/email-unsubscribe.js';
@@ -173,6 +174,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         WHERE table_schema = 'public' ORDER BY table_name`);
       expect(rows.map((r) => (r as { table_name: string }).table_name)).toEqual([
         'abuse_reports',
+        'ai_daily_usage',
+        'ai_usage',
         'branch_changes',
         'branches',
         'cell_history',
@@ -2950,6 +2953,71 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('AI settings and token usage', () => {
+    const ai = () => createAiRepository(db);
+
+    it('keeps sample values off by default; only admins of the workspace turn them on', async () => {
+      expect(await ai().getAiSettings(alice)).toEqual({ includeSampleValues: false });
+      expect(await ai().setAiSettings(dave, { includeSampleValues: true })).toEqual({
+        status: 'forbidden',
+      });
+      expect(await ai().setAiSettings(demoted, { includeSampleValues: true })).toEqual({
+        status: 'forbidden',
+      });
+      expect(await ai().setAiSettings(alice, { includeSampleValues: true })).toEqual({
+        status: 'saved',
+        settings: { includeSampleValues: true },
+      });
+      expect(await ai().getAiSettings(carol)).toEqual({ includeSampleValues: true });
+      // Bob's own workspace is untouched.
+      expect(await ai().getAiSettings(bob)).toEqual({ includeSampleValues: false });
+      expect(await ai().setAiSettings(alice, { includeSampleValues: false })).toEqual({
+        status: 'saved',
+        settings: { includeSampleValues: false },
+      });
+    });
+
+    it('IDOR: a forged session neither reads nor changes another workspace settings', async () => {
+      expect(await ai().getAiSettings(forged)).toBeNull();
+      expect(await ai().setAiSettings(forged, { includeSampleValues: true })).toEqual({
+        status: 'forbidden',
+      });
+      expect(await ai().getAiSettings(alice)).toEqual({ includeSampleValues: false });
+    });
+
+    it('meters tokens per member and day, and totals the whole service', async () => {
+      const day = '2031-03-01';
+      expect(await ai().serviceAiTokens(day)).toBe(0);
+      await ai().recordAiUsage(alice, day, { input: 100, output: 20 });
+      await ai().recordAiUsage(alice, day, { input: 5, output: 1 });
+      await ai().recordAiUsage(carol, day, { input: 7, output: 3 });
+      await ai().recordAiUsage(bob, day, { input: 50, output: 50 });
+      await ai().recordAiUsage(alice, '2031-03-02', { input: 9, output: 9 });
+      expect(await ai().getAiUsage(alice, day)).toEqual({ input: 105, output: 21 });
+      expect(await ai().getAiUsage(carol, day)).toEqual({ input: 7, output: 3 });
+      expect(await ai().getAiUsage(bob, day)).toEqual({ input: 50, output: 50 });
+      expect(await ai().serviceAiTokens(day)).toBe(236);
+      expect(await ai().serviceAiTokens('2031-03-02')).toBe(18);
+      const [calls] = await db.query(sql`
+        SELECT calls FROM ai_usage WHERE user_id = ${alice.userId} AND day = ${day}::date`);
+      expect(calls).toEqual({ calls: 2 });
+    });
+
+    it('IDOR: a forged session reads no usage, but its tokens still count for the service', async () => {
+      const day = '2031-04-01';
+      await ai().recordAiUsage(forged, day, { input: 10, output: 10 });
+      expect(await ai().getAiUsage(forged, day)).toEqual({ input: 0, output: 0 });
+      expect(await ai().getAiUsage(bob, day)).toEqual({ input: 0, output: 0 });
+      expect(await ai().serviceAiTokens(day)).toBe(20);
+    });
+
+    it('refuses negative token counts in the database too', async () => {
+      await expect(
+        db.query(sql`INSERT INTO ai_daily_usage (day, tokens) VALUES ('2031-05-01', -1)`),
+      ).rejects.toThrow(/check/);
+    });
+  });
+
   describe('security log', () => {
     const log = () => createSecurityLogRepository(db);
 
@@ -3082,8 +3150,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(28);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(28);
+      expect(reverted).toHaveLength(29);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(29);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

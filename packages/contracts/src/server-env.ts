@@ -6,7 +6,7 @@ import {
   type EnvProblem,
   type EnvSource,
 } from './env-core.js';
-import { minSessionSecretLength } from './limits.js';
+import { maxAiDailyTokenCap, minSessionSecretLength } from './limits.js';
 
 /**
  * Server-only environment variables of apps/api and apps/worker (and the database scripts of
@@ -122,8 +122,30 @@ export const ApiEnv = ServerEnv.extend({
   OIDC_REDIRECT_URI: z.url({ protocol: /^https?$/ }).optional(),
   /** Key for session token hashes and the sign-in cookie. A secret: never log or send it. */
   SESSION_SECRET: z.string().min(minSessionSecretLength),
+  /**
+   * API key of the AI provider, used by the API's AI gateway only (required with FEATURE_AI=true).
+   * A secret: never log it, never send it anywhere but to the provider.
+   */
+  AI_API_KEY: z
+    .string()
+    .max(500)
+    .regex(/^[\x21-\x7e]+$/)
+    .optional(),
+  /**
+   * Tokens (input plus output) the whole service may use per UTC day (required with
+   * FEATURE_AI=true). When the day's total reaches it, every AI call is refused until midnight UTC.
+   */
+  AI_DAILY_TOKEN_CAP: z
+    .string()
+    .regex(/^[1-9][0-9]{0,12}$/)
+    .transform(Number)
+    .pipe(z.int().max(maxAiDailyTokenCap))
+    .optional(),
 });
 export type ApiEnv = z.infer<typeof ApiEnv>;
+
+/** The variables the AI gateway needs with FEATURE_AI=true; see `parseApiEnv`. */
+export const aiEnvNames = ['AI_API_KEY', 'AI_DAILY_TOKEN_CAP'] as const;
 
 /** The variables single sign-on needs; see `parseApiEnv`. */
 export const oidcEnvNames = [
@@ -200,6 +222,9 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   EMAIL_API_KEY: 'the server API token of the email provider (visible ASCII, no spaces)',
   EMAIL_FROM: 'a sender address such as notify@example.com or "Live Tables <notify@example.com>"',
   PUBLIC_API_URL: 'the http(s) URL of the API (required with EMAIL_API_KEY)',
+  AI_API_KEY:
+    'the API key of the AI provider (visible ASCII, no spaces; required with FEATURE_AI=true)',
+  AI_DAILY_TOKEN_CAP: `a whole number of tokens from 1 to ${String(maxAiDailyTokenCap)} (required with FEATURE_AI=true)`,
 };
 
 /** EMAIL_FROM and PUBLIC_API_URL when EMAIL_API_KEY is set but they are not. */
@@ -243,7 +268,8 @@ export const parseServerEnv: (source: EnvSource) => ServerEnv = parseWith(Server
 
 /**
  * Validates the variables of apps/api. Single sign-on (the OIDC variables) is required unless
- * NODE_ENV is "development"; there, it is optional but must then be complete.
+ * NODE_ENV is "development"; there, it is optional but must then be complete. FEATURE_AI=true
+ * requires AI_API_KEY and AI_DAILY_TOKEN_CAP.
  * @throws EnvValidationError listing every missing or invalid variable.
  */
 export const parseApiEnv = (source: EnvSource): ApiEnv => {
@@ -256,7 +282,15 @@ export const parseApiEnv = (source: EnvSource): ApiEnv => {
         .filter((name) => vars[name] === undefined)
         .map((name): EnvProblem => ({ name, problem: 'missing', expected: serverEnvHints[name] }))
     : [];
-  const all = [...problems, ...missing, ...extraKeyProblems(vars, problems)].sort(byName);
+  const aiMissing =
+    vars['FEATURE_AI'] === 'true'
+      ? aiEnvNames
+          .filter((name) => vars[name] === undefined)
+          .map((name): EnvProblem => ({ name, problem: 'missing', expected: serverEnvHints[name] }))
+      : [];
+  const all = [...problems, ...missing, ...aiMissing, ...extraKeyProblems(vars, problems)].sort(
+    byName,
+  );
   if (data === undefined || all.length > 0) throw new EnvValidationError(all);
   return data;
 };

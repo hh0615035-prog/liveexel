@@ -35,6 +35,7 @@ import type { Actor } from '../actor.js';
 import type { Database, Queryable } from '../db/database.js';
 import type { SqlQuery } from '../db/sql.js';
 import { SEED_WORKBOOK } from '../seed.js';
+import { createAiRepository, usageDayOf } from './ai.js';
 import { createAuthRepository } from './auth.js';
 import { createBranchRepository } from './branches.js';
 import { createCellHistoryRepository } from './cell-history.js';
@@ -111,6 +112,7 @@ const RETURNED = {
   expires_at: null,
   disabled_at: null,
   reports: 0,
+  sample: false,
 };
 /** Pretends every write succeeded (RETURNING gives a row); reads find nothing. */
 const writesSucceed = (statement: SqlQuery) =>
@@ -263,6 +265,10 @@ const callEveryMethod = async (who: Actor) => {
   await log.loadOperationsSince(who, cell.workbookId, 0);
   await log.loadRollbackOperations(who, cell.workbookId, 0, 2);
   await log.listRevisionHistory(who, cell.workbookId, 5);
+  const ai = createAiRepository(db);
+  await ai.getAiSettings(who);
+  await ai.setAiSettings(who, { includeSampleValues: true });
+  await ai.getAiUsage(who, '2026-12-27');
   return statements;
 };
 
@@ -1656,5 +1662,84 @@ describe('snapshots', () => {
       expect(statement.text).toContain('w.deleted_at IS NULL');
       expect(statement.values).toContain('workspace-under-test');
     }
+  });
+});
+
+describe('AI settings and usage', () => {
+  const day = '2026-12-27';
+
+  it('lets only admins change the AI settings, without touching the database otherwise', async () => {
+    const { db, statements } = fakeDatabase(writesSucceed);
+    const ai = createAiRepository(db);
+    for (const role of ['member', 'viewer'] as const) {
+      expect(await ai.setAiSettings(actor(role), { includeSampleValues: true })).toEqual({
+        status: 'forbidden',
+      });
+    }
+    expect(statements).toEqual([]);
+    expect(await ai.setAiSettings(actor('admin'), { includeSampleValues: false })).toEqual({
+      status: 'saved',
+      settings: { includeSampleValues: false },
+    });
+    expect(statements[0]?.values).toEqual(expect.arrayContaining([['admin']]));
+  });
+
+  it('refuses an admin the database no longer knows as one', async () => {
+    const { db } = fakeDatabase();
+    expect(
+      await createAiRepository(db).setAiSettings(actor('admin'), { includeSampleValues: true }),
+    ).toEqual({ status: 'forbidden' });
+    expect(await createAiRepository(db).getAiSettings(actor('admin'))).toBeNull();
+  });
+
+  it('reads zero usage when there is none, and numbers from bigint text', async () => {
+    expect(await createAiRepository(fakeDatabase().db).getAiUsage(actor('viewer'), day)).toEqual({
+      input: 0,
+      output: 0,
+    });
+    const { db } = fakeDatabase(() => [{ input_tokens: '12', output_tokens: '7' }]);
+    expect(await createAiRepository(db).getAiUsage(actor('viewer'), day)).toEqual({
+      input: 12,
+      output: 7,
+    });
+  });
+
+  it('adds every call to the service total and to the member, in one transaction', async () => {
+    const { db, statements } = fakeDatabase();
+    await createAiRepository(db).recordAiUsage(actor('viewer'), day, { input: 30, output: 12 });
+    expect(statements).toHaveLength(2);
+    const [total, member] = statements;
+    expect(total?.text).toContain('INSERT INTO ai_daily_usage');
+    expect(total?.values).toEqual([day, 42]);
+    expect(member?.text).toContain('INSERT INTO ai_usage');
+    expect(member?.text).toContain('FROM members m');
+    expect(member?.values).toEqual(
+      expect.arrayContaining(['workspace-under-test', 'user-under-test', day, 30, 12]),
+    );
+  });
+
+  it('refuses token counts that are not whole non-negative numbers, and bad days', async () => {
+    const { db, statements } = fakeDatabase();
+    const ai = createAiRepository(db);
+    await expect(ai.recordAiUsage(actor('admin'), day, { input: -1, output: 0 })).rejects.toThrow();
+    await expect(
+      ai.recordAiUsage(actor('admin'), day, { input: 1.5, output: 0 }),
+    ).rejects.toThrow();
+    await expect(
+      ai.recordAiUsage(actor('admin'), '2026-13-01', { input: 1, output: 0 }),
+    ).rejects.toThrow();
+    await expect(ai.serviceAiTokens("2026-12-27'; DROP TABLE x")).rejects.toThrow();
+    expect(statements).toEqual([]);
+  });
+
+  it('reads the service total of a day (zero when none)', async () => {
+    expect(await createAiRepository(fakeDatabase().db).serviceAiTokens(day)).toBe(0);
+    const { db } = fakeDatabase(() => [{ tokens: '1000' }]);
+    expect(await createAiRepository(db).serviceAiTokens(day)).toBe(1000);
+  });
+
+  it('names the UTC day of a moment', () => {
+    expect(usageDayOf(Date.UTC(2026, 11, 27, 23, 59, 59))).toBe('2026-12-27');
+    expect(usageDayOf(Date.UTC(2026, 11, 28, 0, 0, 0))).toBe('2026-12-28');
   });
 });

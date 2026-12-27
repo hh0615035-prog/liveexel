@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EnvValidationError, PUBLIC_CLIENT_ENV_PREFIX, parseWebEnv } from './env.js';
-import { minSessionSecretLength } from './limits.js';
+import { maxAiDailyTokenCap, minSessionSecretLength } from './limits.js';
 import {
   loadEnvOrExit,
   oidcEnvNames,
@@ -111,6 +111,8 @@ describe('parseServerEnv', () => {
 
   it('exposes the server-only variable names', () => {
     expect([...serverEnvNames].sort()).toEqual([
+      'AI_API_KEY',
+      'AI_DAILY_TOKEN_CAP',
       'CORS_ALLOWED_ORIGINS',
       'DATABASE_URL',
       'EMAIL_API_KEY',
@@ -215,6 +217,68 @@ describe('parseApiEnv', () => {
 
   it('does not require API-only variables in the shared server env', () => {
     expect(() => parseServerEnv(valid)).not.toThrow();
+  });
+});
+
+describe('parseApiEnv: AI variables', () => {
+  const ai = {
+    AI_API_KEY: 'ai-test-key-0000', // secret-scan:allow test value, not a real key
+    AI_DAILY_TOKEN_CAP: '2000000',
+  };
+
+  it('needs no AI variable while FEATURE_AI is off', () => {
+    const env = parseApiEnv(apiValid);
+    expect(env.FEATURE_AI).toBe(false);
+    expect(env.AI_API_KEY).toBeUndefined();
+    expect(env.AI_DAILY_TOKEN_CAP).toBeUndefined();
+  });
+
+  it('parses the key and the daily cap as a number', () => {
+    const env = parseApiEnv({ ...apiValid, FEATURE_AI: 'true', ...ai });
+    expect(env.AI_API_KEY).toBe(ai.AI_API_KEY);
+    expect(env.AI_DAILY_TOKEN_CAP).toBe(2_000_000);
+  });
+
+  it('requires both with FEATURE_AI=true, without printing the key', () => {
+    const missing = envError(() => parseApiEnv({ ...apiValid, FEATURE_AI: 'true' }));
+    expect(missing.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['AI_API_KEY', 'missing'],
+      ['AI_DAILY_TOKEN_CAP', 'missing'],
+    ]);
+    const capOnly = envError(() =>
+      parseApiEnv({ ...apiValid, FEATURE_AI: 'true', AI_API_KEY: ai.AI_API_KEY }),
+    );
+    expect(capOnly.problems.map((p) => p.name)).toEqual(['AI_DAILY_TOKEN_CAP']);
+    expect(capOnly.message).not.toContain(ai.AI_API_KEY);
+  });
+
+  it.each([
+    ['zero', '0'],
+    ['a negative number', '-5'],
+    ['a fraction', '1.5'],
+    ['an exponent', '1e6'],
+    ['text', 'lots'],
+    ['too many tokens', String(maxAiDailyTokenCap * 10)],
+  ])('rejects %s as the daily cap', (_case, value) => {
+    const error = envError(() =>
+      parseApiEnv({ ...apiValid, FEATURE_AI: 'true', ...ai, AI_DAILY_TOKEN_CAP: value }),
+    );
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([
+      ['AI_DAILY_TOKEN_CAP', 'invalid'],
+    ]);
+  });
+
+  it('rejects a key with spaces and never prints it', () => {
+    const error = envError(() =>
+      parseApiEnv({ ...apiValid, FEATURE_AI: 'true', ...ai, AI_API_KEY: 'ai secret with spaces' }),
+    );
+    expect(error.problems.map((p) => [p.name, p.problem])).toEqual([['AI_API_KEY', 'invalid']]);
+    expect(error.message).not.toContain('ai secret');
+  });
+
+  it('keeps the AI variables out of the shared server env', () => {
+    const env = parseServerEnv({ ...valid, ...ai });
+    expect('AI_API_KEY' in env).toBe(false);
   });
 });
 

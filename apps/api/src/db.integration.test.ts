@@ -9,6 +9,9 @@ import {
   ChangeHistory,
   CreatedPublicLink,
   CreatedWebhook,
+  AiAnswer,
+  AiSettings,
+  AiUsage,
   CreatedWorkbook,
   DraftDecision,
   DraftList,
@@ -46,6 +49,9 @@ import {
 } from '@livetables/server-core';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AI_TASK_CONFIG } from './ai/config.js';
+import { createAiGateway } from './ai/gateway.js';
+import { createPostgresAiStore } from './ai/store.js';
 import { createApp } from './app.js';
 import { hashSessionToken, deriveAuthKeys } from './auth/crypto.js';
 import { devUserId, oidcUserId } from './auth/identity.js';
@@ -53,6 +59,7 @@ import { createOidcClient } from './auth/oidc.js';
 import { createPostgresAuthStore } from './auth/store.js';
 import { createInMemoryRateLimiter } from './rate-limit/rate-limiter.js';
 import { createPostgresSecretStore } from './secrets/store.js';
+import { createFakeAiProvider } from './testing/fake-ai-provider.js';
 import { createTestProxy } from './testing/fake-proxy.js';
 import { createPostgresNotificationStore } from './notifications/store.js';
 import { createPostgresPublicLinkStore } from './public-links/store.js';
@@ -89,6 +96,7 @@ describe('in CI', () => {
 describe.skipIf(url === '')('API with PostgreSQL', () => {
   let db: Database;
   const idp = createFakeIdp();
+  const aiProvider = createFakeAiProvider();
   /** Shared by every app below, so new workspace IDs never repeat. */
   let n = 0;
   const app = () => {
@@ -131,6 +139,17 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       webhooks: { enabled: true, store: createPostgresWebhookStore(db), limiter },
       notifications: { store: createPostgresNotificationStore(db) },
       publicLinks: { store: createPostgresPublicLinkStore(db), byLink: limiter, byIp: limiter },
+      ai: {
+        gateway: createAiGateway({
+          provider: aiProvider.provider,
+          store: createPostgresAiStore(db),
+          dailyTokenCap: 1_000_000_000,
+          tasks: AI_TASK_CONFIG,
+          now: () => Date.now(),
+          logger: createLogger({ name: 'api', level: 'silent' }),
+        }),
+        store: createPostgresAiStore(db),
+      },
     });
   };
   const events = async (userId: string) =>
@@ -815,6 +834,56 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
       await (await max.request(`/workbooks/${id}/tables/order/cells/order-total-1/history`)).json(),
     ).data;
     expect(past).toMatchObject({ tableId: 'order', cellId: 'order-total-1' });
+  });
+
+  it('AI: explain meters tokens per member, settings are admin-only and logged, IDOR', async () => {
+    const api = app();
+    const ann = await devSignIn(api, email('ai-ann'), 'Ann');
+    const eve = await devSignIn(api, email('ai-eve'));
+    const created = await ann.request(
+      '/workbooks',
+      jsonMutation('POST', SEED_WORKBOOK, 'ai-create-0000001'),
+    );
+    const { id } = successEnvelope(CreatedWorkbook).parse(await created.json()).data;
+    const asked = await ann.request(
+      `/workbooks/${id}/ai/explain`,
+      jsonMutation('POST', { question: 'What is computed?' }, 'ai-explain-000001'),
+    );
+    expect(asked.status).toBe(200);
+    expect(successEnvelope(AiAnswer).parse(await asked.json()).data.tokens).toEqual({
+      input: 100,
+      output: 20,
+    });
+    const usage = successEnvelope(AiUsage).parse(await (await ann.request('/ai/usage')).json());
+    expect(usage.data).toMatchObject({ settings: { includeSampleValues: false }, available: true });
+    expect(usage.data.today).toEqual({ input: 100, output: 20 });
+    const eves = successEnvelope(AiUsage).parse(await (await eve.request('/ai/usage')).json());
+    expect(eves.data.today).toEqual({ input: 0, output: 0 });
+    const intruder = await eve.request(
+      `/workbooks/${id}/ai/explain`,
+      jsonMutation('POST', { question: 'What is computed?' }, 'ai-explain-000002'),
+    );
+    expect(intruder.status).toBe(404);
+    const changed = await ann.request(
+      '/ai/settings',
+      jsonMutation('PUT', { includeSampleValues: true }, 'ai-settings-00001'),
+    );
+    expect(successEnvelope(AiSettings).parse(await changed.json()).data).toEqual({
+      includeSampleValues: true,
+    });
+    expect(await events(ann.info.user.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: 'ai.settings_changed',
+          workspace_id: ann.info.workspace.id,
+          detail: { includeSampleValues: true },
+        }),
+      ]),
+    );
+    const eveSettings = successEnvelope(AiUsage).parse(
+      await (await eve.request('/ai/usage')).json(),
+    );
+    expect(eveSettings.data.settings).toEqual({ includeSampleValues: false });
   });
 
   it('secrets: stored encrypted, metadata only in responses, logged, IDOR', async () => {

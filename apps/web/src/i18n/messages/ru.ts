@@ -392,6 +392,11 @@ export const ru: Messages = {
   'errors.secret.nameTaken': 'Секрет с таким названием уже есть.',
   'errors.secret.notFound': 'Этого секрета нет или он удалён.',
   'errors.secret.tooLarge': 'Значение слишком длинное для хранения.',
+  'errors.ai.disabled': 'ИИ-помощник на этом сервере выключен.',
+  'errors.ai.dailyCapReached':
+    'ИИ-помощник израсходовал дневной лимит токенов. Повторите попытку после полуночи по UTC.',
+  'errors.ai.refused': 'ИИ-помощник отказался отвечать на этот вопрос.',
+  'errors.ai.unavailable': 'ИИ-помощник сейчас недоступен. Повторите попытку позже.',
   'errors.webhook.disabled': 'Вебхуки на этом сервере выключены.',
   'errors.webhook.notFound': 'Этого вебхука нет или он отозван.',
   'errors.webhook.cellNotFound':

@@ -6,6 +6,9 @@ import {
 } from '@livetables/contracts';
 import type { Logger } from '@livetables/logger';
 import { Hono } from 'hono';
+import type { AiGateway } from './ai/gateway.js';
+import { registerAiRoutes } from './ai/routes.js';
+import type { AiStore } from './ai/store.js';
 import type { AppEnv } from './app-env.js';
 import { deriveAuthKeys } from './auth/crypto.js';
 import { assertEveryRouteGuarded, createGuards, csrfProtection } from './auth/guards.js';
@@ -98,6 +101,16 @@ export interface PublicLinkDeps {
   readonly byIp: RateLimiter;
 }
 
+export interface AiDeps {
+  /**
+   * The AI gateway (aiGatewayFromEnv): the provider, the task models and the daily token cap.
+   * Null while FEATURE_AI is off: every AI route then answers 404.
+   */
+  readonly gateway: AiGateway | null;
+  /** AI settings and token usage (Postgres in production). */
+  readonly store: AiStore;
+}
+
 export interface AppDeps {
   /** CORS allowlist (CORS_ALLOWED_ORIGINS). */
   readonly allowedOrigins: readonly string[];
@@ -116,6 +129,7 @@ export interface AppDeps {
   readonly webhooks: WebhookDeps;
   readonly notifications: NotificationDeps;
   readonly publicLinks: PublicLinkDeps;
+  readonly ai: AiDeps;
 }
 
 /**
@@ -192,6 +206,15 @@ export const createApp = (deps: AppDeps) => {
     clientIp: deps.rateLimit.clientIp,
     cache: createPublicViewCache(maxCachedPublicViews),
     generateId: deps.generateId,
+    now: deps.workbooks.now,
+  });
+
+  registerAiRoutes(app, {
+    ...deps.ai,
+    workbooks: deps.workbooks.store,
+    guards,
+    idempotency: deps.workbooks.store,
+    securityLog: deps.auth.store,
     now: deps.workbooks.now,
   });
 

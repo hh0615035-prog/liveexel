@@ -464,3 +464,38 @@ export const cellHistoryDownsampleAfterDays = 30;
  * each cell in each period of this many minutes is kept.
  */
 export const cellHistoryDownsampleMinutes = 60;
+
+// AI gateway (P45).
+
+/** Largest AI_DAILY_TOKEN_CAP accepted: the service-wide tokens of one UTC day. */
+export const maxAiDailyTokenCap = 1_000_000_000_000;
+
+/** Longest question a member may send with an AI request, in characters. */
+export const maxAiQuestionChars = 2000;
+
+/**
+ * Longest workbook context (metadata and schema, as JSON) sent to the model, in characters.
+ * Larger workbooks are cut table by table and the context says so.
+ */
+export const maxAiContextChars = 60_000;
+
+/** Redacted sample values per column when a workspace opts in to them; none by default. */
+export const maxAiSampleValuesPerColumn = 3;
+
+/** Longest redacted sample value, in characters (the rest is cut). */
+export const maxAiSampleValueChars = 32;
+
+/** Most output tokens (thinking included) one AI call may use. */
+export const maxAiOutputTokens = 16_000;
+
+/** How long the gateway waits for the AI provider before giving up, in milliseconds. */
+export const aiProviderTimeoutMs = 120_000;
+
+/** Largest provider response the gateway reads, in bytes; a larger one is a failed call. */
+export const maxAiProviderResponseBytes = 1_000_000;
+
+/** Longest answer the API returns, in characters (a longer one is cut). */
+export const maxAiAnswerChars = 20_000;
+
+/** Named rows per table listed in the AI context (row labels are metadata); the count is always given. */
+export const maxAiRowNamesPerTable = 50;

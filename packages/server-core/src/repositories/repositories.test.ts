@@ -17,6 +17,7 @@ import {
   InvitationId,
   invitationsPerWorkspacePerDay,
   maxLogEntriesPerPage,
+  maxAiAnswerChars,
   maxNameLength,
   maxRequestLogPathLength,
   NotificationId,
@@ -36,6 +37,7 @@ import type { Database, Queryable } from '../db/database.js';
 import type { SqlQuery } from '../db/sql.js';
 import { SEED_WORKBOOK } from '../seed.js';
 import { createAiRepository, usageDayOf } from './ai.js';
+import { createAiChatRepository } from './ai-chat.js';
 import { createAuthRepository } from './auth.js';
 import { createBranchRepository } from './branches.js';
 import { createCellHistoryRepository } from './cell-history.js';
@@ -269,6 +271,9 @@ const callEveryMethod = async (who: Actor) => {
   await ai.getAiSettings(who);
   await ai.setAiSettings(who, { includeSampleValues: true });
   await ai.getAiUsage(who, '2026-12-27');
+  const chat = createAiChatRepository(db);
+  // Appending and deleting are covered in 'AI chat history' (their rows need their own answers).
+  await chat.listCellChat(who, cell);
   return statements;
 };
 
@@ -1661,6 +1666,85 @@ describe('snapshots', () => {
       expect(statement.text).toContain('FROM members m');
       expect(statement.text).toContain('w.deleted_at IS NULL');
       expect(statement.values).toContain('workspace-under-test');
+    }
+  });
+});
+
+describe('AI chat history', () => {
+  const at = new Date('2026-12-27T10:00:00.000Z');
+  const schema = { schemaVersion: 1 as const, nodes: [], edges: [] };
+  const row = (id: number, role: string, fixes: unknown = []) => ({
+    id: String(id),
+    role,
+    content: role === 'user' ? 'Why?' : 'Because.',
+    fixes,
+    created_at: at,
+  });
+
+  it('stores questions and answers with the actor and the cell as values, oldest first', async () => {
+    const { db, statements } = fakeDatabase((statement) =>
+      statement.text.includes('INSERT INTO ai_chat_messages')
+        ? [row(8, 'assistant', [{ summary: 'Fix it', schema }]), row(7, 'user')]
+        : [],
+    );
+    const stored = await createAiChatRepository(db).appendCellChat(actor('viewer'), cell, [
+      { role: 'user', text: 'Why?', fixes: [] },
+      { role: 'assistant', text: 'Because.', fixes: [{ summary: 'Fix it', schema }] },
+    ]);
+    expect(stored?.map((m) => [m.id, m.role, m.fixes.length])).toEqual([
+      [7, 'user', 0],
+      [8, 'assistant', 1],
+    ]);
+    expect(stored?.[0]?.createdAt).toBe('2026-12-27T10:00:00.000Z');
+    // The insert, then the trim to the newest messages, both membership-checked.
+    expect(statements.map((s) => /^\s*(\w+ \w+ \w+)/.exec(s.text)?.[1])).toEqual([
+      'INSERT INTO ai_chat_messages',
+      'DELETE FROM ai_chat_messages',
+    ]);
+    for (const statement of statements) {
+      expect(statement.text).toContain('FROM members m');
+      expect(statement.text).not.toContain('Why?');
+      expect(statement.values).toEqual(expect.arrayContaining(['user-under-test', 'c']));
+    }
+  });
+
+  it('stores nothing for a cell without a schema or another workspace', async () => {
+    const { db, statements } = fakeDatabase();
+    expect(
+      await createAiChatRepository(db).appendCellChat(actor('admin'), cell, [
+        { role: 'user', text: 'Why?', fixes: [] },
+      ]),
+    ).toBeNull();
+    // No trim without an insert.
+    expect(statements).toHaveLength(1);
+  });
+
+  it('refuses a message that breaks the contracts before any query', async () => {
+    const { db, statements } = fakeDatabase();
+    const chat = createAiChatRepository(db);
+    await expect(
+      chat.appendCellChat(actor('admin'), cell, [
+        { role: 'assistant', text: 'x', fixes: [{ summary: '', schema }] },
+      ]),
+    ).rejects.toThrow();
+    await expect(
+      chat.appendCellChat(actor('admin'), cell, [
+        { role: 'assistant', text: 'x'.repeat(maxAiAnswerChars + 1), fixes: [] },
+      ]),
+    ).rejects.toThrow();
+    expect(statements).toEqual([]);
+  });
+
+  it('lists and deletes only the actor own messages', async () => {
+    const { db, statements } = fakeDatabase((statement) =>
+      statement.text.includes('count(*)') ? [{ deleted: '3' }] : [row(1, 'user')],
+    );
+    const chat = createAiChatRepository(db);
+    expect((await chat.listCellChat(actor('member'), cell)).map((m) => m.text)).toEqual(['Why?']);
+    expect(await chat.deleteCellChat(actor('member'), cell)).toBe(3);
+    for (const statement of statements) {
+      expect(statement.text).toContain('c.user_id = $');
+      expect(statement.values).toContain('user-under-test');
     }
   });
 });

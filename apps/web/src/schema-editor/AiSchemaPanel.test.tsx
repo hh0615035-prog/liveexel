@@ -82,7 +82,13 @@ const storedAt = (position: CellPosition) =>
     ?.cells.find((cell) => cell.rowId === position.rowId && cell.columnId === position.columnId)
     ?.schema ?? null;
 
-const neverApi: AiApi = { generateSchema: () => new Promise(() => undefined) };
+const never = () => new Promise<never>(() => undefined);
+const neverApi: AiApi = {
+  generateSchema: never,
+  debugCell: never,
+  cellChat: never,
+  deleteCellChat: never,
+};
 
 const panel = (
   initial: AiSchemaState,

@@ -8,6 +8,7 @@ export { isUniqueViolation } from './db/errors.js';
 export { jsonb, sql, SqlQuery, type SqlParam } from './db/sql.js';
 export * from './migrate.js';
 export * from './repositories/ai.js';
+export * from './repositories/ai-chat.js';
 export * from './repositories/auth.js';
 export * from './repositories/branches.js';
 export * from './repositories/cell-history.js';

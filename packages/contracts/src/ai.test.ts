@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_TASKS,
   AiAnswer,
+  AiChatMessage,
+  AiFix,
   AiTask,
   AiUsage,
   AiSchemaProblem,
+  CellDebugChat,
+  DebugCellAnswer,
+  DebugCellRequest,
+  DeletedCellChat,
   AskWorkbookRequest,
   GenerateSchemaRequest,
   GeneratedSchema,
@@ -12,6 +18,9 @@ import {
 } from './ai.js';
 import {
   maxAiAnswerChars,
+  maxAiChatMessagesPerCell,
+  maxAiDebugFixes,
+  maxAiFixSummaryChars,
   maxAiProblemNodes,
   maxAiQuestionChars,
   maxAiSchemaProblems,
@@ -134,5 +143,60 @@ describe('schema generation contracts', () => {
       GeneratedSchema.safeParse({ ...failed, lastAttempt: 'a'.repeat(maxAiAnswerChars + 1) })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('cell debugger contracts', () => {
+  const schema = { schemaVersion: 1, nodes: [], edges: [] };
+  const message = {
+    id: 1,
+    role: 'assistant',
+    text: 'The price is text.',
+    fixes: [{ summary: 'Convert the price', schema }],
+    createdAt: '2026-12-27T10:00:00.000Z',
+  };
+
+  it('takes an optional trimmed question and nothing else', () => {
+    expect(DebugCellRequest.parse({})).toEqual({});
+    expect(DebugCellRequest.parse({ question: '  Why?  ' })).toEqual({ question: 'Why?' });
+    expect(DebugCellRequest.safeParse({ question: ' ' }).success).toBe(false);
+    expect(
+      DebugCellRequest.safeParse({ question: 'a'.repeat(maxAiQuestionChars + 1) }).success,
+    ).toBe(false);
+    // The evidence is gathered by the server: a client cannot send its own trace.
+    expect(DebugCellRequest.safeParse({ trace: [] }).success).toBe(false);
+  });
+
+  it('bounds messages, fixes and summaries', () => {
+    expect(AiChatMessage.parse(message)).toEqual(message);
+    expect(AiChatMessage.safeParse({ ...message, role: 'system' }).success).toBe(false);
+    expect(
+      AiChatMessage.safeParse({
+        ...message,
+        fixes: Array.from({ length: maxAiDebugFixes + 1 }, () => message.fixes[0]),
+      }).success,
+    ).toBe(false);
+    expect(AiFix.safeParse({ summary: 'a'.repeat(maxAiFixSummaryChars + 1), schema }).success).toBe(
+      false,
+    );
+    expect(AiFix.safeParse({ summary: 'x', schema: { nodes: [] } }).success).toBe(false);
+    expect(
+      CellDebugChat.safeParse({
+        messages: Array.from({ length: maxAiChatMessagesPerCell + 1 }, () => message),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('answers the stored question and answer, and deletion counts', () => {
+    const answer = {
+      question: { ...message, role: 'user', fixes: [] },
+      answer: message,
+      droppedFixes: 1,
+      truncated: false,
+      tokens: { input: 1, output: 2 },
+    };
+    expect(DebugCellAnswer.parse(answer)).toEqual(answer);
+    expect(DeletedCellChat.parse({ deleted: 4 })).toEqual({ deleted: 4 });
+    expect(DeletedCellChat.safeParse({ deleted: -1 }).success).toBe(false);
   });
 });

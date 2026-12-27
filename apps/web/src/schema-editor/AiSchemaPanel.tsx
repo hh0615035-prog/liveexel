@@ -85,7 +85,8 @@ function ProblemList({ problems }: { readonly problems: readonly AiSchemaProblem
   );
 }
 
-function DiffView({
+/** The nodes a proposal adds, removes or changes, with the counts of its changes. */
+export function DiffView({
   diff,
   workbook,
   show,

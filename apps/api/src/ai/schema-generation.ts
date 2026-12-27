@@ -339,6 +339,9 @@ const newCellId = (workbook: Workbook): string => {
   return candidate;
 };
 
+/** The cell a schema is checked for: its table, row and column. */
+export type CellPosition = Pick<GenerateSchemaRequest, 'tableId' | 'rowId' | 'columnId'>;
+
 /**
  * Checks one answer of the model: JSON, then CellSchema, then the engine. `at` only stamps the
  * operation analyzeChange checks; the operation is never applied.
@@ -347,7 +350,7 @@ export const checkCandidate = (
   text: string,
   truncated: boolean,
   workbook: Workbook,
-  request: GenerateSchemaRequest,
+  request: CellPosition,
   site: TargetSite,
   at: string,
 ): CandidateCheck => {
@@ -368,7 +371,21 @@ export const checkCandidate = (
       ],
     };
   }
-  const contract = CellSchema.safeParse(parsed.value);
+  return checkSchemaValue(parsed.value, workbook, request, site, at);
+};
+
+/**
+ * Checks a value meant as the cell's schema: CellSchema, then the engine's static check, then
+ * analyzeChange of the setCellSchema operation it would be (never applied; `at` stamps it).
+ */
+export const checkSchemaValue = (
+  value: unknown,
+  workbook: Workbook,
+  request: CellPosition,
+  site: TargetSite,
+  at: string,
+): CandidateCheck => {
+  const contract = CellSchema.safeParse(value);
   if (!contract.success) {
     return {
       ok: false,

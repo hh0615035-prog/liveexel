@@ -31,7 +31,13 @@ import { DraftSummary, MergeConflict, MergeResolution } from './review.js';
 import { RevisionSummary, RollbackRequest } from './history.js';
 import {
   AiAnswer,
+  AiChatMessage,
+  AiFix,
   AiSchemaProblem,
+  CellDebugChat,
+  DebugCellAnswer,
+  DebugCellRequest,
+  DeletedCellChat,
   AiUsage,
   AskWorkbookRequest,
   GenerateSchemaRequest,
@@ -97,6 +103,12 @@ export const jsonSchemas = {
   GenerateSchemaRequest: z.toJSONSchema(GenerateSchemaRequest),
   AiSchemaProblem: z.toJSONSchema(AiSchemaProblem),
   GeneratedSchema: z.toJSONSchema(GeneratedSchema),
+  AiFix: z.toJSONSchema(AiFix),
+  AiChatMessage: z.toJSONSchema(AiChatMessage),
+  CellDebugChat: z.toJSONSchema(CellDebugChat),
+  DebugCellRequest: z.toJSONSchema(DebugCellRequest),
+  DebugCellAnswer: z.toJSONSchema(DebugCellAnswer),
+  DeletedCellChat: z.toJSONSchema(DeletedCellChat),
 } as const;
 
 export type JsonSchemaName = keyof typeof jsonSchemas;

@@ -1,4 +1,5 @@
 import {
+  CellId,
   ColumnId,
   IDEMPOTENCY_KEY_HEADER,
   IdempotencyKey,
@@ -68,6 +69,65 @@ describe('AI API', () => {
   it('refuses an answer that is not a generated schema', async () => {
     const { api } = answering({ status: 'applied' });
     expect(await api.generateSchema(WORKBOOK, REQUEST)).toMatchObject({
+      ok: false,
+      error: { kind: 'badResponse' },
+    });
+  });
+});
+
+describe('AI debugger API', () => {
+  const CELL = {
+    workbookId: WORKBOOK,
+    tableId: TableId.parse('t1'),
+    cellId: CellId.parse('c-1'),
+  };
+  const PATH = `${BASE}/workbooks/wb_1/tables/t1/cells/c-1/ai`;
+  const message = (id: number, role: 'user' | 'assistant', text: string) => ({
+    id,
+    role,
+    text,
+    fixes: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  it('asks about a cell with the question and the given key', async () => {
+    const answer = {
+      question: message(1, 'user', 'Why?'),
+      answer: message(2, 'assistant', 'Because.'),
+      droppedFixes: 0,
+      truncated: false,
+      tokens: { input: 1, output: 2 },
+    };
+    const { api, calls } = answering(answer);
+    expect(await api.debugCell(CELL, { question: 'Why?' }, KEY)).toMatchObject({
+      ok: true,
+      data: answer,
+    });
+    expect(calls[0]?.url).toBe(`${PATH}/debug`);
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(bodyOf(calls[0]?.init)).toEqual({ question: 'Why?' });
+    expect(headersOf(calls[0]?.init)[IDEMPOTENCY_KEY_HEADER]).toBe(KEY);
+  });
+
+  it('reads and deletes the chat of a cell', async () => {
+    const chat = { messages: [message(1, 'user', '')] };
+    const read = answering(chat);
+    expect(await read.api.cellChat(CELL)).toMatchObject({ ok: true, data: chat });
+    expect(read.calls[0]?.url).toBe(`${PATH}/chat`);
+    expect(read.calls[0]?.init.method ?? 'GET').toBe('GET');
+
+    const removed = answering({ deleted: 1 });
+    expect(await removed.api.deleteCellChat(CELL, KEY)).toMatchObject({
+      ok: true,
+      data: { deleted: 1 },
+    });
+    expect(removed.calls[0]?.url).toBe(`${PATH}/chat`);
+    expect(removed.calls[0]?.init.method).toBe('DELETE');
+  });
+
+  it('refuses an answer that is not a debugger answer', async () => {
+    const { api } = answering({ applied: true });
+    expect(await api.debugCell(CELL, {})).toMatchObject({
       ok: false,
       error: { kind: 'badResponse' },
     });

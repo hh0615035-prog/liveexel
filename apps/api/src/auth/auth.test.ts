@@ -74,6 +74,7 @@ describe('access guards', () => {
       'DELETE /workbooks/:id',
       'DELETE /workbooks/:id/cells/:cellId/webhooks/:webhookId',
       'DELETE /workbooks/:id/public-links/:linkId',
+      'DELETE /workbooks/:id/tables/:tableId/cells/:cellId/ai/chat',
       'GET /ai/usage',
       'GET /auth/callback',
       'GET /auth/login',
@@ -94,6 +95,7 @@ describe('access guards', () => {
       'GET /workbooks/:id/history',
       'GET /workbooks/:id/public-links',
       'GET /workbooks/:id/snapshots',
+      'GET /workbooks/:id/tables/:tableId/cells/:cellId/ai/chat',
       'GET /workbooks/:id/tables/:tableId/cells/:cellId/history',
       'GET /workbooks/:id/values',
       'POST /auth/dev-login',
@@ -121,6 +123,7 @@ describe('access guards', () => {
       'POST /workbooks/:id/public-links',
       'POST /workbooks/:id/rollback',
       'POST /workbooks/:id/snapshots',
+      'POST /workbooks/:id/tables/:tableId/cells/:cellId/ai/debug',
       'PUT /ai/settings',
       'PUT /members/:userId/role',
       'PUT /notifications/email',
@@ -238,6 +241,9 @@ describe('access guards', () => {
     ['PUT', '/ai/settings'],
     ['POST', '/workbooks/some-id/ai/explain'],
     ['POST', '/workbooks/some-id/ai/schema'],
+    ['POST', '/workbooks/some-id/tables/t/cells/c/ai/debug'],
+    ['GET', '/workbooks/some-id/tables/t/cells/c/ai/chat'],
+    ['DELETE', '/workbooks/some-id/tables/t/cells/c/ai/chat'],
   ])('answers %s %s without a session with 401', async (method, path) => {
     const { app } = testApp();
     const res = await app.request(path, { method, headers: { 'X-CSRF-Token': ANONYMOUS_CSRF } });

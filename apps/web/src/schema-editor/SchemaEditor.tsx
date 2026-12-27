@@ -98,6 +98,7 @@ import {
 } from './debug.js';
 import { shorten } from './describe.js';
 import { PREVIEW_MAKER, runDraft, type RunClock, type RunOutcome } from './run.js';
+import { AiDebugPanel } from './AiDebugPanel.js';
 import { AiSchemaPanel } from './AiSchemaPanel.js';
 import { RunResult } from './RunResult.js';
 import { SaveBlockDialog, type SaveBlockChoice } from './SaveBlockDialog.js';
@@ -780,6 +781,19 @@ export function SchemaEditor({
         <AiSchemaPanel
           workbook={workbook}
           position={position}
+          current={storedFormOf(schema)}
+          dirty={dirty}
+          show={show}
+          onApply={applyGenerated}
+        />
+      )}
+      {site?.cell?.schema === undefined ? null : (
+        <AiDebugPanel
+          key={site.cell.id}
+          workbook={workbook}
+          position={position}
+          tableId={site.table.id}
+          cellId={site.cell.id}
           current={storedFormOf(schema)}
           dirty={dirty}
           show={show}

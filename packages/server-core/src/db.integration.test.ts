@@ -12,6 +12,7 @@ import {
   InvitationId,
   PublicLinkId,
   abuseReportsToDisableLink,
+  maxAiChatMessagesPerCell,
   maxPublicLinksPerWorkbook,
   NotificationId,
   SecretRef,
@@ -40,6 +41,7 @@ import { sql, type SqlQuery } from './db/sql.js';
 import { runMigrations } from './migrate.js';
 import { createAuthRepository, type VerifiedIdentity } from './repositories/auth.js';
 import { createAiRepository } from './repositories/ai.js';
+import { createAiChatRepository } from './repositories/ai-chat.js';
 import { createBranchRepository } from './repositories/branches.js';
 import { createCellHistoryRepository, type CellAddress } from './repositories/cell-history.js';
 import { createEmailUnsubscribeRepository } from './repositories/email-unsubscribe.js';
@@ -174,6 +176,7 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         WHERE table_schema = 'public' ORDER BY table_name`);
       expect(rows.map((r) => (r as { table_name: string }).table_name)).toEqual([
         'abuse_reports',
+        'ai_chat_messages',
         'ai_daily_usage',
         'ai_usage',
         'branch_changes',
@@ -2953,6 +2956,90 @@ describe.skipIf(url === '')('PostgreSQL', () => {
     });
   });
 
+  describe('AI chat history', () => {
+    const chat = () => createAiChatRepository(db);
+    let cell: CellAddress;
+    let noSchema: CellAddress;
+    const ask = (text: string) => [{ role: 'user' as const, text, fixes: [] }];
+
+    beforeAll(async () => {
+      const workbook = freshWorkbook();
+      await createWorkbookRepository(db).createWorkbook(alice, workbook);
+      const at = (cellId: string): CellAddress => ({
+        workbookId: workbook.id,
+        tableId: TableId.parse('order'),
+        cellId: CellId.parse(cellId),
+      });
+      cell = at('order-total-1');
+      noSchema = at('order-item-1');
+    });
+
+    it('keeps each member own conversation about a cell, oldest first', async () => {
+      const stored = await chat().appendCellChat(dave, cell, [
+        { role: 'user', text: 'Why does it fail?', fixes: [] },
+        {
+          role: 'assistant',
+          text: 'The price is text.',
+          fixes: [{ summary: 'Convert it', schema: { schemaVersion: 1, nodes: [], edges: [] } }],
+        },
+      ]);
+      expect(stored?.map((m) => m.role)).toEqual(['user', 'assistant']);
+      // A viewer may ask too: the chat is theirs, not the workbook's.
+      expect(await chat().appendCellChat(carol, cell, ask('Mine'))).toHaveLength(1);
+      const daves = await chat().listCellChat(dave, cell);
+      expect(daves.map((m) => m.text)).toEqual(['Why does it fail?', 'The price is text.']);
+      expect(daves[1]?.fixes[0]?.summary).toBe('Convert it');
+      expect((await chat().listCellChat(carol, cell)).map((m) => m.text)).toEqual(['Mine']);
+      expect(await chat().listCellChat(alice, cell)).toEqual([]);
+    });
+
+    it('stores nothing for a cell without a schema', async () => {
+      expect(await chat().appendCellChat(alice, noSchema, ask('Why?'))).toBeNull();
+    });
+
+    it('IDOR: another workspace neither reads, writes nor deletes a chat', async () => {
+      expect(await chat().appendCellChat(bob, cell, ask('Leak?'))).toBeNull();
+      expect(await chat().appendCellChat(forged, cell, ask('Leak?'))).toBeNull();
+      expect(await chat().listCellChat(forged, cell)).toEqual([]);
+      expect(await chat().deleteCellChat(bob, cell)).toBe(0);
+      expect(await chat().deleteCellChat(forged, cell)).toBe(0);
+      expect(await chat().listCellChat(dave, cell)).toHaveLength(2);
+    });
+
+    it('keeps only the newest messages of a conversation', async () => {
+      const many = Array.from({ length: maxAiChatMessagesPerCell + 5 }, (_, i) => ({
+        role: 'user' as const,
+        text: `q${String(i)}`,
+        fixes: [],
+      }));
+      await chat().appendCellChat(alice, cell, many);
+      const kept = await chat().listCellChat(alice, cell);
+      expect(kept).toHaveLength(maxAiChatMessagesPerCell);
+      expect(kept.at(-1)?.text).toBe(`q${String(maxAiChatMessagesPerCell + 4)}`);
+      expect(kept[0]?.text).toBe('q5');
+    });
+
+    it('deletes only the member own conversation', async () => {
+      expect(await chat().deleteCellChat(carol, cell)).toBe(1);
+      expect(await chat().listCellChat(carol, cell)).toEqual([]);
+      expect(await chat().listCellChat(dave, cell)).toHaveLength(2);
+    });
+
+    it('goes with a deleted workbook or the cell schema', async () => {
+      await db.query(sql`
+        UPDATE workbooks SET deleted_at = now() WHERE id = ${cell.workbookId}`);
+      expect(await chat().listCellChat(dave, cell)).toEqual([]);
+      expect(await chat().appendCellChat(dave, cell, ask('Still?'))).toBeNull();
+      await db.query(sql`
+        UPDATE workbooks SET deleted_at = NULL WHERE id = ${cell.workbookId}`);
+      await db.query(sql`
+        DELETE FROM cell_schemas WHERE workbook_id = ${cell.workbookId} AND cell_id = ${cell.cellId}`);
+      const [left] = await db.query(sql`
+        SELECT count(*)::int AS n FROM ai_chat_messages WHERE workbook_id = ${cell.workbookId}`);
+      expect(left).toEqual({ n: 0 });
+    });
+  });
+
   describe('AI settings and token usage', () => {
     const ai = () => createAiRepository(db);
 
@@ -3150,8 +3237,8 @@ describe.skipIf(url === '')('PostgreSQL', () => {
         direction: 'down',
         count: Infinity,
       });
-      expect(reverted).toHaveLength(29);
-      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(29);
+      expect(reverted).toHaveLength(30);
+      expect(await runMigrations({ databaseUrl: url, log: quietLog })).toHaveLength(30);
       await seedDatabase(db);
       expect(await createWorkbookRepository(db).loadWorkbook(alice, SEED_WORKBOOK.id)).toEqual(
         inStoredOrder(SEED_WORKBOOK),

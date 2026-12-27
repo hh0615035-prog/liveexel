@@ -6,8 +6,12 @@
 import { z } from 'zod';
 import { CellSchema } from './cell-schema.js';
 import { ColumnId, NodeId, RowId, TableId } from './ids.js';
+import { UtcDateTime } from './values.js';
 import {
   maxAiAnswerChars,
+  maxAiChatMessagesPerCell,
+  maxAiDebugFixes,
+  maxAiFixSummaryChars,
   maxAiProblemNodes,
   maxAiProblemPathChars,
   maxAiQuestionChars,
@@ -16,7 +20,7 @@ import {
 } from './limits.js';
 
 /** The tasks the gateway runs; each has its own model in the API's task configuration. */
-export const AI_TASKS = ['explainWorkbook', 'generateSchema'] as const;
+export const AI_TASKS = ['explainWorkbook', 'generateSchema', 'debugCell'] as const;
 export const AiTask = z.enum(AI_TASKS);
 export type AiTask = z.infer<typeof AiTask>;
 
@@ -179,3 +183,64 @@ export const GeneratedSchema = z.discriminatedUnion('status', [
     .strict(),
 ]);
 export type GeneratedSchema = z.infer<typeof GeneratedSchema>;
+
+/** A fix the AI debugger suggests (P47): a complete schema for the cell, previewed, never applied. */
+export const AiFix = z
+  .object({
+    /** What the fix changes, in plain words written by the model (shown as text). */
+    summary: z.string().trim().min(1).max(maxAiFixSummaryChars),
+    schema: CellSchema,
+  })
+  .strict();
+export type AiFix = z.infer<typeof AiFix>;
+
+/** Who wrote a chat message: the member, or the AI assistant. */
+export const AiChatRole = z.enum(['user', 'assistant']);
+export type AiChatRole = z.infer<typeof AiChatRole>;
+
+/** One message of a cell's debugging chat (P47). The text is plain text, never markup. */
+export const AiChatMessage = z
+  .object({
+    id: z.int().min(1),
+    role: AiChatRole,
+    text: z.string().max(maxAiAnswerChars),
+    /** Suggested fixes (assistant messages only), each checked by the server before it is kept. */
+    fixes: z.array(AiFix).max(maxAiDebugFixes),
+    createdAt: UtcDateTime,
+  })
+  .strict();
+export type AiChatMessage = z.infer<typeof AiChatMessage>;
+
+/** Answer of GET …/cells/:cellId/ai/chat: the member's own messages about the cell, oldest first. */
+export const CellDebugChat = z
+  .object({ messages: z.array(AiChatMessage).max(maxAiChatMessagesPerCell) })
+  .strict();
+export type CellDebugChat = z.infer<typeof CellDebugChat>;
+
+/**
+ * Body of POST …/cells/:cellId/ai/debug: a question about the failing cell. Without one, the
+ * assistant explains why the cell fails. The evidence (the run's trace, its errors and the
+ * analyzeChange diagnostics) is gathered by the server, never sent by the client.
+ */
+export const DebugCellRequest = z
+  .object({ question: z.string().trim().min(1).max(maxAiQuestionChars).optional() })
+  .strict();
+export type DebugCellRequest = z.infer<typeof DebugCellRequest>;
+
+/** Answer of POST …/cells/:cellId/ai/debug: the stored question and answer. Nothing is applied. */
+export const DebugCellAnswer = z
+  .object({
+    question: AiChatMessage,
+    answer: AiChatMessage,
+    /** Fixes the model suggested that failed the server's checks and were left out. */
+    droppedFixes: z.int().min(0),
+    /** The answer was cut, or the model stopped at its token limit. */
+    truncated: z.boolean(),
+    tokens: AiTokenCount,
+  })
+  .strict();
+export type DebugCellAnswer = z.infer<typeof DebugCellAnswer>;
+
+/** Answer of DELETE …/cells/:cellId/ai/chat: how many of the member's messages were deleted. */
+export const DeletedCellChat = z.object({ deleted: z.int().min(0) }).strict();
+export type DeletedCellChat = z.infer<typeof DeletedCellChat>;

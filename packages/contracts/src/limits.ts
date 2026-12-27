@@ -516,3 +516,20 @@ export const maxAiProblemPathChars = 200;
 
 /** Most existing cells listed for the model to reference (IDs, names and types, never values). */
 export const maxAiReferableCells = 300;
+
+// AI cell debugger (P47): explanations of a failing cell and suggested fixes, with a chat history.
+
+/** Messages kept per member and cell (questions and answers); older ones are deleted. */
+export const maxAiChatMessagesPerCell = 50;
+
+/** Earlier messages of the cell's chat sent with a new question. */
+export const maxAiChatMessagesInPrompt = 10;
+
+/** Most suggested fixes one answer carries (each a complete schema, shown as a preview). */
+export const maxAiDebugFixes = 3;
+
+/** Longest summary of a suggested fix, in characters. */
+export const maxAiFixSummaryChars = 500;
+
+/** Most trace entries of the cell's run sent to the model (the rest are counted). */
+export const maxAiTraceEntries = 200;

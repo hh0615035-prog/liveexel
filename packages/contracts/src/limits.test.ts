@@ -153,6 +153,11 @@ describe('limits', () => {
         'maxAiProblemNodes',
         'maxAiProblemPathChars',
         'maxAiReferableCells',
+        'maxAiChatMessagesPerCell',
+        'maxAiChatMessagesInPrompt',
+        'maxAiDebugFixes',
+        'maxAiFixSummaryChars',
+        'maxAiTraceEntries',
       ].sort(),
     );
   });
@@ -173,6 +178,8 @@ describe('limits', () => {
     expect(limits.maxAiSchemaRepairs).toBe(2);
     expect(limits.maxAiSchemaProblems).toBeGreaterThan(0);
     expect(limits.maxAiProblemNodes).toBeGreaterThan(0);
+    expect(limits.maxAiChatMessagesInPrompt).toBeLessThanOrEqual(limits.maxAiChatMessagesPerCell);
+    expect(limits.maxAiFixSummaryChars).toBeLessThan(limits.maxAiAnswerChars);
   });
 
   it('has positive integer ports in proxyAllowedPorts, 443 first', () => {

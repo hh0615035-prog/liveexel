@@ -90,8 +90,15 @@ describe('PublicViewScreen', () => {
     expect(html).toContain('aria-readonly="true"');
     expect(html).toContain('Tea, see https://example.com/tea');
     expect(html).not.toContain('grid__link');
-    expect(html).not.toContain('href=');
+    // The only link is the skip link to the tables.
+    expect(html.replace('href="#main"', '')).not.toContain('href=');
     expect(html).toContain('>42<');
+  });
+
+  it('lets keyboard users skip the header to the tables', () => {
+    const html = render();
+    expect(html).toContain(`<a class="skip-link" href="#main">${en('app.skipToMain')}</a>`);
+    expect(html).toContain('<main class="public-view__body" id="main" tabindex="-1">');
   });
 
   it('has a language choice', () => {

@@ -1,5 +1,6 @@
 // Wires the worker together: the database, the proxy (the one place secrets are used: it injects
-// them into request headers), the pg-boss queue, the poller, the daily clean-up and, with an
+// them into request headers), the pg-boss queue, the poller, the daily clean-up, with BACKUP_DIR
+// the daily database backup (P49) and, with an
 // email provider, the notification emails (sent after a run queues some, and every minute, with
 // the bounce poll every emailBouncePollMinutes) and the invitation emails (P39, every minute),
 // and stops them in order on shutdown.
@@ -19,6 +20,8 @@ import {
   createWorkbookRepository,
   createWorkerRepository,
   instrumentProxy,
+  pruneBackups,
+  writeBackupFile,
   vaultKeyringFromEnv,
   type Database,
 } from '@livetables/server-core';
@@ -41,7 +44,13 @@ import {
   type WorkerObservability,
 } from './observability.js';
 import { startPoller, type Poller } from './poller.js';
-import { CLEANUP_QUEUE, EMAIL_QUEUE, createPgBossQueue, type JobQueue } from './queue.js';
+import {
+  BACKUP_QUEUE,
+  CLEANUP_QUEUE,
+  EMAIL_QUEUE,
+  createPgBossQueue,
+  type JobQueue,
+} from './queue.js';
 import { createWindowLimiter } from './rate-limit.js';
 import { createRequestPool } from './request-pool.js';
 
@@ -71,6 +80,8 @@ export interface ServiceDeps {
   readonly observability?: WorkerObservability;
   /** How often the metrics are logged; workerMetricsLogSeconds by default. */
   readonly metricsLogMillis?: number;
+  /** BACKUP_DIR: where the daily database backup is written. Absent: no backups. */
+  readonly backupDir?: string;
 }
 
 export interface EmailSetup {
@@ -188,6 +199,25 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
       throw error;
     }
   });
+  const { backupDir } = deps;
+  await queue.workDailyBackup(
+    backupDir === undefined
+      ? undefined
+      : async () => {
+          try {
+            const backup = await writeBackupFile(db, backupDir, now);
+            const deleted = await pruneBackups(backupDir, now);
+            logger.info(
+              { file: backup.file, totalRows: backup.totalRows, deleted },
+              'database backed up',
+            );
+          } catch (error: unknown) {
+            jobFailed(BACKUP_QUEUE);
+            errors.capture(error, 'worker', { operation: 'daily backup' });
+            throw error;
+          }
+        },
+  );
   if (email !== undefined) {
     let lastBouncePoll = Number.NEGATIVE_INFINITY;
     await queue.workEmails(async () => {
@@ -217,7 +247,10 @@ export const startService = async (deps: ServiceDeps): Promise<WorkerService> =>
     logger,
     ...(deps.metricsLogMillis === undefined ? {} : { intervalMillis: deps.metricsLogMillis }),
   });
-  logger.info({ emailEnabled: email !== undefined }, 'worker started');
+  logger.info(
+    { emailEnabled: email !== undefined, backupEnabled: backupDir !== undefined },
+    'worker started',
+  );
 
   let stopping: Promise<void> | null = null;
   return {
@@ -271,5 +304,6 @@ export const startWorker = async (env: ServerEnv, logger: Logger): Promise<Worke
     generateId: randomUUID,
     appUrl: env.PUBLIC_APP_URL,
     ...(email === undefined ? {} : { email }),
+    ...(env.BACKUP_DIR === undefined ? {} : { backupDir: env.BACKUP_DIR }),
   });
 };

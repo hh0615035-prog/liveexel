@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DesignPage } from './design/DesignPage.js';
 import { browserWorker, type WorkerFactory } from './evaluation/EvaluationProvider.js';
 import { useMotion, type Motion } from './motion.js';
-import { I18nProvider } from './i18n/I18nProvider.js';
+import { I18nProvider, useI18n } from './i18n/I18nProvider.js';
 import { AcceptInvitationPage } from './invitation/AcceptInvitationPage.js';
 import { DraftReviewPage } from './drafts/DraftReviewPage.js';
 import { MembersScreen } from './members/MembersPage.js';
@@ -30,7 +30,7 @@ import {
   type DraftStorage,
   type SchemaDrafts,
 } from './schema-editor/drafts.js';
-import { AppShell } from './shell/AppShell.js';
+import { AppShell, MAIN_ID } from './shell/AppShell.js';
 import { DegradationBanner } from './shell/DegradationBanner.js';
 import { useServiceBanner, type ServiceStatusSource } from './shell/service-status.js';
 import { SettingsDialog } from './shell/SettingsDialog.js';
@@ -133,8 +133,13 @@ function ServerScreen({
   readonly children: ReactNode;
 }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { t } = useI18n();
   return (
     <>
+      {/* Every page here has its <main> at #main (P49: keyboard users skip the top bar). */}
+      <a className="skip-link" href={`#${MAIN_ID}`}>
+        {t('app.skipToMain')}
+      </a>
       <TopBar
         showWorkbookName={false}
         showWorkbookList

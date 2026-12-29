@@ -66,5 +66,12 @@ jobs:
           TEST_DATABASE_URL: postgres://livetables:livetables@localhost:5432/livetables_test
         run: pnpm test
 
+      # Chromium for the end-to-end smoke tests (apps/web/e2e); the API is mocked there.
+      - name: Install the end-to-end test browser
+        run: pnpm e2e:install
+
+      - name: End-to-end smoke tests
+        run: pnpm test:e2e
+
       - name: Audit (fails on high or critical only)
         run: pnpm audit --audit-level high

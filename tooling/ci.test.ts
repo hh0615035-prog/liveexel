@@ -35,13 +35,15 @@ describe('CI workflow', () => {
     expect(workflowRunSteps()).toEqual(ciScriptSteps());
   });
 
-  it('installs with the frozen lockfile, then typechecks, lints, tests and audits', () => {
+  it('installs with the frozen lockfile, then typechecks, lints, tests (end to end too) and audits', () => {
     expect(ciScriptSteps()).toEqual([
       'pnpm install --frozen-lockfile',
       'pnpm scan:secrets',
       'pnpm typecheck',
       'pnpm lint',
       'pnpm test',
+      'pnpm e2e:install',
+      'pnpm test:e2e',
       'pnpm audit --audit-level high',
     ]);
   });

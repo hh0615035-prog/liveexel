@@ -1,7 +1,17 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { StartupIo } from '@livetables/contracts/server-env';
 import { createLogger } from '@livetables/logger';
 import { describe, expect, it } from 'vitest';
-import { migrateScript, rotateKeysScript, seedScript, type ScriptContext } from './scripts.js';
+import {
+  backupScript,
+  migrateScript,
+  restoreScript,
+  rotateKeysScript,
+  seedScript,
+  type ScriptContext,
+} from './scripts.js';
 
 class Exit extends Error {
   constructor(readonly code: number) {
@@ -81,5 +91,46 @@ describe('rotate-keys script', () => {
     expect(ctx.output()).toContain('ECONNREFUSED');
     expect(ctx.output()).not.toContain('secret-db-password');
     expect(ctx.output()).not.toContain(key);
+  });
+});
+
+describe('backup script', () => {
+  it('stops with exit code 1 when BACKUP_DIR is missing', async () => {
+    const ctx = context({ DATABASE_URL: unreachable });
+    await expect(backupScript(ctx)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('BACKUP_DIR: missing');
+  });
+
+  it('leaves no file and logs no password when the database is unreachable', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'livetables-backup-script-'));
+    try {
+      const ctx = context({ DATABASE_URL: unreachable, BACKUP_DIR: dir });
+      await expect(backupScript(ctx)).rejects.toThrow(new Exit(1));
+      expect(ctx.output()).toContain('backup failed');
+      expect(ctx.output()).not.toContain('secret-db-password');
+      expect(await readdir(dir)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('restore script', () => {
+  it.each([
+    ['no file', undefined],
+    ['a relative path', 'backups/livetables-backup-20260101T023000Z.ndjson.gz'],
+  ])('prints the usage for %s', async (_case, file) => {
+    const ctx = context({ DATABASE_URL: unreachable });
+    await expect(restoreScript(ctx, file)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('Usage: pnpm db:restore <absolute path');
+  });
+
+  it('logs a missing file without the password', async () => {
+    const ctx = context({ DATABASE_URL: unreachable });
+    const missing = join(tmpdir(), 'livetables-no-such-backup.ndjson.gz');
+    await expect(restoreScript(ctx, missing)).rejects.toThrow(new Exit(1));
+    expect(ctx.output()).toContain('restore failed');
+    expect(ctx.output()).toContain('ENOENT');
+    expect(ctx.output()).not.toContain('secret-db-password');
   });
 });

@@ -174,6 +174,46 @@ describe('contrast', () => {
     }
   });
 
+  it('keeps every text color the stylesheet sets on a background at AA (4.5:1)', () => {
+    const pairs = [...app.matchAll(/([^{}]+)\{([^}]*)\}/g)].flatMap((rule) => {
+      const body = rule[2] ?? '';
+      const background = /(?:^|[;\s])background(?:-color)?:\s*var\((--color-[a-z-]+)\)/.exec(body);
+      const color = /(?:^|[;\s])color:\s*var\((--color-[a-z-]+)\)/.exec(body);
+      return background?.[1] === undefined || color?.[1] === undefined
+        ? []
+        : [[(rule[1] ?? '').trim(), color[1], background[1]] as const];
+    });
+    expect(pairs.length).toBeGreaterThan(10);
+    const failing = pairs.filter(
+      ([, color, background]) => contrast(valueOf(color), valueOf(background)) < 4.5,
+    );
+    expect(failing).toEqual([]);
+  });
+
+  it('keeps the faded dependency lines at 3:1 against the canvas (WCAG 1.4.11)', () => {
+    /** `hex` drawn at `opacity` over `under`. */
+    const blend = (hex: string, under: string, opacity: number): string =>
+      `#${[0, 2, 4]
+        .map((offset) => {
+          const top = Number.parseInt(hex.slice(1 + offset, 3 + offset), 16);
+          const bottom = Number.parseInt(under.slice(1 + offset, 3 + offset), 16);
+          return Math.round(top * opacity + bottom * (1 - opacity))
+            .toString(16)
+            .padStart(2, '0');
+        })
+        .join('')}`;
+    for (const selector of ['.flow__arrow', '.flow__trunk']) {
+      // The rule of this selector alone, not the shared stroke rule ".flow__arrow, .flow__trunk".
+      const own = new RegExp(`\\}\\s*\\${selector} \\{([^}]*)\\}`).exec(app)?.[1] ?? '';
+      const opacity = Number(/opacity:\s*([0-9.]+)/.exec(own)?.[1]);
+      expect(opacity).toBeGreaterThan(0);
+      for (const background of backgrounds) {
+        const line = blend(valueOf('--color-accent'), valueOf(background), opacity);
+        expect(contrast(line, valueOf(background))).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it('computes contrast like WCAG', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#ffffff', '#ffffff')).toBeCloseTo(1, 5);

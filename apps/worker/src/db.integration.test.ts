@@ -191,13 +191,34 @@ describe.skipIf(url === '')('worker with PostgreSQL', () => {
     expect(handledAt ?? 0).toBeGreaterThanOrEqual(startAfter.getTime() - 250);
   });
 
+  it('schedules the daily backup only while BACKUP_DIR is set', async () => {
+    const queue = await createPgBossQueue(url, (error) => {
+      throw error;
+    });
+    const scheduled = () =>
+      db.query(sql`SELECT cron FROM pgboss.schedule WHERE name = 'backup-database'`);
+    try {
+      await queue.workDailyBackup(() => Promise.resolve());
+      expect(await scheduled()).toEqual([{ cron: '30 2 * * *' }]);
+      await queue.workDailyBackup(undefined);
+      expect(await scheduled()).toEqual([]);
+    } finally {
+      await queue.stop();
+    }
+  });
+
   it('reports the depth of every worker queue from pg-boss', async () => {
     const queue = await createPgBossQueue(url, (error) => {
       throw error;
     });
     try {
       const stats = await queue.stats();
-      expect(stats.map((s) => s.queue).sort()).toEqual(['cleanup-logs', 'run-cell', 'send-emails']);
+      expect(stats.map((s) => s.queue).sort()).toEqual([
+        'backup-database',
+        'cleanup-logs',
+        'run-cell',
+        'send-emails',
+      ]);
       for (const s of stats) {
         for (const count of [s.queued, s.active, s.failed]) {
           expect(Number.isInteger(count) && count >= 0).toBe(true);

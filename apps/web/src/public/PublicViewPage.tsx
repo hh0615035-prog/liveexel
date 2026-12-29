@@ -66,6 +66,9 @@ export function PublicViewScreen({
   const ready = state.status === 'ready' ? state.data : undefined;
   return (
     <div className="public-view">
+      <a className="skip-link" href="#main">
+        {t('app.skipToMain')}
+      </a>
       <header className="public-view__header">
         <p className="public-view__brand">{t('app.name')}</p>
         <h1 className="public-view__title">{ready?.name ?? t('publicView.title')}</h1>
@@ -103,7 +106,7 @@ export function PublicViewScreen({
           <ErrorMessage error={report.error} />
         </div>
       ) : null}
-      <main className="public-view__body">
+      <main className="public-view__body" id="main" tabIndex={-1}>
         {state.status === 'loading' ? <LoadingState message="publicView.loading" /> : null}
         {state.status === 'invalid' ? <EmptyState message="publicView.invalid" /> : null}
         {state.status === 'error' ? <ErrorState error={state.error} onRetry={onRetry} /> : null}

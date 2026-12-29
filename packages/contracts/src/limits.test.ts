@@ -170,6 +170,11 @@ describe('limits', () => {
         'workerMetricsLogSeconds',
         'healthDatabaseSlowMillis',
         'healthDatabaseTimeoutMillis',
+        'backupFetchRows',
+        'backupRestoreBatchRows',
+        'backupRestoreBatchBytes',
+        'backupRetentionCount',
+        'backupJobTimeoutMinutes',
       ].sort(),
     );
   });
@@ -180,6 +185,13 @@ describe('limits', () => {
     expect(limits.cellHistoryDownsampleAfterDays).toBeLessThan(limits.cellHistoryRetentionDays);
     expect(Number.isInteger(limits.cellHistoryDownsampleMinutes)).toBe(true);
     expect(limits.cellHistoryDownsampleMinutes).toBeGreaterThan(0);
+  });
+
+  it('restores a backup in batches no larger than one read of it', () => {
+    expect(limits.backupRestoreBatchRows).toBeLessThanOrEqual(limits.backupFetchRows);
+    expect(limits.backupRetentionCount).toBeGreaterThanOrEqual(7);
+    // pg-boss accepts at most 14 days.
+    expect(limits.backupJobTimeoutMinutes * 60).toBeLessThanOrEqual(1_209_600);
   });
 
   it('keeps AI limits consistent', () => {

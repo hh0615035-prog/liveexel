@@ -48,3 +48,5 @@ export * from './repositories/product-events.js';
 export * from './observability/error-tracker.js';
 export * from './observability/health.js';
 export * from './observability/metrics.js';
+// Database backups (P49): the worker's daily backup into BACKUP_DIR.
+export * from './backup/files.js';

@@ -161,3 +161,59 @@ COMMIT;
 ```
 
 A revoked link (`revoked_at`) is never re-enabled: the admin creates a new one.
+
+## Database backups
+
+The worker backs up the whole database **every day at 02:30 UTC** when `BACKUP_DIR` is set in its environment: an absolute folder on the worker's machine, for example `/var/backups/livetables`. Without `BACKUP_DIR` it makes no backups (and logs `backupEnabled: false` at start). `pnpm db:backup` makes one right away (it needs `DATABASE_URL` and `BACKUP_DIR`).
+
+- **What is in a backup:** every row of every application table, read from one consistent snapshot (rows written meanwhile are in it entirely or not at all), plus the list of migrations the database had. Not in it: the job queue (the `pgboss` schema; jobs are recreated by the worker) and the migration table itself (the restore runs the migrations).
+- **The file:** `livetables-backup-<UTC time>.ndjson.gz`, gzipped JSON lines: a header line, then per table a line with its name and row count followed by its rows, then an end line, so a cut-off file is detected. `gunzip -c <file> | head -3` shows the header. A backup is written under a `.partial` name and renamed only when complete.
+- **Retention:** after each backup the worker deletes all but the newest 14 files (`backupRetentionCount`) and `.partial` files left by a killed process. It never touches other files in the folder.
+- **It holds personal data and secrets:** names, email addresses, cell values, and the encrypted secrets of the vault (still encrypted; they need the `SECRET_KEY_V<n>` of the time to be read). Files are created readable by their owner only. Copy the folder to storage in another place every day (a different machine or a cloud bucket with encryption and restricted access); a backup that lives only next to the database is lost with it. Keep the vault keys in the password manager, **not** next to the backups.
+- **The hosting provider's own backups:** if the database is a managed service, also turn on its automatic snapshots or point-in-time recovery. They restore faster and to any minute; these files are the copy that does not depend on that provider.
+
+### Restore a backup
+
+A restore goes into an **empty** database: it refuses one that already has tables, so it can never overwrite live data. It runs the migrations the backup was taken at, loads every table in one transaction (all or nothing), sets the id counters past the restored ids, then applies newer migrations, so a backup from an older version of the app can be restored with a newer one. A backup from a newer version than the code is refused: restore it with the version that made it.
+
+1. Stop the API and the worker, so nothing writes to the database while you switch over.
+2. Pick the file: the newest good one, unless the problem started earlier (then the last one from before it). Copy it to the machine that runs the command if needed.
+3. Create an empty database. With the local `docker compose` database:
+
+   ```sh
+   docker compose exec postgres createdb -U livetables livetables_restore
+   ```
+
+   On a hosting provider, create a new database in its console instead. Keep the old database until the restore is checked: do not drop it first.
+
+4. Point `DATABASE_URL` in the root `.env` at the new database (for the local example: `postgres://livetables:<password>@localhost:5432/livetables_restore`).
+5. Restore, giving the **absolute** path of the file:
+
+   ```sh
+   pnpm db:restore /var/backups/livetables/livetables-backup-20260101T023000Z.ndjson.gz
+   ```
+
+   It logs `backup restored` with the backup's time, the row count of each table and the migrations applied after the data. On failure it logs `restore failed` with the reason and exits with code 1. If it failed while loading rows, the database has the tables but no rows: drop it, create it empty again, and rerun.
+
+6. Make sure the vault keys (`SECRET_KEY_V<n>`) from the time of the backup are set: the restored secrets are encrypted under them.
+7. Start the API and the worker against the new database, run the checks below, then retire the old database.
+
+### Checks
+
+- After a restore: sign in, open a few workbooks and check their latest values; open the Secrets screen (names are listed; if a key version is missing, `pnpm secrets:rotate` reports `failed`); the row counts in the `backup restored` line match those the backup logged (`database backed up` in the worker log, or `backup written` from `pnpm db:backup`).
+- Every day: the worker logs `database backed up` with the file name and `totalRows`, and a new file is in `BACKUP_DIR`. A failed backup is logged as `error.captured` with operation `daily backup`, counted as a job failure of queue `backup-database`, and retried by the queue; it leaves no file.
+- **Restore drill, at least once a quarter and after any change to the backup code:** restore the newest backup into a scratch database (steps 3 to 5, with a different database name and without stopping anything), check the row counts, then drop the scratch database. A backup that was never restored is not known to work. The same round trip (back up, wipe, restore, back up again and compare every row) runs in CI against PostgreSQL in `packages/server-core/src/backup/backup.integration.test.ts`.
+
+## Web hosting
+
+`pnpm --filter @livetables/web build` writes the web app to `apps/web/dist` as static files: the app (`index.html` and `assets/`), the public pages `home/`, `terms/` and `privacy/`, and `robots.txt`, `sitemap.xml` and `_headers`. Build it with the production values in `apps/web/.env` or the shell: `VITE_PUBLIC_API_URL` (the API, also the only other origin the Content-Security-Policy allows) and `VITE_PUBLIC_SITE_URL` (where the site is served, for the canonical links and `sitemap.xml`).
+
+1. Serve every unknown path with `index.html` (the app routes itself), but serve existing files first, so `/home/`, `/terms/` and `/privacy/` get their own pages.
+2. Send the headers of `_headers` with every response. Netlify and Cloudflare Pages read the file as it is; on another host, copy its lines into that host's header configuration. They are the API's security headers (HSTS, `X-Content-Type-Options`, `Referrer-Policy`) plus the app's Content-Security-Policy, and `X-Robots-Tag: noindex` on public view links.
+3. Before launch, fill in the placeholders in square brackets on the Terms and Privacy pages (company name and address, governing law, contact address) and the hosting region of the Privacy Policy, in `apps/web/src/i18n/messages/en.ts`, `ru.ts` and `es.ts`, and have both pages reviewed by a lawyer. Update `LEGAL_UPDATED` in `apps/web/src/site/pages.ts` whenever they change.
+
+### Checks
+
+- `https://<site>/robots.txt` names the sitemap; `https://<site>/sitemap.xml` lists the three public pages only.
+- The response headers of `https://<site>/` include `Content-Security-Policy` and `Strict-Transport-Security`; the browser console shows no Content-Security-Policy errors while you sign in, open a workbook and open a public link.
+- The page source of `/` has `<meta name="robots" content="noindex, nofollow, noarchive">`; `/home/` has `index, follow` and its canonical link.

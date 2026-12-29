@@ -101,6 +101,16 @@ export const ServerEnv = z.object({
    * every email points there (required with EMAIL_API_KEY).
    */
   PUBLIC_API_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /**
+   * Folder of the database backups (P49): an absolute path on the worker's machine, e.g.
+   * /var/backups/livetables. Absent: the worker makes no daily backup. A backup holds personal
+   * data and encrypted secrets: keep the folder private and copy it off the machine.
+   */
+  BACKUP_DIR: z
+    .string()
+    .max(1000)
+    .regex(/^(?:\/|[A-Za-z]:[\\/])\P{Cc}*$/u)
+    .optional(),
 });
 export type ServerEnv = z.infer<typeof ServerEnv>;
 
@@ -185,6 +195,12 @@ export const oidcEnvNames = [
 export const DatabaseEnv = ServerEnv.pick({ DATABASE_URL: true });
 export type DatabaseEnv = z.infer<typeof DatabaseEnv>;
 
+/** Variables of the manual backup script (`pnpm db:backup`): BACKUP_DIR is required there. */
+export const BackupEnv = ServerEnv.pick({ DATABASE_URL: true, BACKUP_DIR: true }).required({
+  BACKUP_DIR: true,
+});
+export type BackupEnv = z.infer<typeof BackupEnv>;
+
 /** Names of all server-only variables. */
 export const serverEnvNames = Object.keys(ApiEnv.shape) as readonly (keyof ApiEnv)[];
 
@@ -248,6 +264,7 @@ const serverEnvHints: Readonly<Record<keyof ApiEnv, string>> = {
   EMAIL_API_KEY: 'the server API token of the email provider (visible ASCII, no spaces)',
   EMAIL_FROM: 'a sender address such as notify@example.com or "Live Tables <notify@example.com>"',
   PUBLIC_API_URL: 'the http(s) URL of the API (required with EMAIL_API_KEY)',
+  BACKUP_DIR: 'an absolute folder path, e.g. /var/backups/livetables',
   AI_API_KEY:
     'the API key of the AI provider (visible ASCII, no spaces; required with FEATURE_AI=true)',
   AI_DAILY_TOKEN_CAP: `a whole number of tokens from 1 to ${String(maxAiDailyTokenCap)} (required with FEATURE_AI=true)`,
@@ -328,6 +345,12 @@ export const parseApiEnv = (source: EnvSource): ApiEnv => {
  * @throws EnvValidationError when DATABASE_URL is missing or invalid.
  */
 export const parseDatabaseEnv: (source: EnvSource) => DatabaseEnv = parseWith(DatabaseEnv, false);
+
+/**
+ * Validates the variables of the manual backup script: DATABASE_URL and BACKUP_DIR.
+ * @throws EnvValidationError when either is missing or invalid.
+ */
+export const parseBackupEnv: (source: EnvSource) => BackupEnv = parseWith(BackupEnv, false);
 
 /** How a process reports a fatal startup error. Injected so it can be tested. */
 export interface StartupIo {

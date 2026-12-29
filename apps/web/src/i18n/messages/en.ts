@@ -1428,6 +1428,108 @@ export const en = {
   'cellHistory.empty': 'No past values recorded yet.',
   'cellHistory.value': 'Value',
   'cellHistory.recordedAt': 'Recorded',
+
+  'site.nav.label': 'Site',
+  'site.nav.home': 'Home',
+  'site.nav.pricing': 'Pricing',
+  'site.nav.terms': 'Terms of Service',
+  'site.nav.privacy': 'Privacy Policy',
+  'site.openApp': 'Open the app',
+  'site.language': 'Language',
+  'site.footer.label': 'Legal',
+  'site.footer.disclaimer': 'Live Tables is not financial advice. Check your calculations.',
+  'site.updated': 'Last updated: {date}',
+  'site.home.title': 'Live Tables: spreadsheets with live data',
+  'site.home.description':
+    'Spreadsheets whose cells fetch live data from your APIs and databases, with schemas, history and read-only public links.',
+  'site.home.heading': 'Spreadsheets that stay up to date',
+  'site.home.lead':
+    'Live Tables are workbooks whose cells fetch data from your APIs and databases on a schedule, check it against a schema you build, and keep a history of every value.',
+  'site.home.features': 'What you can do',
+  'site.home.feature.live.title': 'Live cells',
+  'site.home.feature.live.text':
+    'Connect a cell to an API or a database and choose how often it refreshes. Keys stay encrypted on the server.',
+  'site.home.feature.schema.title': 'Schemas you can see',
+  'site.home.feature.schema.text':
+    'Build the shape of your data from blocks and see at once which values do not fit.',
+  'site.home.feature.share.title': 'History and sharing',
+  'site.home.feature.share.text':
+    'Look up past values, review changes, invite your team, or share a read-only public link.',
+  'site.pricing.heading': 'Pricing',
+  'site.pricing.intro':
+    'Placeholder: plans and prices are not decided yet. During early access everything is free and nothing is limited by plan.',
+  'site.pricing.free.name': 'Starter',
+  'site.pricing.free.price': 'Free during early access',
+  'site.pricing.free.text': 'Placeholder text: for trying Live Tables on your own.',
+  'site.pricing.team.name': 'Team',
+  'site.pricing.team.price': 'Price to be announced',
+  'site.pricing.team.text': 'Placeholder text: for teams that share workbooks and live data.',
+  'site.pricing.business.name': 'Business',
+  'site.pricing.business.price': 'Price to be announced',
+  'site.pricing.business.text':
+    'Placeholder text: for organisations that need single sign-on and priority support.',
+  'site.terms.title': 'Terms of Service | Live Tables',
+  'site.terms.description':
+    'The terms for using Live Tables, including that it is not financial advice and that you check your calculations.',
+  'site.terms.heading': 'Terms of Service',
+  'site.terms.draft': 'Draft: [company name, address and governing law to be added before launch].',
+  'site.terms.use.heading': 'Using Live Tables',
+  'site.terms.use.text':
+    'By signing in to or using Live Tables you accept these terms. You sign in with the account your organisation uses, and you are responsible for what is done with your account.',
+  'site.terms.content.heading': 'Your content',
+  'site.terms.content.text':
+    'The workbooks, schemas, values and secrets you add stay yours. We store and process them only to run the service for you. You are responsible for being allowed to use the data sources you connect.',
+  'site.terms.advice.heading': 'Not financial advice',
+  'site.terms.advice.text':
+    'Live Tables is a tool for calculations and data. Nothing in it, including values, formulas, results and suggestions of the AI assistant, is financial, investment, tax or legal advice.',
+  'site.terms.advice.check':
+    'Results depend on your formulas, your data and the sources you connect, which can be wrong, late or unavailable. Check your calculations before you rely on them or decide anything with them.',
+  'site.terms.acceptable.heading': 'Acceptable use',
+  'site.terms.acceptable.text':
+    'Do not use Live Tables to break the law, to attack or overload other systems, to collect data you may not collect, or to publish scams, spam or other people’s personal data through public links. We may turn off a public link or an account that does.',
+  'site.terms.availability.heading': 'Availability and changes',
+  'site.terms.availability.text':
+    'We work to keep the service available, but it is provided as is, without a guarantee of uptime. Features may change; we announce important changes in the app.',
+  'site.terms.liability.heading': 'Liability',
+  'site.terms.liability.text':
+    'As far as the law allows, we are not liable for losses caused by relying on values or calculations in Live Tables, or by data sources that are wrong or unavailable.',
+  'site.terms.ending.heading': 'Ending and changes',
+  'site.terms.ending.text':
+    'You can stop using Live Tables at any time. We may suspend accounts that break these terms. We may change these terms; the date above shows the current version.',
+  'site.terms.contact.heading': 'Contact',
+  'site.terms.contact.text': 'Questions about these terms: [contact address to be added].',
+  'site.privacy.title': 'Privacy Policy | Live Tables',
+  'site.privacy.description':
+    'What personal data Live Tables collects, why, where it is stored and for how long. No trackers and no advertising cookies.',
+  'site.privacy.heading': 'Privacy Policy',
+  'site.privacy.draft':
+    'Draft: [company name and contact address of the data controller to be added before launch].',
+  'site.privacy.collect.heading': 'What we collect',
+  'site.privacy.collect.account':
+    'Account data from your sign-in provider: your name and email address.',
+  'site.privacy.collect.content':
+    'What you put into the app: workbooks, schemas, cell values and their history. Secrets such as API keys are stored encrypted and are never shown again.',
+  'site.privacy.collect.technical':
+    'Technical records: request and security logs (with IP addresses) and error reports with personal data removed, kept for a limited time to keep the service safe and working.',
+  'site.privacy.collect.events':
+    'A few product events, such as a workspace creating its first workbook, recorded in our own database. There are no third-party analytics.',
+  'site.privacy.cookies.heading': 'Cookies and trackers',
+  'site.privacy.cookies.text':
+    'We use one cookie: the sign-in session cookie, which the app needs to work. There are no tracking, advertising or analytics cookies and no third-party trackers, so there is no cookie banner.',
+  'site.privacy.storage.heading': 'Where your data is stored',
+  'site.privacy.storage.region':
+    'The database is hosted in one region: [region to be filled in when hosting is chosen].',
+  'site.privacy.storage.backups':
+    'The database is backed up every day, and backups are kept for about two weeks.',
+  'site.privacy.sharing.heading': 'Who processes it',
+  'site.privacy.sharing.text':
+    'We do not sell your data. Service providers process it for us only to run the service: the hosting provider, your sign-in provider, the email provider when email notifications are on, and the AI provider for the parts of a workbook you send to the AI assistant.',
+  'site.privacy.public.heading': 'Public links',
+  'site.privacy.public.text':
+    'Anyone with a public link you create can see the tables it shares, without signing in. You can turn a link off at any time.',
+  'site.privacy.rights.heading': 'Your rights',
+  'site.privacy.rights.text':
+    'You can ask to see, correct, export or delete your personal data: write to [contact address to be added]. Logs and backups are deleted on their regular schedule.',
 } as const satisfies Record<string, string>;
 
 export type MessageKey = keyof typeof en;

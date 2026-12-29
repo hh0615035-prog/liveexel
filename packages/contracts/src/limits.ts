@@ -573,3 +573,18 @@ export const healthDatabaseSlowMillis = 1_000;
 
 /** A database ping that takes longer than this counts as failed in GET /health, in milliseconds. */
 export const healthDatabaseTimeoutMillis = 2_000;
+
+/** Rows read per round trip while writing a database backup (P49). */
+export const backupFetchRows = 500;
+
+/** Most rows one insert statement restores from a backup. */
+export const backupRestoreBatchRows = 500;
+
+/** Most bytes of row data one insert statement restores from a backup (a larger row goes alone). */
+export const backupRestoreBatchBytes = 8 * 1024 * 1024;
+
+/** Newest backup files the daily backup job keeps in BACKUP_DIR; older ones are deleted. */
+export const backupRetentionCount = 14;
+
+/** How long the daily backup job may run before pg-boss fails it, in minutes. */
+export const backupJobTimeoutMinutes = 240;

@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createLogger } from '@livetables/logger';
 import { METRICS, type Database } from '@livetables/server-core';
 import type { Proxy } from '@livetables/server-core/proxy';
@@ -13,16 +16,31 @@ const silent = () => createLogger({ name: 'worker-test', level: 'silent' });
 /** Starts the service on fakes; `events` records what was started and stopped, in order. */
 const started = async (
   email?: ServiceDeps['email'],
-  options: { failQueries?: boolean; observability?: WorkerObservability } = {},
+  options: {
+    failQueries?: boolean;
+    observability?: WorkerObservability;
+    backupDir?: string;
+    logger?: ServiceDeps['logger'];
+  } = {},
 ) => {
   const events: string[] = [];
-  const handlers: { cleanup?: () => Promise<void> } = {};
+  const handlers: { cleanup?: () => Promise<void>; backup?: () => Promise<void> } = {};
+  const failed = () => Promise.reject(new Error('database unavailable'));
   const db: Database = {
-    query: () =>
+    query: () => (options.failQueries === true ? failed() : Promise.resolve([])),
+    // An empty database at migration 0001: one row for each count, none to fetch.
+    transaction: (work) =>
       options.failQueries === true
-        ? Promise.reject(new Error('database unavailable'))
-        : Promise.resolve([]),
-    transaction: (work) => work({ query: () => Promise.resolve([]) }),
+        ? failed()
+        : work({
+            query: (statement) => {
+              if (statement.text.includes('pgmigrations')) {
+                return Promise.resolve([{ name: '0001_init' }]);
+              }
+              if (statement.text.includes('count(*)')) return Promise.resolve([{ count: 0 }]);
+              return Promise.resolve([]);
+            },
+          }),
     close: () => {
       events.push('db closed');
       return Promise.resolve();
@@ -37,6 +55,11 @@ const started = async (
     workDailyCleanup: (handler) => {
       events.push('cleanup worker');
       handlers.cleanup = handler;
+      return Promise.resolve();
+    },
+    workDailyBackup: (handler) => {
+      events.push(handler === undefined ? 'backup unscheduled' : 'backup worker');
+      if (handler !== undefined) handlers.backup = handler;
       return Promise.resolve();
     },
     workEmails: () => {
@@ -54,13 +77,14 @@ const started = async (
     db,
     proxy,
     queue,
-    logger: silent(),
-    now: () => 0,
+    logger: options.logger ?? silent(),
+    now: () => Date.UTC(2026, 11, 25, 2, 30),
     generateId: () => 'id',
     pollMillis: 60_000,
     appUrl: 'https://app.example.com',
     ...(email === undefined ? {} : { email }),
     ...(options.observability === undefined ? {} : { observability: options.observability }),
+    ...(options.backupDir === undefined ? {} : { backupDir: options.backupDir }),
   });
   return { service, events, handlers };
 };
@@ -69,7 +93,13 @@ describe('the worker service', () => {
   it('starts the job handlers and the poller, and shuts down in order, once', async () => {
     const { service, events } = await started();
     await Promise.all([service.stop(), service.stop()]);
-    expect(events).toEqual(['run-cell worker', 'cleanup worker', 'queue stopped', 'db closed']);
+    expect(events).toEqual([
+      'run-cell worker',
+      'cleanup worker',
+      'backup unscheduled',
+      'queue stopped',
+      'db closed',
+    ]);
   });
 
   it('sends emails every minute only with an email provider', async () => {
@@ -84,6 +114,7 @@ describe('the worker service', () => {
     expect(events).toEqual([
       'run-cell worker',
       'cleanup worker',
+      'backup unscheduled',
       'email worker',
       'queue stopped',
       'db closed',
@@ -113,6 +144,53 @@ describe('job failures', () => {
         errorMessage: 'database unavailable',
       }),
     ]);
+  });
+});
+
+describe('the daily backup', () => {
+  it('writes a backup into BACKUP_DIR and logs its name, without the folder', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'livetables-worker-backup-'));
+    const lines: string[] = [];
+    const logger = createLogger({
+      name: 'worker-test',
+      destination: { write: (line: string) => lines.push(line) },
+    });
+    try {
+      const { service, events, handlers } = await started(undefined, { backupDir: dir, logger });
+      expect(events).toContain('backup worker');
+      await handlers.backup?.();
+      await service.stop();
+      const file = 'livetables-backup-20261225T023000Z.ndjson.gz';
+      expect(await readdir(dir)).toEqual([file]);
+      const logged = lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((line) => line['msg'] === 'database backed up');
+      expect(logged).toMatchObject({ file, totalRows: 0, deleted: [] });
+      // The JSON lines hold the folder escaped the same way.
+      expect(lines.join('')).not.toContain(JSON.stringify(dir).slice(1, -1));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts a failed backup, reports it, leaves no file and lets pg-boss retry it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'livetables-worker-backup-'));
+    const observability = createWorkerObservability(silent());
+    try {
+      const { service, handlers } = await started(undefined, {
+        backupDir: dir,
+        failQueries: true,
+        observability,
+      });
+      await expect(handlers.backup?.()).rejects.toThrow('database unavailable');
+      await service.stop();
+      expect(observability.metrics.value(METRICS.jobFailures, { queue: 'backup-database' })).toBe(
+        1,
+      );
+      expect(await readdir(dir)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

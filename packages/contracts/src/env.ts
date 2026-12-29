@@ -34,12 +34,19 @@ export const WebEnv = z.object({
    * shows the login page without a session. Unset: no sign-in; the app works in this browser only.
    */
   VITE_PUBLIC_API_URL: ApiBaseUrl.optional(),
+  /**
+   * Where the web app and its public pages are, e.g. https://app.example.com (P49). Read when the
+   * app is built: the canonical and Open Graph links of the landing, terms and privacy pages and
+   * sitemap.xml use it. Unset: those links and sitemap.xml are left out.
+   */
+  VITE_PUBLIC_SITE_URL: ApiBaseUrl.optional(),
 });
 export type WebEnv = z.infer<typeof WebEnv>;
 
 /** What each browser variable must look like (for error messages; never the value). */
 const WEB_ENV_HINTS: Readonly<Record<string, string>> = {
   VITE_PUBLIC_API_URL: 'an http(s) URL without user name, query or fragment',
+  VITE_PUBLIC_SITE_URL: 'an http(s) URL without user name, query or fragment',
 };
 
 /**

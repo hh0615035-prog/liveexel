@@ -148,6 +148,20 @@ describe('App with a server', () => {
     expect(render('/invitation')).toContain(translate('en', 'invitation.missing'));
   });
 
+  it.each(['/', '/secrets', '/members', '/workbooks/wb-1/drafts', '/workbooks/wb-1/history'])(
+    'lets keyboard users skip the top bar on %s',
+    (path) => {
+      const html = render(path);
+      expect(
+        count(html, `<a class="skip-link" href="#main">${translate('en', 'app.skipToMain')}</a>`),
+      ).toBe(1);
+      expect(html.indexOf('class="skip-link"')).toBeLessThan(
+        html.indexOf('<header class="top-bar"'),
+      );
+      expect(count(html, 'id="main"')).toBe(1);
+    },
+  );
+
   it('keeps the design page', () => {
     expect(render('/design')).toMatch(/^<div class="app app--page"/);
   });

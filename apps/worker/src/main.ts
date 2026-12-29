@@ -23,6 +23,7 @@ logger.info(
     featureAi: env.FEATURE_AI,
     featureWebhooks: env.FEATURE_WEBHOOKS,
     emailEnabled: env.EMAIL_API_KEY !== undefined,
+    backupEnabled: env.BACKUP_DIR !== undefined,
   },
   'environment validated',
 );

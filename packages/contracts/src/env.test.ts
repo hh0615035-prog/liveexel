@@ -10,6 +10,7 @@ import {
   loadEnvOrExit,
   oidcEnvNames,
   parseApiEnv,
+  parseBackupEnv,
   parseDatabaseEnv,
   parseSecretKeyring,
   parseServerEnv,
@@ -118,6 +119,7 @@ describe('parseServerEnv', () => {
     expect([...serverEnvNames].sort()).toEqual([
       'AI_API_KEY',
       'AI_DAILY_TOKEN_CAP',
+      'BACKUP_DIR',
       'CORS_ALLOWED_ORIGINS',
       'DATABASE_URL',
       'DEGRADATION_BANNER',
@@ -410,6 +412,41 @@ describe('parseDatabaseEnv', () => {
   });
 });
 
+describe('BACKUP_DIR', () => {
+  it.each(['/var/backups/livetables', 'C:\\backups\\livetables', 'D:/backups'])(
+    'accepts the absolute path %s',
+    (dir) => {
+      expect(parseServerEnv({ ...valid, BACKUP_DIR: dir }).BACKUP_DIR).toBe(dir);
+    },
+  );
+
+  it.each(['relative-dir', './somewhere', '~/stash', '/srv/x\nrm -rf /'])(
+    'rejects %j without printing it',
+    (dir) => {
+      const error = envError(() => parseServerEnv({ ...valid, BACKUP_DIR: dir }));
+      expect(error.problems).toEqual([
+        {
+          name: 'BACKUP_DIR',
+          problem: 'invalid',
+          expected: 'an absolute folder path, e.g. /var/backups/livetables',
+        },
+      ]);
+      expect(error.message).not.toContain(dir);
+    },
+  );
+
+  it('is optional for the worker and required by the backup script', () => {
+    expect(parseServerEnv(valid).BACKUP_DIR).toBeUndefined();
+    expect(parseBackupEnv({ DATABASE_URL, BACKUP_DIR: '/srv/backups' })).toEqual({
+      DATABASE_URL,
+      BACKUP_DIR: '/srv/backups',
+    });
+    expect(envError(() => parseBackupEnv({ DATABASE_URL })).problems.map((p) => p.name)).toEqual([
+      'BACKUP_DIR',
+    ]);
+  });
+});
+
 describe('parseWebEnv', () => {
   it('accepts public variables and Vite built-ins', () => {
     expect(
@@ -469,6 +506,15 @@ describe('parseWebEnv', () => {
       },
     ]);
     expect(error.message).not.toContain(value);
+  });
+
+  it('reads the site URL like the API URL, and rejects it the same way', () => {
+    expect(
+      parseWebEnv({ VITE_PUBLIC_SITE_URL: 'https://app.example.com/' }).VITE_PUBLIC_SITE_URL,
+    ).toBe('https://app.example.com');
+    expect(parseWebEnv({}).VITE_PUBLIC_SITE_URL).toBeUndefined();
+    const error = envError(() => parseWebEnv({ VITE_PUBLIC_SITE_URL: 'app.example.com' }));
+    expect(error.problems.map((problem) => problem.name)).toEqual(['VITE_PUBLIC_SITE_URL']);
   });
 });
 

@@ -238,11 +238,15 @@ export function TopBar({
       >
         {status}
       </p>
+      {/*
+        The account keys below reset a part when the account changes. Siblings need different
+        keys: equal ones made React repeat the Share button after a re-render (P49).
+      */}
       <div className="top-bar__actions">
         {signedIn === undefined ? null : <Account current={signedIn.current} />}
         {draftsOn?.role === 'member' && signedIn !== undefined ? (
           <MyDraftOfWorkbook
-            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            key={`draft/${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
             api={draftsOn.api}
             saveStatus={saveStatus}
           />
@@ -259,14 +263,14 @@ export function TopBar({
         store === undefined ||
         showWorkbookList !== true ? null : (
           <ShareButton
-            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            key={`share/${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
             api={session.publicLinks}
             canEdit={signedIn.current.role === 'admin'}
           />
         )}
         {signedIn === undefined || session?.notifications === undefined ? null : (
           <NotificationBell
-            key={`${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
+            key={`bell/${signedIn.current.workspace.id}/${signedIn.current.user.id}`}
             api={session.notifications}
           />
         )}

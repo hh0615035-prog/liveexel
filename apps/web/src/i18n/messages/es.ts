@@ -1459,4 +1459,107 @@ export const es: Messages = {
   'cellHistory.empty': 'Aún no hay valores anteriores.',
   'cellHistory.value': 'Valor',
   'cellHistory.recordedAt': 'Registrado',
+
+  'site.nav.label': 'Sitio',
+  'site.nav.home': 'Inicio',
+  'site.nav.pricing': 'Precios',
+  'site.nav.terms': 'Términos del servicio',
+  'site.nav.privacy': 'Política de privacidad',
+  'site.openApp': 'Abrir la aplicación',
+  'site.language': 'Idioma',
+  'site.footer.label': 'Información legal',
+  'site.footer.disclaimer': 'Live Tables no es asesoramiento financiero. Revisa tus cálculos.',
+  'site.updated': 'Última actualización: {date}',
+  'site.home.title': 'Live Tables: hojas de cálculo con datos en vivo',
+  'site.home.description':
+    'Hojas de cálculo cuyas celdas obtienen datos en vivo de tus API y bases de datos, con esquemas, historial y enlaces públicos de solo lectura.',
+  'site.home.heading': 'Hojas de cálculo siempre al día',
+  'site.home.lead':
+    'Live Tables son libros cuyas celdas obtienen datos de tus API y bases de datos según una programación, los comprueban con un esquema que tú construyes y guardan el historial de cada valor.',
+  'site.home.features': 'Qué puedes hacer',
+  'site.home.feature.live.title': 'Celdas en vivo',
+  'site.home.feature.live.text':
+    'Conecta una celda a una API o a una base de datos y elige cada cuánto se actualiza. Las claves se guardan cifradas en el servidor.',
+  'site.home.feature.schema.title': 'Esquemas a la vista',
+  'site.home.feature.schema.text':
+    'Construye la forma de tus datos con bloques y ve al instante qué valores no encajan.',
+  'site.home.feature.share.title': 'Historial y uso compartido',
+  'site.home.feature.share.text':
+    'Consulta valores anteriores, revisa cambios, invita a tu equipo o comparte un enlace público de solo lectura.',
+  'site.pricing.heading': 'Precios',
+  'site.pricing.intro':
+    'Marcador de posición: los planes y precios aún no están decididos. Durante el acceso anticipado todo es gratis y ningún plan limita nada.',
+  'site.pricing.free.name': 'Inicial',
+  'site.pricing.free.price': 'Gratis durante el acceso anticipado',
+  'site.pricing.free.text': 'Texto provisional: para probar Live Tables por tu cuenta.',
+  'site.pricing.team.name': 'Equipo',
+  'site.pricing.team.price': 'Precio por anunciar',
+  'site.pricing.team.text': 'Texto provisional: para equipos que comparten libros y datos en vivo.',
+  'site.pricing.business.name': 'Empresa',
+  'site.pricing.business.price': 'Precio por anunciar',
+  'site.pricing.business.text':
+    'Texto provisional: para organizaciones que necesitan inicio de sesión único y soporte prioritario.',
+  'site.terms.title': 'Términos del servicio | Live Tables',
+  'site.terms.description':
+    'Los términos para usar Live Tables, incluido que no es asesoramiento financiero y que revisas tus cálculos.',
+  'site.terms.heading': 'Términos del servicio',
+  'site.terms.draft':
+    'Borrador: [nombre de la empresa, dirección y ley aplicable por añadir antes del lanzamiento].',
+  'site.terms.use.heading': 'Uso de Live Tables',
+  'site.terms.use.text':
+    'Al iniciar sesión en Live Tables o usarlo aceptas estos términos. Inicias sesión con la cuenta que usa tu organización y eres responsable de lo que se haga con tu cuenta.',
+  'site.terms.content.heading': 'Tu contenido',
+  'site.terms.content.text':
+    'Los libros, esquemas, valores y secretos que añades siguen siendo tuyos. Los guardamos y procesamos solo para prestarte el servicio. Eres responsable de tener permiso para usar las fuentes de datos que conectas.',
+  'site.terms.advice.heading': 'No es asesoramiento financiero',
+  'site.terms.advice.text':
+    'Live Tables es una herramienta de cálculo y datos. Nada en ella, incluidos valores, fórmulas, resultados y sugerencias del asistente de IA, es asesoramiento financiero, de inversión, fiscal ni legal.',
+  'site.terms.advice.check':
+    'Los resultados dependen de tus fórmulas, tus datos y las fuentes que conectas, que pueden ser incorrectas, estar desactualizadas o no estar disponibles. Revisa tus cálculos antes de confiar en ellos o de tomar decisiones con ellos.',
+  'site.terms.acceptable.heading': 'Uso aceptable',
+  'site.terms.acceptable.text':
+    'No uses Live Tables para infringir la ley, atacar o sobrecargar otros sistemas, recopilar datos que no puedes recopilar ni publicar estafas, spam o datos personales de otras personas mediante enlaces públicos. Podemos desactivar un enlace público o una cuenta que lo haga.',
+  'site.terms.availability.heading': 'Disponibilidad y cambios',
+  'site.terms.availability.text':
+    'Trabajamos para que el servicio esté disponible, pero se ofrece tal cual, sin garantía de funcionamiento continuo. Las funciones pueden cambiar; anunciamos los cambios importantes en la aplicación.',
+  'site.terms.liability.heading': 'Responsabilidad',
+  'site.terms.liability.text':
+    'En la medida en que la ley lo permita, no somos responsables de pérdidas causadas por confiar en valores o cálculos de Live Tables, ni por fuentes de datos incorrectas o no disponibles.',
+  'site.terms.ending.heading': 'Finalización y cambios',
+  'site.terms.ending.text':
+    'Puedes dejar de usar Live Tables en cualquier momento. Podemos suspender las cuentas que incumplan estos términos. Podemos cambiar estos términos; la fecha de arriba indica la versión vigente.',
+  'site.terms.contact.heading': 'Contacto',
+  'site.terms.contact.text': 'Preguntas sobre estos términos: [dirección de contacto por añadir].',
+  'site.privacy.title': 'Política de privacidad | Live Tables',
+  'site.privacy.description':
+    'Qué datos personales recopila Live Tables, para qué, dónde se guardan y durante cuánto tiempo. Sin rastreadores ni cookies publicitarias.',
+  'site.privacy.heading': 'Política de privacidad',
+  'site.privacy.draft':
+    'Borrador: [nombre de la empresa y dirección de contacto del responsable del tratamiento por añadir antes del lanzamiento].',
+  'site.privacy.collect.heading': 'Qué recopilamos',
+  'site.privacy.collect.account':
+    'Datos de la cuenta de tu proveedor de inicio de sesión: tu nombre y tu dirección de correo.',
+  'site.privacy.collect.content':
+    'Lo que pones en la aplicación: libros, esquemas, valores de celdas y su historial. Los secretos, como las claves de API, se guardan cifrados y nunca se vuelven a mostrar.',
+  'site.privacy.collect.technical':
+    'Registros técnicos: registros de solicitudes y de seguridad (con direcciones IP) e informes de errores sin datos personales, guardados un tiempo limitado para que el servicio funcione de forma segura.',
+  'site.privacy.collect.events':
+    'Algunos eventos del producto, como que un espacio de trabajo cree su primer libro, registrados en nuestra propia base de datos. No hay analítica de terceros.',
+  'site.privacy.cookies.heading': 'Cookies y rastreadores',
+  'site.privacy.cookies.text':
+    'Usamos una sola cookie: la cookie de sesión de inicio de sesión, necesaria para que la aplicación funcione. No hay cookies de seguimiento, publicidad ni analítica, ni rastreadores de terceros, así que no hay banner de cookies.',
+  'site.privacy.storage.heading': 'Dónde se guardan tus datos',
+  'site.privacy.storage.region':
+    'La base de datos está alojada en una sola región: [región por indicar cuando se elija el alojamiento].',
+  'site.privacy.storage.backups':
+    'Se hace una copia de seguridad de la base de datos cada día, y las copias se conservan unas dos semanas.',
+  'site.privacy.sharing.heading': 'Quién los procesa',
+  'site.privacy.sharing.text':
+    'No vendemos tus datos. Los proveedores de servicios los procesan por encargo nuestro solo para prestar el servicio: el proveedor de alojamiento, tu proveedor de inicio de sesión, el proveedor de correo cuando las notificaciones por correo están activadas y el proveedor de IA para las partes de un libro que envías al asistente de IA.',
+  'site.privacy.public.heading': 'Enlaces públicos',
+  'site.privacy.public.text':
+    'Cualquiera que tenga un enlace público que crees puede ver las tablas que comparte, sin iniciar sesión. Puedes desactivar un enlace en cualquier momento.',
+  'site.privacy.rights.heading': 'Tus derechos',
+  'site.privacy.rights.text':
+    'Puedes pedir ver, corregir, exportar o eliminar tus datos personales: escribe a [dirección de contacto por añadir]. Los registros y las copias de seguridad se eliminan según su calendario habitual.',
 };

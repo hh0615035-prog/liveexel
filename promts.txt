@@ -1,0 +1,432 @@
+Use only files, packages and scripts that already exist in the repository.
+If something you need is missing, say so instead of inventing it.
+Do only this task and nothing from later steps. Read AGENTS.md first. 
+Strict TypeScript, no any, no eval or new Function, no secrets in client code, 
+UI strings through i18n keys (once i18n exists), API errors through the shared error envelope (once it exists). 
+Write tests together with the code. If you add or change a script or an env variable, 
+update the Commands section of AGENTS.md and .env.example (if it exists). 
+Finish with: files changed, how to verify, assumptions you made.
+
+Create an empty pnpm workspace monorepo: packages/contracts, packages/engine, apps/web (React + TypeScript + Vite), 
+apps/api (Hono + TypeScript with one GET /health route), apps/worker 
+(TypeScript, empty entry file). tsconfig.base.json with strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes. 
+Shared ESLint config with an import-boundaries rule: contracts imports nothing from this repo; 
+engine imports only contracts; web, api and worker may import engine and contracts; 
+engine must not import any network, database or filesystem library. Prettier, Vitest in every package, 
+root scripts build, test, lint, typecheck. .gitignore (ignore .env and .env.*, but not .env.example) and .nvmrc. 
+Each package gets an index.ts and one trivial passing test. AGENTS.md already exists in the root: do not modify it. No features.
+
+Add a GitHub Actions workflow that runs on every push and pull request: 
+install with the frozen lockfile, typecheck, lint, test, and pnpm audit failing only on high 
+or critical findings. Use the Node version from .nvmrc and cache the pnpm store. 
+Add a root script `ci` that runs the same steps locally. No deployment steps.
+
+In packages/contracts add src/limits.ts with named, exported constants: 
+maxRepeatIterations (1000), maxSteps, maxDepth, maxMillis, maxResponseBytes, maxNodesPerSchema (500), 
+maxCellsWithSchemaPerWorkbook (2000), maxWorkbookBytes (10 MB), maxRowsPerTable (100000), pollIntervalSeconds, 
+minSettleMillis. Values are generous placeholders; add a comment that they are meant to be changed in this one file only. 
+Add a test that every value is a positive number.
+
+In packages/contracts define zod schemas, inferred types and exported JSON-schema for: 
+branded stable IDs (WorkspaceId, WorkbookId, TableId, ColumnId, RowId, CellId, NodeId, SecretRef; 
+opaque strings from an injectable generator); Workbook (schemaVersion for the data format, 
+and revision for concurrency, increased on every saved change), Table (name, 2D canvas position and size), 
+Column (type, width, format), Row, Cell (value, optional schema, optional settings, style layer); 
+a Reference type that points by stable ID and carries a separate display label. 
+Value types: number (decimal string), text, boolean, datetime (UTC, ISO 8601 with Z), 
+currency (decimal-string amount + ISO code), json, array, and Empty (distinct from 0 and empty text). 
+CellSettings: schedule (interval in seconds, or daily HH:MM with an IANA time zone), paused flag, 
+trigger on dependency change, webhook trigger, changeThresholdPercent, historyEnabled. 
+CellSchema: nodes, edges, typed ports, schemaVersion. Node kinds as a discriminated union on kind, 
+each with kindVersion and its own config: constant, cellRef, logic, math, convert, 
+repeat and map (each with an embedded body sub-schema), httpGet (url template, optional secretRef, 
+cache TTL, optional recorded sample value), notify (channel in-app or email, message up to 200 characters, 
+recipient member IDs), setStyle, sendToCell, customBlock, comment. Effect (target CellId, priority). 
+Role (admin, member, viewer). A migrations registry (empty list) and a function that applies migrations in order without mutating its input. 
+No other logic.
+
+In packages/contracts add: an error shape { error: { code, message, details?, requestId } } 
+with a closed enum of codes (VALIDATION, UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, CONFLICT, 
+RATE_LIMITED, BUDGET_EXCEEDED, UPSTREAM_FAILED, INTERNAL); a success envelope { data, requestId }; 
+an Idempotency-Key header contract (format, max length); helpers makeError, makeSuccess, parseEnvelope; 
+a mapping from error code to HTTP status. The message field is an i18n key, never raw English.
+
+Add .env.example and typed env validation with zod. 
+apps/api and apps/worker validate once at startup and fail fast with one message listing every missing or invalid variable, 
+never printing values. Start with PUBLIC_APP_URL, FEATURE_AI and FEATURE_WEBHOOKS (both default false). 
+apps/web accepts only variables prefixed VITE_PUBLIC_. Add a test that scans apps/web and fails if any server-only variable name appears there. 
+Later prompts add their own variables to .env.example when they first use them.
+
+Add security guardrails. ESLint rules banning eval, new Function, setTimeout with a string, 
+innerHTML assignment and dangerouslySetInnerHTML. A secret-scan script exposed as
+ `pnpm scan:secrets` (regexes for common key formats plus high-entropy strings), 
+ wired into the `ci` script and into a pre-commit hook; the hook must also block committing any .env file. 
+ In apps/api add middleware for HSTS, a strict Content-Security-Policy, X-Content-Type-Options, 
+ Referrer-Policy, a strict CORS allowlist from env, a request-id, and a rate-limit interface 
+ with an in-memory implementation keyed by IP and by user. Tests for each header 
+ and for a rejected origin.
+
+Create packages/logger (pino) with a createLogger function and a redaction layer that masks secrets, 
+tokens, passwords, API keys and emails and removes Authorization and Cookie headers. 
+Use it in apps/api and apps/worker. Add a lint boundary: engine and web must not import it. 
+Add a test that logs a fake key and a bearer token and asserts both are masked.
+
+In packages/engine implement a dependency graph built from nodes and edges by stable ID: 
+deterministic topological sort (ties broken by ID), cycle detection that returns the exact cycle as 
+an ordered list of IDs, and helpers for transitive dependents and dependencies. Pure code: no I/O, 
+no clock, no randomness.
+
+In packages/engine add a block registry. Each block has a kind, typed input and output ports, 
+a pure evaluate function and a config schema from contracts. Blocks: 
+logic (if/else, switch, and, or, not, compare eq/neq/lt/lte/gt/gte); 
+math (add, subtract, multiply, divide, modulo, power, round, floor, ceil, abs, min, max); 
+column aggregates (sum, average, count, min, max over an array of values); 
+convert (toNumber, toText, toBoolean, toDate, toCurrency, jsonParse); 
+ifEmpty (fallback when the input is Empty); clock (an input block whose value is supplied by the caller 
+and never read from the system). Add the decimal.js dependency: 
+numbers are computed with precision 20, rounding half away from zero, banker's rounding 
+as an option of round. An Empty input gives an Empty result unless the block is ifEmpty. 
+No implicit type conversion. Typed errors (TypeMismatch, DivisionByZero, InvalidConfig) carry node ID and port. 
+Currency math refuses mixed currency codes. Add a benchmark test: 
+10,000 independent additions must finish within a generous time threshold; 
+if decimal.js is too slow, report the numbers in your final message instead of silently changing the approach.
+
+Implement evaluateSchema(schema, inputs, external, limits) in packages/engine. 
+inputs holds the values of the cells the schema references; external holds results of external blocks keyed by node ID. 
+Limits come from packages/contracts/src/limits.ts (steps, depth, milliseconds using an injected clock, repeat iterations). 
+repeat(count, body) and map(array, body) run an embedded body sub-schema; they are the only iteration 
+and are bounded. httpGet and notify never run inside the engine: 
+a pure function collectExternalRequests(schema, inputs) returns the requests the host must perform 
+(httpGet: URL after template substitution, cache TTL, secretRef; notify: channel, message, recipients). 
+The host performs them and calls evaluateSchema again with the httpGet results in external; 
+notify requests come back in the result. The result is { value, trace, errors, externalRequests, 
+budgetUsed }, where trace lists each node's inputs, outputs and order. 
+When a limit is hit return a BUDGET_EXCEEDED error naming the limit; never throw. 
+User-provided code strings are never executed.
+
+Implement workbook-level evaluation in packages/engine. 
+One dependency graph across all tables from cellRef nodes and sendToCell edges. 
+It must be a DAG: a change that creates a cycle is rejected with the cycle path shown by table and cell display names. 
+Incremental recompute touches only the changed cell's transitive dependents, in topological order, 
+takes the previous values as input, and returns the set of changed cells plus the external requests 
+the host must perform. Effects (setStyle, sendToCell) are collected and applied in a final deterministic phase: 
+styles go to a separate style layer, never mutating values; 
+if two effects target the same cell property the higher priority wins, ties go to the lower node ID, 
+with a warning; effect edges count in cycle detection. Last good value: 
+when a cell errors or hits a limit it keeps its previous value and carries the error; 
+its dependents use that last good value and are flagged stale (a warning), not errored. 
+A reference to a deleted row or column becomes a 'broken reference' error instead of recomputing silently.
+
+In packages/contracts add an Operation type (a discriminated union, 
+each variant carrying the data needed to apply and to invert it): 
+set cell value, set cell schema, set cell settings, set cell style, add, remove and rename table, 
+move and resize table, add, remove and rename column, change column type, add and remove row, 
+set column width and format, merge and unmerge cells. 
+In packages/engine implement pure functions applyOperation(workbook, operation), 
+returning a new workbook and never mutating the input, and invertOperation(workbook, operation), 
+returning the inverse operation. Every Operation carries an ID and a timestamp supplied by the caller. 
+An operation that would break a rule (merging a cell that has a schema, for example) 
+returns a typed error instead of applying.
+
+Add dryRun(workbook, operation) and analyzeChange(workbook, operation) to the engine. 
+dryRun applies the operation and recomputes without mutating its input. 
+analyzeChange is deterministic and returns structured diagnostics (severity error, warning or info, and a stable code): 
+affected cells, broken references, type mismatches on connected ports (suggest inserting a convert block), 
+new cycles, and cells that would lose their last good value.
+
+In apps/web build the app shell: top bar, left panel, main area and a collapsible bottom terminal panel (empty for now). 
+Design tokens as CSS variables: background, surface, border, text, accent; 
+four status colors (live, ok, warn, error); spacing in 4 px steps; radii 4 and 8; 
+monospace 13 px as the default data font (changeable in settings) and system sans for the UI; 
+three density presets. Soft light theme. Use Radix UI primitives for dialog, menu, tooltip and tabs, 
+no heavy UI library. i18n for EN, RU and ES with translation keys only, 
+plus a test or lint check that fails on hardcoded user-visible strings. 
+Add a /design page showing all tokens and shared components. 
+Semantic HTML, visible focus, respect prefers-reduced-motion. 
+Add the web dev script to the Commands section of AGENTS.md.
+
+Add shared Loading, Empty and Error state components used by every screen. 
+Add an ErrorMessage component that maps each error code from the contracts envelope to a 
+human message plus a 'what to do' line in EN, RU and ES, with a button that copies the requestId for support. 
+Raw JSON is never shown to the user.
+
+In apps/web add one in-memory workbook store (Zustand) holding the Workbook, with selectors. 
+Every change goes through dispatch(operation), which uses applyOperation from the engine; 
+nothing mutates the store any other way. Add an undo/redo stack of up to 100 operations per session 
+(using invertOperation) with Ctrl+Z and Ctrl+Shift+Z; the stack lives only in the session. 
+Add a sample workbook JSON fixture with two linked tables, where some cells have schemas that reference the other table 
+(cellRef plus math), validated by contracts and loaded in development.
+
+Build one grid component using TanStack Virtual so only visible rows and columns are rendered, 
+smooth with a 100,000-cell sample. Keyboard navigation (arrows, Tab, Enter, F2, Esc), range selection, 
+inline editing validated by contracts value types, Ctrl+C copies values as TSV (works with Excel), 
+Ctrl+V pastes values. Cells render plain text only: no HTML, no images; URLs are clickable 
+with rel='noopener noreferrer' after a confirmation. Roles grid, row, gridcell and aria attributes. 
+The grid is presentational: data comes in through props and edits go out through callbacks that 
+the caller turns into operations; it does not know about the engine.
+
+Extend the grid and wire it to the store: column and row resize (drag and a numeric dialog), 
+density presets, freeze panes for rows and columns, per-type formats for numbers, currency 
+and dates through Intl using the user's locale. Input is parsed strictly by the user's locale with a hint 
+when ambiguous; the stored value stays canonical. Static merged cells only; merging a cell that has a 
+schema is refused with a message. Minimal style options: fill, border, radius, font. 
+Add structure editing, all through operations: add, delete and rename rows and columns, 
+and change a column's type (show the analyzeChange warnings before applying).
+
+Add a pan and zoom canvas hosting several tables: drag a table by its header, wheel and pinch zoom, 
+fit-to-view and zoom-to-table actions. Add, rename and delete a table, and create a new empty workbook, 
+all through operations. Table position and size live in the Table contract. Tables outside the viewport 
+are not rendered. Persist the workbook in the browser (IndexedDB) for now; there is no server yet.
+
+Draw flow arrows derived from the engine's dependency graph for the open workbook 
+(the sample fixture has real links). References are shown as Table.Field using stable IDs, 
+so renaming never breaks them. Arrows point from source to dependent, with an open mode 
+and a collapsed mode (arrows between the same two tables are bundled into one trunk with a count), 
+a global toggle and a per-table toggle; beyond 500 visible arrows they bundle automatically. 
+Arrows are decorative (aria-hidden); a Dependencies panel for the selected cell lists incoming 
+and outgoing links and jumps to a cell on Enter.
+
+First write docs/cell-states.md describing how each state looks and the priority when states overlap: 
+conflict, error, over-budget, stale, changed-in-draft, live. Then implement: live cells get a distinct background plus an 
+icon (never color alone); an error shows in the cell border, an icon and a terminal-panel entry 
+(time, cell name, error code, short message; click selects the cell); recompute animation on changed cells. 
+Run the engine from the browser inside a Web Worker. Values computed in the browser are flagged 'local' until saved. 
+httpGet and notify do not run in the browser: an httpGet block uses its recorded sample 
+or last known value and shows a 'server' badge, notify does nothing. 
+Animations turn off automatically (prefers-reduced-motion, 4 or fewer CPU cores, 
+low frame rate) and by a manual switch.
+
+Implement values-only import and export. CSV import with a choice of delimiter and decimal separator, 
+header-row option and per-row errors; the imported data becomes a table through operations. 
+CSV export protects against injection: any cell starting with =, +, -, @, tab or carriage return is prefixed 
+with a single quote. XLSX import and export, values only (no formulas, no schemas), with a file size cap, 
+using a vetted library. Show a notice that schemas are not exported.
+
+Add a React Flow editor for a cell's CellSchema: it opens fullscreen as a tab from a cell, 
+with an optional split view (table on one side, schema on the other, selection kept in sync). 
+Unsaved schema changes are kept per tab and are never lost on close and reopen; applying them goes through the 
+store as a set-cell-schema operation. The editor edits the schema only; it does not evaluate yet.
+
+Build the block palette from the block registry (grouped, searchable) and per-node config forms validated by contracts schemas 
+with inline errors. A cellRef node is configured with a reference picker (table, column, row or cell) 
+that stores a stable-ID Reference shown as Table.Field. Ports are typed: 
+an incompatible connection is refused with a message and a suggestion to insert a convert block. 
+Support comment nodes. Shortcuts: Ctrl+K to search a block, Ctrl+Enter to run, ? for the shortcut list.
+
+Add run and debug to the editor: run once and show the final value and errors; 
+step through the evaluation trace (next, previous, jump to node) with values shown on edges 
+and the current node highlighted; show which limit was hit when a budget error happens. 
+httpGet blocks use their recorded sample value through the engine's external-request protocol; 
+notify blocks only show the request they would send.
+
+Implement custom blocks: select a subgraph and save it as a block with typed inputs and outputs. 
+Blocks are versioned; editing creates a new version and existing cells keep the version they use until 
+the user upgrades them. A block may not reference itself directly or indirectly. 
+The engine expands custom blocks at evaluation time and counts their steps against the limits. 
+Add a 'Copy with schema' command that puts the schema JSON into an internal clipboard, keeping stable IDs. 
+Add a stripSecretRefs helper in packages/contracts that removes every secretRef from a 
+schema and marks the affected blocks 'needs a secret', and use it in 'Copy with schema'.
+
+Create packages/server-core. It may import contracts, engine and logger; 
+only apps/api and apps/worker may import it. Extend the lint boundary rule so web 
+and engine cannot import it. Add docker-compose.yml with Postgres 
+(pinned version, volume, healthcheck) and a migration tool inside server-core 
+(drizzle-kit or node-pg-migrate). 
+Add DATABASE_URL to .env.example and to env validation of api and worker. 
+Migrations: users, workspaces, members (with role), workbooks (schemaVersion, revision), 
+tables, value_chunks (cell values stored as jsonb per column in chunks of 1000 rows, 
+never one row per cell), cell_schemas (only cells that have a schema), cell_history 
+(only for cells with historyEnabled; a value is stored only when it changes), secrets, 
+request_log, security_log, idempotency_keys. Every later step that needs a table adds its own migration. 
+Repository layer: every method takes an Actor { userId, workspaceId, role } as its first argument 
+and enforces ownership inside the query itself; all SQL is parameterized; 
+loadWorkbook(actor, id) assembles a Workbook from its parts and saveWorkbookParts writes back only the 
+changed parts. request_log stores host and path only. Scripts: migrate and seed 
+(two users in two workspaces and one sample workbook with two linked tables). 
+Add a README with first-run steps and update the Commands section of AGENTS.md.
+
+Implement auth in apps/api: OIDC single sign-on (authorization code flow with PKCE; OIDC_ISSUER, 
+OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and SESSION_SECRET added to .env.example), 
+sessions stored in Postgres (a sessions table with its own migration) with HttpOnly, 
+Secure, SameSite=Lax cookies, CSRF protection on all state-changing requests, a requireRole middleware used by 
+every route, creation of the user and a personal workspace (where they are admin) on first login, 
+and a block-member action for admins that is checked on every request. Login, logout and role changes are 
+written to security_log. 2FA is delegated to the identity provider. Add a local dev login that works only when 
+NODE_ENV=development so tests run without an identity provider.
+
+In apps/web add a typed API client that parses the contracts envelope, sends the CSRF header, 
+adds an Idempotency-Key to every mutation and turns errors into ErrorMessage. 
+Add a login page, a logout action and a current-user state with workspace and role; 
+the app shows the login page when there is no session.
+
+Add workbook endpoints in apps/api: list, create (accepts a full workbook up to maxWorkbookBytes; 
+also used by import), get, soft delete, and POST /workbooks/:id/operations that accepts a batch of Operations, 
+the base revision and an Idempotency-Key. The server loads the workbook, applies the operations with applyOperation, 
+validates the result with the engine (cycles, schema, limits from limits.ts), recomputes the affected cells with the engine, 
+writes back the changed parts, increases the revision and returns the new revision with the changed values and 
+errors. A revision mismatch returns CONFLICT with the current revision. 
+A replay of the same Idempotency-Key returns the stored result. 
+The server is the authority for values. Older workbooks are upgraded with the contracts migrations when 
+loaded.
+
+In apps/web add a workbook list screen (create, open, delete) and load a workbook from the server. 
+The store sends its operations to the server in debounced batches with the base revision (autosave); 
+edits made offline are queued (memory plus IndexedDB) and sent later; show a 'no connection' banner; 
+on a conflict show a dialog that lets the user reload or copy their changes. When the server answers, 
+its values replace the local ones and the 'local' flag clears. 
+Replace the temporary browser-only persistence from the canvas step.
+
+Implement the secrets vault in packages/server-core with routes in apps/api. 
+Encrypt each secret with AES-256-GCM using a fresh nonce and a key chosen by version from env 
+(SECRET_KEY_V1, added to .env.example). The API can create, replace, delete and list metadata 
+(name, created, last used), and never returns plaintext, even right after creation. 
+Blocks hold only a secretRef; on every workbook save validate that each secretRef belongs to the same workspace; 
+apply stripSecretRefs to workbooks created from outside (import). 
+Add a rotateKeys admin command that re-encrypts under a new key version. 
+Decryption is allowed only in the proxy and worker code path. Every use, 
+replace and delete goes to security_log. In apps/web add a Secrets settings screen: 
+name and value on create, replace, delete; the value is never shown again. Write docs/runbook.md with 
+the key-loss procedure: keep a copy of the key in a password manager; if it is lost, secrets cannot be recovered 
+and users enter them again.
+
+Implement the REST GET proxy in packages/server-core as a function used by the API and the worker. 
+https only, no credentials in URLs, port allowlist. Resolve DNS yourself and block loopback, 
+private ranges, link-local, carrier-grade NAT, multicast and cloud metadata addresses (IPv4, IPv6 and IPv4-mapped IPv6); 
+connect to the resolved IP and re-check on every redirect (max 3). Connect and total timeouts, 
+maxResponseBytes from limits.ts, allowed content types (json, text, csv), no cookies forwarded. 
+Custom headers only when a secretRef is attached; the secret is injected on the server and never echoed. 
+Shared cache keyed by method, normalized URL and secretRef, with a TTL from the block and stale-if-error. 
+Per-user and per-workspace rate limits. Log to request_log (host, path, status, duration, error code) 
+and never log query strings, headers or bodies. 
+In apps/api add POST /proxy/test used by a 'Test request' button in the httpGet node form of the editor: 
+it returns the status and a size-limited preview of the JSON, and the user can save that preview as the 
+node's recorded sample.
+
+Implement apps/worker with a Postgres-backed queue (pg-boss). For each due cell: collectExternalRequests, 
+perform the requests through the proxy function from server-core (shared cache, identical requests across cells pooled into one call), 
+call evaluateSchema with the results, repeat until no new external requests appear 
+(the clock input is supplied at minute precision), then recompute dependents with the workbook-level engine 
+and write values and errors back. Secrets are resolved only in this path. 
+Poll at pollIntervalSeconds from limits.ts. Worker value writes do not change the workbook revision 
+(revision counts user and structural changes only). Add a valuesVersion column to workbooks (migration), 
+increased whenever any value changes, including after server recompute in the operations endpoint. 
+On upstream failure or a limit hit the cell keeps its last good value and gets an error entry visible in the terminal panel; 
+after 3 consecutive failures the source is marked 'unavailable since HH:MM' and the cell shows that message. 
+The job key is cellId plus revision; if the revision changed during the run, the result is dropped and 
+a new job is queued. When a value changes and historyEnabled is set, write a cell_history row. 
+Jobs are idempotent and safe to retry; graceful shutdown. Add a daily job that deletes request_log rows older than 30 days 
+and security_log rows older than 365 days. Add GET /workbooks/:id/values?since=N to apps/api 
+(changed values and errors only) and make apps/web poll it every few seconds while a workbook is open, 
+merging the result into the store as server values.
+
+Extend the worker with schedules from CellSettings. Two kinds: interval (every N seconds or minutes, counted from UTC) 
+and daily at HH:MM in an IANA time zone (use luxon). Spring-forward: a missed time runs at the first valid moment; 
+fall-back: a repeated hour runs once. Pause and resume per cell, and triggering on a dependency change. 
+Debounce: a settle time of minSettleMillis and at most one recompute per second per cell. 
+For values coming from an external API, a change threshold (changeThresholdPercent, default 0.1): 
+a smaller change does not recompute dependents and does not trigger notifications. 
+Exponential backoff with jitter after failures. Add schedule, pause and 
+threshold controls to the cell settings panel in apps/web (set through a set-cell-settings operation).
+
+Implement incoming webhooks behind FEATURE_WEBHOOKS. Add a webhook_tokens table (migration; token stored hashed). 
+Endpoint /hooks/:token with an HMAC signature check, a maximum payload size, a rate limit, deduplication by event key kept for 24 hours, 
+and enqueueing a job for the target cell. Add a webhook trigger control 
+(create and revoke a token, show the URL once) to the cell settings panel.
+
+Implement notifications. A notifications table (migration) holds in-app notifications per user with read state, 
+shown in a bell menu in apps/web. Email goes through a transactional provider 
+(Resend or Postmark; EMAIL_API_KEY added to .env.example), only to confirmed addresses of workspace members, 
+never to arbitrary recipients. Fixed templates in EN, RU and ES; user text is limited to 200 characters 
+and has no links except links to the app; List-Unsubscribe header. Anti-spam: per-cell cooldown, 
+deduplication by message hash within a time window, hourly cap per user and per workspace, 
+a daily email cap (constants added to limits.ts), automatic pause of a workspace's emails when bounces 
+or complaints are high. No digest. The notify block only produces a request; sending happens only in the worker. 
+Document the SPF, DKIM and DMARC DNS records in docs/runbook.md.
+
+Add an invitations table (migration) and the endpoints for creating, accepting and revoking an invitation 
+(expiring link sent by email through the notification provider). 
+Build the workspace members screen in apps/web: list members with role and status, invite by email, 
+change role, block and unblock. Admins only; members and viewers see the list read-only. 
+Destructive actions need a confirmation dialog and are written to security_log by the API. 
+All text through i18n, with loading, empty and error states.
+
+Implement public view links. Add public_links and abuse_reports tables (migrations). 
+Create and revoke tokens (long random, stored hashed), view-only, scoped to one workbook or table, 
+optional expiry. The public API returns computed values and styles only: no schemas, no secrets, 
+no logs, no member data. noindex headers and meta, rate limit per token and per IP. 
+Revoked or expired tokens return NOT_FOUND. The public page shows a note 'Created by a user, 
+not financial advice' and a Report button that writes to abuse_reports; after N reports 
+(a constant in limits.ts) the link is disabled automatically. 
+Links inside values are not clickable on public pages. In apps/web add a read-only viewer reusing 
+the grid and canvas, and a share dialog to create and revoke links.
+
+In packages/contracts and the database (with migrations) add: Branch (a draft with author, 
+the main revision it is based on, status open, submitted, approved, rejected or discarded), 
+Change (an Operation plus author and base revision), Snapshot (named, immutable full state), 
+and an operations log recording every operation applied to main with its revision and author 
+(update the operations endpoint to append to it from now on). Routing rule in the operations endpoint: 
+operations from admins apply directly to main; operations from members are stored as Changes on 
+that member's open draft, created automatically; viewers cannot write. A draft is an overlay on main, 
+not a copy: its author sees main plus the draft, everyone else sees main only. 
+Implement a function that builds the author's overlay view by applying the draft's Changes to main, 
+and use it in the workbook get endpoint for members.
+
+In packages/engine/src/diff implement a pure function that compares a base state with a draft state 
+and returns an ordered list of added, changed and removed entries with table and cell display names, 
+old and new canonical values (never display strings), and a one-line summary for schema changes 
+(for example 'added 2 nodes, removed 1 edge'). Structural changes (tables, columns, rows) 
+and style changes are separate groups. In apps/web render the list in a review panel with filters 
+and a click-to-locate action.
+
+Implement the approval flow. A member submits a draft; an admin approves or rejects it with 
+an optional note. Approve applies the draft's Changes to main in order in one transaction 
+and increases the revision; reject discards only that draft and leaves other drafts untouched. 
+Conflict detection uses the operations log: if main changed a cell that the draft also changed after the draft's base revision, 
+approval is blocked until each conflict is resolved manually per cell (keep main, keep draft, or edit). 
+Before merging run the cycle check and analyzeChange on the merged result and refuse merges that create cycles 
+or broken links. Record the author name and branch name in the history. 
+In apps/web add a 'My draft' indicator with a Submit button for members, 
+and an admin review screen listing submitted drafts with the diff panel and approve, 
+reject and conflict-resolution controls.
+
+Implement named snapshots (admins and members can create; names unique per workbook) 
+and admin-only rollback to any snapshot or to an earlier point in the operations log. 
+A rollback creates a new revision; history is never rewritten. Add a change history view showing revision, 
+author name, branch name, time and summary. For cells with historyEnabled add a simple view of past values with 
+timestamps (from cell_history). Add constants in limits.ts for cell history retention and downsampling of old values.
+
+Implement a server-side AI gateway in apps/api behind FEATURE_AI (AI_API_KEY and AI_DAILY_TOKEN_CAP added to .env.example). 
+Provider abstraction with the model chosen per task from config. Token metering per user from the provider's usage data 
+and a global daily token cap for the whole service that stops all AI calls when reached. 
+The default context is metadata and schema only (names, types, structure), never cell values; 
+an opt-in setting adds redacted sample values. User data and fetched content are passed 
+as clearly delimited data, never as instructions; model output is never executed. 
+AI keys and raw prompts never appear in client code or logs.
+
+Implement natural-language to schema generation using the gateway. Pipeline: model output, validation with contracts, 
+engine static check (types, cycles, limits). On failure feed the diagnostics back for at most 2 automatic repair attempts. 
+Never apply automatically: show a preview in the editor with a visual diff and the analyzeChange diagnostics, 
+and apply only on user confirmation as a set-cell-schema operation. 
+If all attempts fail show the diagnostics and the last attempt as read-only text.
+
+Implement an AI debugger for a failing cell. Input: the evaluation trace, error entries 
+and analyzeChange output (no raw values by default). Output: a plain-language explanation 
+and suggested fixes shown as previewable changes, never applied automatically. 
+Chat history is stored per cell (a table with its own migration), deletable by the user, 
+and excluded from public links.
+
+Add error tracking for web and api (for example Sentry) with PII scrubbing; metrics for request latency, 
+4xx and 5xx counts, worker queue depth, job failures and upstream error rate; an extended /health endpoint. 
+Add a product_events table (migration; no cookies, no third-party analytics) recording five events: 
+signup, workbook created, first schema saved, first live cell, first public link. 
+Add a global degradation banner: the API returns the text from the DEGRADATION_BANNER environment variable through GET /status, 
+and the web app shows it when it is set.
+
+Add Terms of Service and Privacy Policy pages (include a 'not financial advice, check your calculations' disclaimer 
+and a line that the database is hosted in one region, to be filled in when hosting is chosen), 
+a cookie banner only if trackers exist, and a static Pricing section on the landing page with placeholder text 
+and no enforcement. Marketing and legal pages get title, meta description, Open Graph, canonical, robots.txt 
+and sitemap.xml; the app and public links stay noindex. Add a security headers file for the static web hosting 
+(Content-Security-Policy and the same headers as the API). Accessibility check (keyboard, contrast, aria) 
+on the main flows with fixes. A scheduled database backup job and a documented, tested restore procedure in docs/runbook.md. 
+A few Playwright smoke tests: sign in, create a workbook, edit a cell, build a schema, open a public link.

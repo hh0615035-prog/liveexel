@@ -14,6 +14,7 @@ import {
   REQUEST_ID_HEADER,
   ServiceStatus,
   SessionInfo,
+  WebhookList,
   Workbook,
   WorkbookDetail,
   WorkbookList,
@@ -229,6 +230,10 @@ export const mockApi = async (
     }
     if (workbook !== undefined && method === 'GET' && workbookPath?.[2] === '/values') {
       await ok(route, WorkbookValues, { valuesVersion: 0, revision: workbook.revision, cells: [] });
+      return;
+    }
+    if (method === 'GET' && /^\/workbooks\/[^/]+\/cells\/[^/]+\/webhooks$/.test(path)) {
+      await ok(route, WebhookList, { webhooks: [] });
       return;
     }
     // The AI assistant is off, as on a server with the AI feature switched off: every AI route answers so.

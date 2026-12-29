@@ -35,7 +35,14 @@ import type { AppEnv } from '../app-env.js';
 import { limitBody } from '../middleware/body-limit.js';
 import { errorResponse, successResponse } from '../respond.js';
 import { limitProblem, recomputeAndStore } from './compute.js';
-import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import {
+  failure,
+  parseJsonBody,
+  runIdempotent,
+  success,
+  workbookBusy,
+  type Outcome,
+} from './idempotent.js';
 import { problemOutcome, runUpdates, unknownSecretRefs, type WorkbookRouteDeps } from './routes.js';
 
 /** Request bodies here are small: a name, or a revision and a target. */
@@ -214,9 +221,7 @@ export const registerHistoryRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDeps
           });
         case 'values_changed':
           // The worker kept writing values meanwhile: the client retries with the same key.
-          return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
-            revision: body.baseRevision,
-          });
+          return workbookBusy(c);
         case 'draft_changed':
           throw new Error('a rollback is not a merge');
         case 'forbidden':

@@ -58,7 +58,8 @@ Then, from the repository root:
    ```
 
 4. Create the tables, then add the development data (users Alice and Bob, each with their own
-   workspace, and a sample workbook with two linked tables in Alice's workspace):
+   workspace, and a sample workbook with two linked tables in Alice's workspace; the
+   development login opens them as `alice@example.com` and `bob@example.com`):
 
    ```sh
    pnpm db:migrate
@@ -73,8 +74,9 @@ Then, from the repository root:
    pnpm --filter @livetables/web dev
    ```
 
-   The workbook is still kept in the browser. Sign-in is off unless `VITE_PUBLIC_API_URL` is
-   set (see "Signing in" below).
+   It opens a sample workbook that lives in the open page only: nothing is saved, and a reload
+   starts over. Saving and sign-in need `VITE_PUBLIC_API_URL` (see "Signing in" below). Use
+   `localhost`, not `127.0.0.1`. The site pages are at `/home/`, `/terms/` and `/privacy/`.
 
 ## Signing in
 
@@ -115,10 +117,10 @@ Without `VITE_PUBLIC_API_URL` the app runs without sign-in, as before.
 pnpm run ci
 ```
 
-This runs the same steps as CI: the secret scan, typecheck, lint, tests and the dependency
-audit. The database tests in `packages/server-core` and `apps/api` run only when
-`TEST_DATABASE_URL` points at a separate database whose name ends in `_test`, because the
-server-core tests wipe it:
+This runs the same steps as CI: the secret scan, typecheck, lint, tests, the browser smoke tests
+and the dependency audit. The database tests in `packages/server-core`, `apps/api` and
+`apps/worker` run only when `TEST_DATABASE_URL` points at a separate database whose name ends in
+`_test`, because the server-core tests wipe it:
 
 ```sh
 docker compose exec postgres createdb -U livetables livetables_test

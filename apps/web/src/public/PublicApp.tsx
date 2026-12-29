@@ -18,6 +18,8 @@ export interface PublicAppProps {
   readonly api: PublicViewApi;
   readonly token: PublicLinkToken | null;
   readonly initialLocale?: Locale;
+  /** Keeps a language picked here for the next page. */
+  readonly saveLocale?: (locale: Locale) => void;
   /** The operator's degradation banner (GET /status, P48). Absent: no banner. */
   readonly serviceStatus?: ServiceStatusSource | undefined;
 }
@@ -26,6 +28,7 @@ export function PublicApp({
   api,
   token,
   initialLocale = DEFAULT_LOCALE,
+  saveLocale = () => undefined,
   serviceStatus,
 }: PublicAppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
@@ -42,7 +45,15 @@ export function PublicApp({
       <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
         <div className="app app--page" {...preferenceAttributes(DEFAULT_PREFERENCES)}>
           <DegradationBanner text={banner} />
-          <PublicViewPage api={api} token={token} locale={locale} onLocaleChange={setLocale} />
+          <PublicViewPage
+            api={api}
+            token={token}
+            locale={locale}
+            onLocaleChange={(next) => {
+              setLocale(next);
+              saveLocale(next);
+            }}
+          />
         </div>
       </TooltipProvider>
     </I18nProvider>

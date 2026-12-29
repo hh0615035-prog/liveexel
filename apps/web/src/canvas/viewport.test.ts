@@ -15,6 +15,7 @@ import {
   pinchOf,
   pinchStep,
   placeTable,
+  revealBox,
   tableRect,
   toCanvas,
   visibleRect,
@@ -203,6 +204,32 @@ describe('ensureVisible', () => {
     // Partly in view is not enough.
     expect(ensureVisible(HOME, { x: 700, y: 0, width: 200, height: 100 }, size)).not.toBe(HOME);
     expect(ensureVisible(HOME, { x: 0, y: 550, width: 100, height: 100 }, size)).not.toBe(HOME);
+  });
+});
+
+describe('revealBox', () => {
+  const size = { width: 400, height: 300 };
+  const view = { x: 10, y: 20, zoom: 2 };
+  const at = (x: number, y: number, width = 80, height = 30) => ({ x, y, width, height });
+
+  it('keeps the view when the control is visible', () => {
+    expect(revealBox(view, at(0, 0), size)).toBe(view);
+    expect(revealBox(view, at(320, 270), size)).toBe(view);
+  });
+
+  it.each([
+    ['right', at(390, 100), { x: 10 - 78, y: 20 }],
+    ['left', at(-50, 100), { x: 10 + 58, y: 20 }],
+    ['bottom', at(100, 290), { x: 10, y: 20 - 28 }],
+    ['top and left', at(-10, -40), { x: 10 + 18, y: 20 + 48 }],
+  ])('pans just enough to show a control cut off at the %s, at the same zoom', (_, box, to) => {
+    expect(revealBox(view, box, size)).toEqual({ ...to, zoom: 2 });
+  });
+
+  it('shows the near edge of a control larger than the view, and leaves one that covers it', () => {
+    expect(revealBox(view, at(100, 0, 900), size)).toEqual({ x: 10 - 92, y: 20, zoom: 2 });
+    expect(revealBox(view, at(-700, 0, 900), size)).toEqual({ x: 10 + 192, y: 20, zoom: 2 });
+    expect(revealBox(view, at(-100, 0, 900), size)).toBe(view);
   });
 });
 

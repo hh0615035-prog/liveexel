@@ -608,6 +608,7 @@ export function TableView({
       case 'cellHistory': {
         const cell = model.cellAt(dialog.rowId, dialog.columnId);
         if (cell === undefined || historyApi === undefined) return null;
+        const column = model.columns.find((candidate) => candidate.id === dialog.columnId);
         return (
           <CellHistoryDialog
             api={historyApi}
@@ -615,6 +616,7 @@ export function TableView({
             tableId={table.id}
             cellId={cell.id}
             cellName={cellLabelOf(workbook, cell.id, t)}
+            show={(value) => format.display(value, column ?? { type: 'text' })}
             onClose={close}
           />
         );

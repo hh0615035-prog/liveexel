@@ -19,6 +19,7 @@ export const es: Messages = {
   'leftPanel.tables.empty': 'Todavía no hay tablas.',
   'leftPanel.tables.list': 'Tablas de este libro',
   'leftPanel.blocks.empty': 'Todavía no hay bloques propios.',
+  'leftPanel.blocks.list': 'Bloques propios de este libro',
 
   'review.intro': 'Cambios desde que abriste este libro. Elige uno para verlo en el lienzo.',
   'review.empty': 'No hay cambios desde que abriste este libro.',
@@ -385,6 +386,7 @@ export const es: Messages = {
   'errors.workbook.tooLarge': 'El libro es demasiado grande para guardarlo.',
   'errors.workbook.notFound': 'Este libro no existe o se eliminó.',
   'errors.workbook.revisionConflict': 'Alguien guardó este libro mientras tanto.',
+  'errors.workbook.busy': 'Este libro se está actualizando ahora, así que aún no se guardó nada.',
   'errors.idempotencyKey.required': 'La solicitud estaba incompleta.',
   'errors.idempotencyKey.reused': 'La solicitud se envió de nuevo con otro contenido.',
   'errors.idempotencyKey.inProgress': 'La misma solicitud aún se está procesando.',
@@ -1153,6 +1155,12 @@ export const es: Messages = {
   'schema.summary.reads': 'Lee {cell}',
   'schema.summary.styles': 'Da estilo a {cell}',
   'schema.summary.sends': 'Envía a {cell}',
+  'schema.summary.converts': 'A {type}',
+  'schema.summary.repeats': 'Repeticiones: {count}',
+  'schema.summary.maps': 'Ejecuta sus bloques con cada elemento de una lista',
+  'schema.summary.input.index': 'Número de repetición',
+  'schema.summary.input.item': 'Elemento actual',
+  'schema.summary.input.previous': 'Resultado anterior',
   'schema.kind.constant': 'Constante',
   'schema.kind.cellRef': 'Valor de celda',
   'schema.kind.logic': 'Lógica',
@@ -1342,7 +1350,7 @@ export const es: Messages = {
 
   'drafts.unnamed': 'Borrador sin nombre',
   'drafts.mine.label': 'Mi borrador',
-  'drafts.mine.open': 'Mi borrador: {count} cambios',
+  'drafts.mine.open': 'Mi borrador. Cambios: {count}',
   'drafts.mine.submitted': 'Esperando revisión: {name}',
   'drafts.mine.approved': 'Aprobado: {name}',
   'drafts.mine.rejected': 'Rechazado: {name}',
@@ -1472,17 +1480,17 @@ export const es: Messages = {
   'site.updated': 'Última actualización: {date}',
   'site.home.title': 'Live Tables: hojas de cálculo con datos en vivo',
   'site.home.description':
-    'Hojas de cálculo cuyas celdas obtienen datos en vivo de tus API y bases de datos, con esquemas, historial y enlaces públicos de solo lectura.',
+    'Hojas de cálculo cuyas celdas obtienen datos en vivo de tus API, con cálculos hechos con bloques, historial y enlaces públicos de solo lectura.',
   'site.home.heading': 'Hojas de cálculo siempre al día',
   'site.home.lead':
-    'Live Tables son libros cuyas celdas obtienen datos de tus API y bases de datos según una programación, los comprueban con un esquema que tú construyes y guardan el historial de cada valor.',
+    'Live Tables son libros cuyas celdas obtienen datos de tus API según una programación, calculan con ellos y guardan un historial de valores anteriores.',
   'site.home.features': 'Qué puedes hacer',
   'site.home.feature.live.title': 'Celdas en vivo',
   'site.home.feature.live.text':
-    'Conecta una celda a una API o a una base de datos y elige cada cuánto se actualiza. Las claves se guardan cifradas en el servidor.',
+    'Conecta una celda a una API y elige cada cuánto se actualiza. Las claves de API se guardan cifradas en el servidor.',
   'site.home.feature.schema.title': 'Esquemas a la vista',
   'site.home.feature.schema.text':
-    'Construye la forma de tus datos con bloques y ve al instante qué valores no encajan.',
+    'Construye con bloques, sin código, cómo obtiene su valor una celda y mira qué celdas usa.',
   'site.home.feature.share.title': 'Historial y uso compartido',
   'site.home.feature.share.text':
     'Consulta valores anteriores, revisa cambios, invita a tu equipo o comparte un enlace público de solo lectura.',
@@ -1538,16 +1546,16 @@ export const es: Messages = {
     'Borrador: [nombre de la empresa y dirección de contacto del responsable del tratamiento por añadir antes del lanzamiento].',
   'site.privacy.collect.heading': 'Qué recopilamos',
   'site.privacy.collect.account':
-    'Datos de la cuenta de tu proveedor de inicio de sesión: tu nombre y tu dirección de correo.',
+    'Datos de la cuenta de tu proveedor de inicio de sesión: tu nombre y tu dirección de correo. Si alguien te invita a un espacio de trabajo, la dirección a la que se envía la invitación.',
   'site.privacy.collect.content':
     'Lo que pones en la aplicación: libros, esquemas, valores de celdas y su historial. Los secretos, como las claves de API, se guardan cifrados y nunca se vuelven a mostrar.',
   'site.privacy.collect.technical':
-    'Registros técnicos: registros de solicitudes y de seguridad (con direcciones IP) e informes de errores sin datos personales, guardados un tiempo limitado para que el servicio funcione de forma segura.',
+    'Registros técnicos: registros de eventos de seguridad y de las solicitudes que hacen tus celdas, e informes de errores sin datos personales, guardados un tiempo limitado para que el servicio funcione de forma segura. Usamos tu dirección IP solo para limitar abusos y no la guardamos en estos registros; el proveedor de alojamiento puede anotarla en los suyos.',
   'site.privacy.collect.events':
     'Algunos eventos del producto, como que un espacio de trabajo cree su primer libro, registrados en nuestra propia base de datos. No hay analítica de terceros.',
   'site.privacy.cookies.heading': 'Cookies y rastreadores',
   'site.privacy.cookies.text':
-    'Usamos una sola cookie: la cookie de sesión de inicio de sesión, necesaria para que la aplicación funcione. No hay cookies de seguimiento, publicidad ni analítica, ni rastreadores de terceros, así que no hay banner de cookies.',
+    'Usamos dos cookies, ambas solo para iniciar sesión: la cookie de sesión y otra de corta duración mientras inicias sesión con tu proveedor. La aplicación también guarda en el almacenamiento de tu navegador tus ajustes de visualización, el trabajo aún sin guardar y una invitación que hayas abierto. No hay cookies de seguimiento, publicidad ni analítica, ni rastreadores de terceros, así que no hay banner de cookies.',
   'site.privacy.storage.heading': 'Dónde se guardan tus datos',
   'site.privacy.storage.region':
     'La base de datos está alojada en una sola región: [región por indicar cuando se elija el alojamiento].',
@@ -1555,7 +1563,7 @@ export const es: Messages = {
     'Se hace una copia de seguridad de la base de datos cada día, y las copias se conservan unas dos semanas.',
   'site.privacy.sharing.heading': 'Quién los procesa',
   'site.privacy.sharing.text':
-    'No vendemos tus datos. Los proveedores de servicios los procesan por encargo nuestro solo para prestar el servicio: el proveedor de alojamiento, tu proveedor de inicio de sesión, el proveedor de correo cuando las notificaciones por correo están activadas y el proveedor de IA para las partes de un libro que envías al asistente de IA.',
+    'No vendemos tus datos. Los proveedores de servicios los procesan por encargo nuestro solo para prestar el servicio: el proveedor de alojamiento, tu proveedor de inicio de sesión, el proveedor de correo para las invitaciones y las notificaciones por correo, y el proveedor de IA cuando usas el asistente de IA. Este recibe tu petición y los nombres, tipos y esquemas que necesita, y valores de muestra enmascarados solo si tu espacio de trabajo los activa.',
   'site.privacy.public.heading': 'Enlaces públicos',
   'site.privacy.public.text':
     'Cualquiera que tenga un enlace público que crees puede ver las tablas que comparte, sin iniciar sesión. Puedes desactivar un enlace en cualquier momento.',

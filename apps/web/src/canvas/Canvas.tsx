@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type Ref,
@@ -80,12 +81,14 @@ import {
   pinchOf,
   pinchStep,
   placeTable,
+  revealBox,
   tableRect,
   visibleRect,
   visibleTables,
   wheelFactor,
   zoomAt,
   type Point,
+  type Rect,
   type Size,
   type Viewport,
 } from './viewport.js';
@@ -112,6 +115,26 @@ export type ViewKeyAction =
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
   | { readonly kind: 'zoom'; readonly factor: number }
   | { readonly kind: 'reset' };
+
+/**
+ * Where a control inside the canvas is, when the keyboard focus moved to it: the view then pans
+ * to show it (see `revealBox`). The canvas clips its content, so the browser cannot scroll it
+ * there. Undefined for the canvas itself, a click, and a dialog or menu shown over the canvas.
+ */
+export const focusedBox = ({
+  currentTarget: canvas,
+  target,
+}: FocusEvent<HTMLElement>): { readonly box: Rect; readonly size: Size } | undefined => {
+  if (target === canvas || !canvas.contains(target) || !target.matches(':focus-visible')) {
+    return undefined;
+  }
+  const outer = canvas.getBoundingClientRect();
+  const { left, top, width, height } = target.getBoundingClientRect();
+  return {
+    box: { x: left - outer.left, y: top - outer.top, width, height },
+    size: { width: outer.width, height: outer.height },
+  };
+};
 
 /** What a key pressed on the focused canvas does to the view; undefined for other keys. */
 export const viewKeyAction = (key: string): ViewKeyAction | undefined => {
@@ -230,6 +253,8 @@ export function Canvas({
   const [selected, setSelected] = useState<CellPosition | undefined>(initialSelected);
   const [jump, setJump] = useState<Jump | undefined>(undefined);
   const jumps = useRef(0);
+  // The table the user works in (it, or a dialog of it, had the focus last).
+  const [activeTable, setActiveTable] = useState<string | undefined>(undefined);
 
   const evaluation = useEvaluation();
   const format = useMemo(() => cellFormatFor(locale, cellWordsOf(t), BOOLEAN_WORDS), [locale, t]);
@@ -424,8 +449,11 @@ export function Canvas({
     );
   };
 
-  const shown = visibleTables(tables, view, size ?? NO_SIZE);
-  const offscreen = size === undefined ? 0 : tables.length - shown.length;
+  const visible = visibleTables(tables, view, size ?? NO_SIZE);
+  const offscreen = size === undefined ? 0 : tables.length - visible.length;
+  // The active table stays rendered when it leaves the view (a smaller window, browser zoom):
+  // otherwise its open dialog would close, and what was typed there would be lost.
+  const shown = tables.filter((table) => visible.includes(table) || table.id === activeTable);
 
   // ---- flow arrows and the Dependencies panel ----
 
@@ -594,6 +622,11 @@ export function Canvas({
           onPointerCancel={onPointerEnd}
           onLostPointerCapture={onPointerEnd}
           onKeyDown={onKeyDown}
+          onFocus={(event) => {
+            const focused = focusedBox(event);
+            if (focused === undefined) return;
+            setView((current) => revealBox(current, focused.box, focused.size));
+          }}
         >
           {tables.length === 0 ? (
             <div className="canvas__empty">
@@ -629,6 +662,7 @@ export function Canvas({
                 onToggleFlow={toggleTable}
                 selectRequest={jump?.tableId === table.id ? jump : undefined}
                 onCellFocus={onCellFocus}
+                onActive={setActiveTable}
               />
             ))}
             <FlowArrows drawing={drawing} />

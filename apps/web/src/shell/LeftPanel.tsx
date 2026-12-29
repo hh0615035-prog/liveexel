@@ -1,10 +1,11 @@
 import { useI18n } from '../i18n/I18nProvider.js';
 import { WorkbookReview } from '../review/ReviewPanel.js';
 import type { ReviewTarget } from '../review/entries.js';
+import { latestVersion } from '../schema-editor/custom-blocks.js';
 import { Tabs } from '../ui/Tabs.js';
 import { EmptyState } from '../ui/states.js';
 import { useOptionalWorkbookStore, useWorkbook } from '../workbook/WorkbookProvider.js';
-import { selectTables } from '../workbook/selectors.js';
+import { selectCustomBlocks, selectTables } from '../workbook/selectors.js';
 
 export interface LeftPanelProps {
   /** The table picked last (the canvas zoomed to it); none at first. */
@@ -39,6 +40,25 @@ function TableList({ openTableId, onOpenTable }: LeftPanelProps) {
   );
 }
 
+/** The workbook's custom blocks and their latest versions (the schema editor adds and edits them). */
+export function BlockList() {
+  const { t } = useI18n();
+  const blocks = useWorkbook(selectCustomBlocks);
+  if (blocks.length === 0) return <EmptyState message="leftPanel.blocks.empty" />;
+  return (
+    <ul className="block-list" aria-label={t('leftPanel.blocks.list')}>
+      {blocks.map((block) => (
+        <li key={block.id}>
+          <span className="block-list__name">{block.name}</span>
+          <span className="block-list__version">
+            {t('schema.blockInfo.custom', { version: latestVersion(block) })}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The workbook's tables, custom blocks and the changes made since it was opened. */
 export function LeftPanel({ openTableId, onOpenTable, onLocate }: LeftPanelProps) {
   const { t } = useI18n();
@@ -64,7 +84,8 @@ export function LeftPanel({ openTableId, onOpenTable, onLocate }: LeftPanelProps
           {
             value: 'blocks',
             label: t('leftPanel.tabs.blocks'),
-            content: <EmptyState message="leftPanel.blocks.empty" />,
+            content:
+              store === undefined ? <EmptyState message="leftPanel.blocks.empty" /> : <BlockList />,
           },
           {
             value: 'review',

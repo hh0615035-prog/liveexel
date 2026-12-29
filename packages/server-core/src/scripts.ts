@@ -11,6 +11,7 @@ import {
 } from '@livetables/contracts/server-env';
 import type { Logger } from '@livetables/logger';
 import { pruneBackups, readBackupLines, writeBackupFile } from './backup/files.js';
+import type { BackupSummary } from './backup/format.js';
 import { restoreBackup } from './backup/restore.js';
 import { createDatabase } from './db/database.js';
 import { runMigrations } from './migrate.js';
@@ -109,6 +110,13 @@ export const rotateKeysScript = async ({ env, io, logger }: ScriptContext): Prom
 };
 
 /**
+ * Row counts as a list, not as fields named after the tables: the logger masks every field named
+ * like a secret, and with it the counts of `secrets` and `webhook_tokens`.
+ */
+const tableCounts = (rows: BackupSummary['rows']) =>
+  Object.entries(rows).map(([table, count]) => ({ table, rows: count }));
+
+/**
  * `pnpm db:backup`: writes a backup of the whole database into BACKUP_DIR now (the worker also
  * makes one every day), then deletes all but the newest backupRetentionCount. Exit code 1 on
  * failure; a failed backup leaves no file.
@@ -121,7 +129,7 @@ export const backupScript = async ({ env, io, logger }: ScriptContext): Promise<
     const backup = await writeBackupFile(db, BACKUP_DIR, now);
     const deleted = await pruneBackups(BACKUP_DIR, now);
     logger.info(
-      { file: backup.file, totalRows: backup.totalRows, rows: backup.rows, deleted },
+      { file: backup.file, totalRows: backup.totalRows, tables: tableCounts(backup.rows), deleted },
       'backup written',
     );
   } catch (error) {
@@ -160,7 +168,7 @@ export const restoreScript = async (
       {
         createdAt: result.createdAt,
         totalRows: result.totalRows,
-        rows: result.rows,
+        tables: tableCounts(result.rows),
         migrated: result.migrated,
       },
       'backup restored',

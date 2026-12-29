@@ -247,6 +247,32 @@ describe.skipIf(url === '')('PostgreSQL', () => {
       });
     });
 
+    it('replaces the users of a database seeded before their IDs matched the login', async () => {
+      const [first, second] = SEED.users;
+      await db.query(sql`DELETE FROM users WHERE id IN (${first.id}, ${second.id})`);
+      await db.query(sql`
+        INSERT INTO users (id, email, display_name) VALUES
+          ('seed-user-alice', ${first.email}, 'Alice'), ('seed-user-bob', ${second.email}, 'Bob')`);
+      await db.query(sql`
+        INSERT INTO members (workspace_id, user_id, role) VALUES
+          (${aliceWs}, 'seed-user-alice', 'admin'),
+          (${bob.workspaceId}, 'seed-user-bob', 'admin')`);
+      expect(await seedDatabase(db)).toEqual({
+        users: 2,
+        workspaces: 0,
+        members: 2,
+        workbookCreated: false,
+      });
+      expect(
+        await db.query(sql`
+          SELECT u.id, m.workspace_id FROM users u JOIN members m ON m.user_id = u.id
+          WHERE u.email IN (${first.email}, ${second.email}) ORDER BY u.email`),
+      ).toEqual([
+        { id: first.id, workspace_id: aliceWs },
+        { id: second.id, workspace_id: bob.workspaceId },
+      ]);
+    });
+
     it('stores values in chunks per column, never one row per cell', async () => {
       const [raw] = await db.query(sql`
         SELECT count(*)::int AS chunks FROM value_chunks WHERE workbook_id = ${SEED_WORKBOOK.id}`);

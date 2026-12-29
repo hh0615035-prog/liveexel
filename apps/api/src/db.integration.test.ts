@@ -39,6 +39,7 @@ import {
   successEnvelope,
 } from '@livetables/contracts';
 import {
+  SEED,
   SEED_WORKBOOK,
   createDatabase,
   createErrorTracker,
@@ -46,6 +47,7 @@ import {
   createNotificationDeliveryRepository,
   pingDatabase,
   runMigrations,
+  seedDatabase,
   sql,
   type Database,
   vaultKeyringOf,
@@ -204,6 +206,14 @@ describe.skipIf(url === '')('API with PostgreSQL', () => {
         detail: { method: 'development', firstLogin: true },
       },
     ]);
+  });
+
+  it('the development login opens the seeded workspace and its sample workbook', async () => {
+    await seedDatabase(db);
+    const alice = await devSignIn(app(), SEED.users[0].email);
+    expect(alice.info).toMatchObject({ role: 'admin', workspace: { id: SEED.workspaces[0].id } });
+    const opened = await alice.request(`/workbooks/${SEED_WORKBOOK.id}`);
+    expect(opened.status).toBe(200);
   });
 
   it('signs in with single sign-on', async () => {

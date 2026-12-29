@@ -200,7 +200,7 @@ A restore goes into an **empty** database: it refuses one that already has table
 
 ### Checks
 
-- After a restore: sign in, open a few workbooks and check their latest values; open the Secrets screen (names are listed; if a key version is missing, `pnpm secrets:rotate` reports `failed`); the row counts in the `backup restored` line match those the backup logged (`database backed up` in the worker log, or `backup written` from `pnpm db:backup`).
+- After a restore: sign in, open a few workbooks and check their latest values; open the Secrets screen (names are listed; if a key version is missing, `pnpm secrets:rotate` reports `failed`); `totalRows` in the `backup restored` line matches the one the backup logged (`database backed up` in the worker log, or `backup written` from `pnpm db:backup`, which also lists the rows of each table under `tables`).
 - Every day: the worker logs `database backed up` with the file name and `totalRows`, and a new file is in `BACKUP_DIR`. A failed backup is logged as `error.captured` with operation `daily backup`, counted as a job failure of queue `backup-database`, and retried by the queue; it leaves no file.
 - **Restore drill, at least once a quarter and after any change to the backup code:** restore the newest backup into a scratch database (steps 3 to 5, with a different database name and without stopping anything), check the row counts, then drop the scratch database. A backup that was never restored is not known to work. The same round trip (back up, wipe, restore, back up again and compare every row) runs in CI against PostgreSQL in `packages/server-core/src/backup/backup.integration.test.ts`.
 

@@ -42,7 +42,14 @@ import { limitBody } from '../middleware/body-limit.js';
 import { savedBatchEvents } from '../observability/product-events.js';
 import { errorResponse, successResponse } from '../respond.js';
 import { limitProblem, recomputeAndStore, type ComputeDeps } from './compute.js';
-import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import {
+  failure,
+  parseJsonBody,
+  runIdempotent,
+  success,
+  workbookBusy,
+  type Outcome,
+} from './idempotent.js';
 import {
   jsonDetails,
   problemOutcome,
@@ -339,9 +346,7 @@ export const registerDraftReviewRoutes = (app: Hono<AppEnv>, deps: WorkbookRoute
             });
           case 'values_changed':
             // The worker kept writing values meanwhile: the client retries with the same key.
-            return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
-              revision: body.baseRevision,
-            });
+            return workbookBusy(c);
           case 'draft_changed':
             // Approved or rejected by another admin meanwhile.
             return failure(c, 'CONFLICT', 'errors.draft.notSubmitted');

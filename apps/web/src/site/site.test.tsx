@@ -191,6 +191,12 @@ describe('the site pages', () => {
     expect(html).not.toMatch(/<button|<form/);
   });
 
+  it('describes the sources the app has: APIs, no databases', () => {
+    const html = text(render('home'));
+    expect(html).toContain('fetch data from your APIs on a schedule');
+    expect(html).not.toMatch(/database/i);
+  });
+
   it('says in the Terms that Live Tables is not financial advice and to check calculations', () => {
     const html = text(render('terms'));
     expect(html).toContain('Not financial advice');
@@ -205,6 +211,9 @@ describe('the site pages', () => {
       'The database is hosted in one region: [region to be filled in when hosting is chosen].',
     );
     expect(html).toContain('no third-party trackers, so there is no cookie banner');
+    // The API sets two cookies (apps/api/src/auth/cookies.ts); logs hold no IP addresses.
+    expect(html).toContain('We use two cookies, both only for signing in');
+    expect(html).toContain('your IP address only to limit abuse and do not keep it in these logs');
   });
 
   it.each(LOCALES.flatMap((locale) => SITE_PAGES.map((page) => [page.id, locale] as const)))(

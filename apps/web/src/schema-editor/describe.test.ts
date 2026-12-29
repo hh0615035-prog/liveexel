@@ -111,14 +111,29 @@ describe('describeNode', () => {
       described({ id: 'h', kind: 'httpGet', config: { ...config, needsSecret: true } }).summary,
     ).toBe(t('schema.summary.needsSecret', { url: 'https://example.com/rate' }));
     expect(described({ id: 'h', kind: 'httpGet', config }).summary).toBe(
-      shorten(JSON.stringify(config)),
+      'https://example.com/rate',
     );
   });
 
-  it('shows other settings as JSON', () => {
-    expect(described({ id: 'm', kind: 'math', config: { op: 'add' } })).toEqual({
-      label: t('schema.kind.math'),
-      summary: '{"op":"add"}',
+  const body = { schemaVersion: 1, nodes: [], edges: [] };
+  it.each([
+    ['math', { op: 'multiply' }, 'Multiply'],
+    ['math', { op: 'round', decimals: 2 }, 'Round, Decimal places: 2'],
+    ['logic', { op: 'gte' }, 'Greater than or equal'],
+    ['aggregate', { op: 'average' }, 'Average'],
+    ['convert', { to: 'text' }, 'To Text'],
+    ['convert', { to: 'currency', currency: 'EUR' }, 'To Currency (EUR)'],
+    ['switch', { cases: [{ type: 'empty' }] }, 'shown {"type":"empty"}'],
+    ['ifEmpty', {}, 'Uses a fallback when a value is empty.'],
+    ['clock', {}, 'The current date and time.'],
+    ['repeat', { iterations: 3, body }, 'Times: 3'],
+    ['map', { body }, 'Runs its blocks on each item of a list'],
+    ['bodyInput', { source: 'previous' }, 'Previous result'],
+    ['notify', { channel: 'inApp', message: 'Low stock', recipients: ['u-1'] }, 'Low stock'],
+  ] as const)('says what a %s block does in words, not as JSON (%j)', (kind, config, summary) => {
+    expect(described({ id: 'n', kind, config })).toEqual({
+      label: t(`schema.kind.${kind}`),
+      summary,
     });
   });
 });

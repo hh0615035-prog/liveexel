@@ -11,13 +11,13 @@ import { createApiClient, type ApiClient } from './api/client.js';
 import { observabilityApi, type ObservabilityApi } from './api/observability.js';
 import { publicViewApi } from './api/public-links.js';
 import { createErrorReporter, installErrorHandlers } from './errors/error-reporter.js';
-import { translate } from './i18n/translate.js';
+import { translate, type Locale } from './i18n/translate.js';
 import {
   forgetPendingInvitation,
   pathWithInvitation,
   takePendingInvitation,
 } from './invitation/pending-invitation.js';
-import { DEFAULT_PREFERENCES } from './preferences.js';
+import { browserPreferenceStorage, createPreferenceStore } from './preferences-storage.js';
 import { PublicApp } from './public/PublicApp.js';
 import { browserLocale } from './public/locale.js';
 import { addRobotsMeta } from './public/robots.js';
@@ -31,12 +31,12 @@ import { indexedDbDraftStorage, indexedDbQueueStorage } from './workbook/indexed
  * Without a server, the workbook to open (kept in this page only): the sample workbook in
  * development, a new empty one otherwise (production builds leave the sample out at build time).
  */
-const localWorkbook = async (): Promise<Workbook> => {
+const localWorkbook = async (locale: Locale): Promise<Workbook> => {
   if (import.meta.env.DEV) {
     const { sampleWorkbook } = await import('./workbook/sample-workbook.js');
     return sampleWorkbook;
   }
-  return emptyWorkbook(translate(DEFAULT_PREFERENCES.locale, 'topBar.workbookName'), browserIds);
+  return emptyWorkbook(translate(locale, 'topBar.workbookName'), browserIds);
 };
 
 /**
@@ -79,6 +79,11 @@ const start = async (): Promise<void> => {
       ? undefined
       : observabilityOf(webEnv.VITE_PUBLIC_API_URL);
   const rootOptions = observability?.rootOptions;
+  const preferences = createPreferenceStore(
+    browserPreferenceStorage(),
+    browserLocale(navigator.languages),
+  );
+  const initialPreferences = preferences.load();
   // A public view link (P40): no session at all, the API asked without cookies, and the page
   // kept out of search engines. Its token stays in the fragment (never sent to a server).
   const apiUrl = webEnv.VITE_PUBLIC_API_URL;
@@ -96,7 +101,8 @@ const start = async (): Promise<void> => {
         createElement(PublicApp, {
           api: publicViewApi(client),
           token: publicLinkTokenOf(window.location.hash),
-          initialLocale: browserLocale(navigator.languages),
+          initialLocale: initialPreferences.locale,
+          saveLocale: preferences.saveLocale,
           serviceStatus: observability?.api,
         }),
       ),
@@ -134,7 +140,10 @@ const start = async (): Promise<void> => {
       createElement(App, {
         serviceStatus: observability?.api,
         path: pathWithInvitation(window.location.pathname, invitationToken),
-        workbook: session === undefined ? await localWorkbook() : undefined,
+        initialPreferences,
+        savePreferences: preferences.save,
+        workbook:
+          session === undefined ? await localWorkbook(initialPreferences.locale) : undefined,
         draftStorage: hasIndexedDb ? indexedDbDraftStorage(indexedDB) : undefined,
         queueStorage: hasIndexedDb ? indexedDbQueueStorage(indexedDB) : undefined,
         session,

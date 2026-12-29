@@ -47,7 +47,14 @@ import {
   type LiveCellRun,
   type WorkbookProblem,
 } from './compute.js';
-import { failure, parseJsonBody, runIdempotent, success, type Outcome } from './idempotent.js';
+import {
+  failure,
+  parseJsonBody,
+  runIdempotent,
+  success,
+  workbookBusy,
+  type Outcome,
+} from './idempotent.js';
 import {
   createdWorkbookEvents,
   savedBatchEvents,
@@ -348,9 +355,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
         });
       case 'draft_changed':
         // The member's other requests kept appending meanwhile: the client retries.
-        return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
-          revision: body.baseRevision,
-        });
+        return workbookBusy(c);
       case 'too_many':
         return failure(c, 'VALIDATION', 'errors.workbook.limitExceeded', {
           limit: 'maxChangesPerDraft',
@@ -417,9 +422,7 @@ export const registerWorkbookRoutes = (app: Hono<AppEnv>, deps: WorkbookRouteDep
           });
         case 'values_changed':
           // The worker kept writing values meanwhile: the client retries with the same key.
-          return failure(c, 'CONFLICT', 'errors.workbook.revisionConflict', {
-            revision: body.baseRevision,
-          });
+          return workbookBusy(c);
         case 'draft_changed':
           // Only a merge (P43) is answered so; this save merges nothing.
           throw new Error('a save without a merge reported a draft change');

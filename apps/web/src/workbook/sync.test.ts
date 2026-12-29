@@ -344,13 +344,12 @@ describe('workbook sync', () => {
 });
 
 describe('classifyFailure', () => {
-  it('tells a revision conflict from a key still in progress', () => {
+  it('tells a revision conflict from a key still in progress and a busy workbook', () => {
     expect(classifyFailure(refused(conflict(9), 409))).toEqual({ kind: 'conflict', revision: 9 });
-    const inProgress = apiError('CONFLICT', 'errors.idempotencyKey.inProgress');
-    expect(classifyFailure(refused(inProgress, 409))).toEqual({
-      kind: 'retrying',
-      error: inProgress,
-    });
+    for (const message of ['errors.idempotencyKey.inProgress', 'errors.workbook.busy']) {
+      const error = apiError('CONFLICT', message);
+      expect(classifyFailure(refused(error, 409))).toEqual({ kind: 'retrying', error });
+    }
   });
 
   it('treats rate limits and server errors as temporary, the rest as refused', () => {

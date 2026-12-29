@@ -105,8 +105,8 @@ const nextKey = () => {
   return `review-key-${String(keys).padStart(8, '0')}`;
 };
 
-const post = (ctx: Team, who: Who, path: string, body: unknown) =>
-  ctx[who].request(`/workbooks/${ctx.id}${path}`, jsonMutation('POST', body, nextKey()));
+const post = (ctx: Team, who: Who, path: string, body: unknown, key = nextKey()) =>
+  ctx[who].request(`/workbooks/${ctx.id}${path}`, jsonMutation('POST', body, key));
 
 /** A batch by `who` on main revision `baseRevision`. */
 const edit = async (ctx: Team, who: Who, baseRevision: number, operations: unknown[]) => {
@@ -307,6 +307,24 @@ describe('approving a draft', () => {
     });
     expect(unknown.status).toBe(404);
     expect((await main(ctx)).revision).toBe(0);
+  });
+
+  it('is busy while the worker keeps writing values; the same key works once it stops', async () => {
+    const ctx = await team();
+    await edit(ctx, 'mia', 0, [setQuantity(1, '2', '4', 'op-a')]);
+    const { branchId } = await submit(ctx);
+    const path = `/drafts/${branchId}/approve`;
+    const key = nextKey();
+    ctx.workbooks.hooks.beforeSave = () => {
+      const stored = ctx.workbooks.peek(ctx.id);
+      if (stored !== undefined) stored.valuesVersion += 1;
+    };
+    const busy = await post(ctx, 'alice', path, { baseRevision: 0, resolutions: [] }, key);
+    expect(busy.status).toBe(409);
+    expect((await errorOf(busy)).message).toBe('errors.workbook.busy');
+    ctx.workbooks.hooks.beforeSave = null;
+    const retry = await post(ctx, 'alice', path, { baseRevision: 0, resolutions: [] }, key);
+    expect(retry.status).toBe(200);
   });
 
   describe('with a cell main changed after the draft started', () => {

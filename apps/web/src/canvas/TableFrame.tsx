@@ -78,6 +78,8 @@ export interface TableFrameProps {
   readonly onToggleFlow?: (tableId: string) => void;
   readonly selectRequest?: SelectRequest | undefined;
   readonly onCellFocus?: (tableId: string, rowId: string, columnId: string) => void;
+  /** The focus moved into the table, or into a menu or dialog of it. */
+  readonly onActive?: (tableId: string) => void;
 }
 
 export function TableFrame({
@@ -94,6 +96,7 @@ export function TableFrame({
   onToggleFlow,
   selectRequest,
   onCellFocus,
+  onActive,
 }: TableFrameProps) {
   const { t } = useI18n();
   const hintId = useId();
@@ -208,6 +211,9 @@ export function TableFrame({
         top: position.y,
         width: table.size.width,
         height: table.size.height,
+      }}
+      onFocus={() => {
+        onActive?.(table.id);
       }}
     >
       <TableView

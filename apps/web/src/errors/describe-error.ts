@@ -71,6 +71,7 @@ const paramsOf = (details: ErrorDetails | undefined): MessageParams => {
 export const SERVER_MESSAGE_ACTIONS: Readonly<Partial<Record<MessageKey, MessageKey>>> = {
   'errors.csrf.invalid': 'error.csrf.action',
   'errors.auth.emailTaken': 'error.emailTaken.action',
+  'errors.workbook.busy': 'error.rateLimited.action',
   'errors.invitations.wrongAccount': 'error.invitationWrongAccount.action',
   'errors.invitations.expired': 'error.invitationExpired.action',
   'errors.invitations.invalidLink': 'error.invitationExpired.action',

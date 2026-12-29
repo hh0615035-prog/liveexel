@@ -11,7 +11,7 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { applyViewKey, viewKeyAction, wheelZooms } from '../canvas/Canvas.js';
+import { applyViewKey, focusedBox, viewKeyAction, wheelZooms } from '../canvas/Canvas.js';
 import {
   HOME,
   ZOOM_STEP,
@@ -19,6 +19,7 @@ import {
   panBy,
   pinchOf,
   pinchStep,
+  revealBox,
   visibleTables,
   wheelFactor,
   zoomAt,
@@ -232,6 +233,11 @@ export function PublicCanvas({ view: shown, initialView, initialSize }: PublicCa
           onPointerCancel={onPointerEnd}
           onLostPointerCapture={onPointerEnd}
           onKeyDown={onKeyDown}
+          onFocus={(event) => {
+            const focused = focusedBox(event);
+            if (focused === undefined) return;
+            setView((current) => revealBox(current, focused.box, focused.size));
+          }}
         >
           <div
             className="canvas__layer"

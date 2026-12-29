@@ -645,20 +645,35 @@ describe('POST /workbooks/:id/operations with worker writes', () => {
     expect(cellValue(stored, 'order-quantity-1')).toEqual({ type: 'number', value: '4' });
   });
 
-  it(`gives up with a CONFLICT after ${String(maxValueWriteAttempts)} attempts`, async () => {
+  it(`is busy after ${String(maxValueWriteAttempts)} attempts; the same key works once the writes stop`, async () => {
     const ctx = await team();
     const id = await createSeed(ctx);
+    let attempts = 0;
     ctx.workbooks.hooks.beforeSave = () => {
+      attempts += 1;
       const stored = ctx.workbooks.peek(WorkbookId.parse(id));
       if (stored !== undefined) stored.valuesVersion += 1;
     };
-    const res = await postOperations(ctx, id, {
-      baseRevision: 0,
-      operations: [setQuantity1('2', '4')],
+    const body = { baseRevision: 0, operations: [setQuantity1('2', '4')] };
+    const busy = await postOperations(ctx, id, body);
+    expect(busy.status).toBe(409);
+    // Not a revision conflict: nobody else changed the workbook, so the user has nothing to decide.
+    expect(await errorOf(busy)).toMatchObject({
+      code: 'CONFLICT',
+      message: 'errors.workbook.busy',
     });
-    expect(res.status).toBe(409);
-    expect((await errorOf(res)).details).toEqual({ revision: 0 });
+    expect(attempts).toBe(maxValueWriteAttempts);
     expect((await load(ctx, id)).revision).toBe(0);
+
+    ctx.workbooks.hooks.beforeSave = null;
+    const retry = await postOperations(ctx, id, body);
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get(IDEMPOTENT_REPLAY_HEADER)).toBeNull();
+    expect(Result.parse(await retry.json()).data.revision).toBe(1);
+    expect(cellValue(await load(ctx, id), 'order-quantity-1')).toEqual({
+      type: 'number',
+      value: '4',
+    });
   });
 });
 
@@ -832,6 +847,36 @@ describe('drafts and the operations log (P41)', () => {
     const view = await asMember(ctx, id);
     expect(cellValue(view.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '5' });
     expect(view.draft).toMatchObject({ changes: 3, skipped: ['op-dup'] });
+  });
+
+  it('is busy when the draft keeps changing; the same key works once it stops', async () => {
+    const ctx = await team();
+    const id = await createSeed(ctx);
+    const send = (key: string, operation: ReturnType<typeof setQuantity1>) =>
+      postOperations(ctx, id, { baseRevision: 0, operations: [operation] }, key, 'mia');
+    expect((await send('ops-key-mia-0000001', setQuantity1('2', '9'))).status).toBe(200);
+    let added = 0;
+    ctx.workbooks.hooks.beforeAppend = () => {
+      const draft = [...ctx.workbooks.drafts.values()][0];
+      const change = draft?.changes[0];
+      if (draft === undefined || change === undefined) throw new Error('no draft');
+      added += 1;
+      draft.changes.push({
+        ...change,
+        seq: draft.changes.length + 1,
+        operation: { ...change.operation, id: OperationId.parse(`op-dup-${String(added)}`) },
+      });
+    };
+    const busy = await send('ops-key-mia-0000002', setQuantity1('9', '5', 'op-q2'));
+    expect(busy.status).toBe(409);
+    expect((await errorOf(busy)).message).toBe('errors.workbook.busy');
+    expect(added).toBe(maxValueWriteAttempts);
+
+    ctx.workbooks.hooks.beforeAppend = null;
+    const retry = await send('ops-key-mia-0000002', setQuantity1('9', '5', 'op-q2'));
+    expect(retry.status).toBe(200);
+    const view = await asMember(ctx, id);
+    expect(cellValue(view.workbook, 'order-quantity-1')).toEqual({ type: 'number', value: '5' });
   });
 
   it('refuses more than maxChangesPerDraft changes on one draft', async () => {

@@ -1,4 +1,4 @@
-// The root of a site page (P49): the visitor's language (from the browser, then their choice),
+// The root of a site page (P49): the visitor's language (their choice, or the browser's),
 // with the document's language, title and description following it. No session and no API
 // calls: these pages are plain content.
 import { useEffect, useState } from 'react';
@@ -11,9 +11,11 @@ import { SiteScreen } from './SiteScreen.js';
 export interface SiteAppProps {
   readonly page: SitePageId;
   readonly initialLocale: Locale;
+  /** Keeps a language picked here for the next page. */
+  readonly saveLocale: (locale: Locale) => void;
 }
 
-export function SiteApp({ page, initialLocale }: SiteAppProps) {
+export function SiteApp({ page, initialLocale, saveLocale }: SiteAppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
 
   useEffect(() => {
@@ -28,7 +30,14 @@ export function SiteApp({ page, initialLocale }: SiteAppProps) {
   return (
     <I18nProvider locale={locale}>
       <div className="app app--page" {...preferenceAttributes(DEFAULT_PREFERENCES)}>
-        <SiteScreen page={page} locale={locale} onLocaleChange={setLocale} />
+        <SiteScreen
+          page={page}
+          locale={locale}
+          onLocaleChange={(next) => {
+            setLocale(next);
+            saveLocale(next);
+          }}
+        />
       </div>
     </I18nProvider>
   );

@@ -88,13 +88,85 @@ test('builds a schema for a cell and applies it', async ({ page }) => {
   expectClean(api, errors);
 });
 
+test('keeps the language and density chosen in Settings on the next pages', async ({ page }) => {
+  const errors = pageErrors(page);
+  const api = await mockApi(page, { workbooks: [sampleWorkbook()] });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('combobox', { name: 'Density' }).selectOption('compact');
+  await dialog.getByRole('combobox', { name: 'Language' }).selectOption('es');
+  await page.keyboard.press('Escape');
+  // Every link is a full page load: the workbook, then the landing page.
+  await page.getByRole('link', { name: 'Sample order' }).click();
+  await expect(page.getByRole('grid', { name: 'Prices' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.locator('[data-density]').first()).toHaveAttribute('data-density', 'compact');
+  await page.goto('/home/');
+  await expect(page.getByRole('heading', { name: 'Precios', level: 2 })).toBeVisible();
+  expectClean(api, errors);
+});
+
+test('shows the canvas on a phone, without scrolling sideways', async ({ page }) => {
+  const errors = pageErrors(page);
+  const api = await mockApi(page, { workbooks: [sampleWorkbook()] });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/workbooks/wb-sample');
+  await expect(page.getByRole('grid', { name: 'Prices' })).toBeVisible();
+  const canvas = await page.locator('.canvas__viewport').boundingBox();
+  expect(canvas?.width).toBeGreaterThanOrEqual(380);
+  expect(canvas?.height).toBeGreaterThanOrEqual(280);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+  expectClean(api, errors);
+});
+
+test('scrolls a dialog that is higher than the window', async ({ page }) => {
+  const errors = pageErrors(page);
+  const api = await mockApi(page, { workbooks: [sampleWorkbook()] });
+  await page.goto('/workbooks/wb-sample');
+  await page.getByRole('grid', { name: 'Order' }).getByRole('gridcell', { name: '$7.00' }).click();
+  await page.getByRole('region', { name: 'Order' }).getByRole('button', { name: 'Cells' }).click();
+  await page.getByRole('menuitem', { name: 'Cell settings…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Settings of/ });
+  await expect(dialog).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 300 });
+  await expect(dialog.getByRole('heading', { name: /^Settings of/ })).toBeInViewport();
+  const apply = dialog.getByRole('button', { name: 'Apply' });
+  await expect(apply).not.toBeInViewport();
+  await apply.scrollIntoViewIfNeeded();
+  await expect(apply).toBeInViewport({ ratio: 1 });
+  expectClean(api, errors);
+});
+
+test('pans the canvas to a control that gets the keyboard focus', async ({ page }) => {
+  const errors = pageErrors(page);
+  const api = await mockApi(page, { workbooks: [sampleWorkbook()] });
+  await page.goto('/workbooks/wb-sample');
+  await page.getByRole('button', { name: 'Zoom to 100%' }).click();
+  const view = page.locator('.canvas__viewport');
+  await view.focus();
+  for (let press = 0; press < 6; press += 1) await page.keyboard.press('ArrowLeft');
+  const menu = page.getByRole('region', { name: 'Order' }).getByRole('button', { name: 'View' });
+  await expect(menu).not.toBeInViewport();
+  await menu.focus();
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  // The app panned: the browser did not scroll the canvas behind its back.
+  expect(await view.evaluate((element) => element.scrollLeft)).toBe(0);
+  expectClean(api, errors);
+});
+
 test('opens a public link without signing in, kept out of search engines', async ({ page }) => {
   const errors = pageErrors(page);
   const api = await mockApi(page, { signedIn: false });
   await page.goto(`/view#${PUBLIC_TOKEN}`);
   await expect(page.getByRole('heading', { name: 'Shared prices', level: 1 })).toBeVisible();
   const grid = page.getByRole('grid', { name: 'Prices' });
-  await expect(grid.getByRole('gridcell', { name: 'Coffee' })).toBeVisible();
+  // In the viewport, not only "visible": a canvas without a height would cut the tables off.
+  await expect(grid.getByRole('gridcell', { name: 'Coffee' })).toBeInViewport({ ratio: 1 });
+  await expect(grid.getByRole('gridcell', { name: 'Tea' })).toBeInViewport({ ratio: 1 });
   await expect(grid).toHaveAttribute('aria-readonly', 'true');
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   expect(api.signedIn).toBe(false);

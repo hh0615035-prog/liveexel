@@ -66,6 +66,8 @@ export interface AppProps {
   /** The URL path, which picks the page. */
   readonly path: string;
   readonly initialPreferences?: Preferences;
+  /** Keeps changed preferences for the next page. Absent: they last until the page closes. */
+  readonly savePreferences?: (preferences: Preferences) => void;
   readonly initialTerminalOpen?: boolean;
   /**
    * Without a server: the workbook to open, kept in this page only. Absent: none is loaded until
@@ -162,6 +164,7 @@ function ServerScreen({
 export function App({
   path,
   initialPreferences = DEFAULT_PREFERENCES,
+  savePreferences = () => undefined,
   initialTerminalOpen = true,
   workbook,
   draftStorage,
@@ -178,6 +181,10 @@ export function App({
   serviceStatus,
 }: AppProps) {
   const [preferences, setPreferences] = useState(initialPreferences);
+  const onPreferencesChange = (next: Preferences) => {
+    setPreferences(next);
+    savePreferences(next);
+  };
   const banner = useServiceBanner(serviceStatus);
   const [maker] = useState(() => ({ identity, newId }));
   const workbooksApi = session?.workbooks;
@@ -226,7 +233,7 @@ export function App({
   const shell = (saveStatus: SaveStatus, extra: { readonly serverMode: boolean }) => (
     <AppShell
       preferences={preferences}
-      onPreferencesChange={setPreferences}
+      onPreferencesChange={onPreferencesChange}
       initialTerminalOpen={initialTerminalOpen}
       maker={maker}
       {...(extra.serverMode ? { showWorkbookList: true } : { onNewWorkbook })}
@@ -280,7 +287,7 @@ export function App({
         />
       );
     } else {
-      const screen = { preferences, onPreferencesChange: setPreferences, motion };
+      const screen = { preferences, onPreferencesChange, motion };
       const membersApi = session?.members;
       page =
         serverPage.kind === 'secrets' && secretsStore !== undefined ? (

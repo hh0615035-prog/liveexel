@@ -6,14 +6,25 @@ import { createWorkbookRepository } from './repositories/workbooks.js';
 import sample from './seed/sample-workbook.json' with { type: 'json' };
 
 /**
+ * The IDs the development login (POST /auth/dev-login) derives from the seed users' email
+ * addresses, so signing in as alice@example.com opens her seeded workspace. A test in apps/api
+ * keeps them equal.
+ */
+const ALICE = UserId.parse('dev_ff8d9819fc0e12bf0d24892e45987e249a28dce8');
+const BOB = UserId.parse('dev_5ff860bf1190596c7188ab851db691f0f3169c45');
+
+/** The seed users' IDs before that. No login produced them, so nobody could sign in as them. */
+const FORMER_SEED_USER_IDS = ['seed-user-alice', 'seed-user-bob'] as const;
+
+/**
  * Development data: two users, each the admin of their own workspace, and one sample workbook
  * (two linked tables, Prices and Order) in the first workspace. The second user cannot see it,
  * which makes access checks easy to try by hand. For local development only: no passwords.
  */
 export const SEED = {
   users: [
-    { id: UserId.parse('seed-user-alice'), email: 'alice@example.com', displayName: 'Alice' },
-    { id: UserId.parse('seed-user-bob'), email: 'bob@example.com', displayName: 'Bob' },
+    { id: ALICE, email: 'alice@example.com', displayName: 'Alice' },
+    { id: BOB, email: 'bob@example.com', displayName: 'Bob' },
   ],
   workspaces: [
     { id: WorkspaceId.parse('seed-workspace-alice'), name: 'Alice’s workspace' },
@@ -22,12 +33,12 @@ export const SEED = {
   members: [
     {
       workspaceId: WorkspaceId.parse('seed-workspace-alice'),
-      userId: UserId.parse('seed-user-alice'),
+      userId: ALICE,
       role: Role.parse('admin'),
     },
     {
       workspaceId: WorkspaceId.parse('seed-workspace-bob'),
-      userId: UserId.parse('seed-user-bob'),
+      userId: BOB,
       role: Role.parse('admin'),
     },
   ],
@@ -55,9 +66,15 @@ export interface SeedResult {
   readonly workbookCreated: boolean;
 }
 
-/** Inserts the seed data. Safe to run again: rows that exist already are left as they are. */
+/**
+ * Inserts the seed data. Safe to run again: rows that exist already are left as they are. In a
+ * database seeded before, the users of FORMER_SEED_USER_IDS (and their memberships) are replaced;
+ * their workspaces and the sample workbook stay.
+ */
 export const seedDatabase = async (db: Database): Promise<SeedResult> => {
   const counts = await db.transaction(async (tx) => {
+    // They hold the seed users' email addresses, which are unique.
+    for (const id of FORMER_SEED_USER_IDS) await tx.query(sql`DELETE FROM users WHERE id = ${id}`);
     let users = 0;
     for (const user of SEED.users) {
       const rows = await tx.query(sql`

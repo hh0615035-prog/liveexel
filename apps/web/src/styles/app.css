@@ -49,6 +49,10 @@ body {
   border: 0;
 }
 
+a {
+  color: var(--color-accent);
+}
+
 .skip-link {
   position: absolute;
   top: var(--space-2);
@@ -248,12 +252,13 @@ body {
   flex: 1;
   min-height: 0;
 }
+/* Clipped, not hidden: the browser must not scroll it, only the app pans it. */
 .canvas__viewport {
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--color-background);
   cursor: grab;
   touch-action: none;
@@ -447,6 +452,22 @@ body {
 .table-list__item[aria-current='true'] {
   border-left-color: var(--color-accent);
   font-weight: 600;
+}
+
+.block-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.block-list__name {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.block-list__version {
+  color: var(--color-text-muted);
 }
 
 /* The review panel (Changes tab): filters, then the changes in groups. */
@@ -681,8 +702,11 @@ body {
   font-size: var(--font-ui-size);
 }
 
+/* Menus and dialogs scroll when the window is lower than they are. */
 .menu {
   min-width: 180px;
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
   padding: var(--space-1);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -716,6 +740,8 @@ body {
   top: 50%;
   left: 50%;
   width: min(440px, calc(100vw - var(--space-8)));
+  max-height: calc(100dvh - var(--space-8));
+  overflow-y: auto;
   padding: var(--space-6);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -2620,8 +2646,8 @@ kbd {
 /* The public view page of a shared link (P40): header, the "not financial advice" note, and a
    read-only canvas filling the rest of the window. */
 .public-view {
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   height: 100vh;
 }
 .public-view__header {
@@ -2667,6 +2693,7 @@ kbd {
 }
 .public-view__body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
 }
@@ -2863,4 +2890,52 @@ kbd {
 }
 .site__legal {
   max-width: 72ch;
+}
+
+/* ---- Narrow windows ---------------------------------------------------------------------- */
+
+/* Phones (view only) and zoomed-in laptops: beside the canvas, the panels would leave it no
+   width, so they go above and below it, and the page scrolls when the window is too short. A
+   schema editor keeps the window's height. */
+@media (max-width: 50rem) {
+  .app:not(.app--page):not(:has(.workspace--full)) {
+    height: auto;
+    min-height: 100%;
+  }
+  .public-view {
+    height: auto;
+    min-height: 100vh;
+  }
+  .top-bar,
+  .top-bar__actions {
+    flex-wrap: wrap;
+  }
+  .workspace:not(.workspace--full) {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .left-panel {
+    max-height: 12rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .canvas__toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .canvas__toolbar > * {
+    flex-shrink: 0;
+  }
+  .canvas__body {
+    flex-direction: column;
+  }
+  .canvas__viewport {
+    flex: 1 0 18rem;
+  }
+  .dependencies {
+    flex: 0 0 auto;
+    max-height: 10rem;
+    border-top: 1px solid var(--color-border);
+    border-left: 0;
+  }
 }

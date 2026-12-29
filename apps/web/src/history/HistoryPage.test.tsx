@@ -192,14 +192,14 @@ describe('CellHistoryList', () => {
   const renderList = (state: Parameters<typeof CellHistoryList>[0]['state']) =>
     renderToStaticMarkup(
       <I18nProvider locale="en">
-        <CellHistoryList state={state} onRetry={vi.fn()} />
+        <CellHistoryList show={(value) => `shown ${value.type}`} state={state} onRetry={vi.fn()} />
       </I18nProvider>,
     );
 
-  it('lists each value with when it was recorded', () => {
+  it('lists each value as its cell shows it, with when it was recorded', () => {
     const entries = [
       CellHistoryEntry.parse({
-        value: { type: 'text', value: '<b>new</b>' },
+        value: { type: 'datetime', value: '2026-12-26T09:59:00Z' },
         recordedAt: '2026-12-26T10:00:00Z',
       }),
       CellHistoryEntry.parse({ value: { type: 'empty' }, recordedAt: '2026-12-25T10:00:00Z' }),
@@ -207,8 +207,9 @@ describe('CellHistoryList', () => {
     const html = renderList({ status: 'ready', data: entries });
     expect(html).toContain(`<th scope="col">${en('cellHistory.value')}</th>`);
     expect(count(html, '<tr>')).toBe(3);
-    expect(html).toContain('&lt;b&gt;new&lt;/b&gt;');
-    expect(html).toContain(en('review.value.empty'));
+    expect(html).toContain('<td>shown datetime</td>');
+    expect(html).not.toContain('2026-12-26T');
+    expect(html).toContain(`<td>${en('review.value.empty')}</td>`);
   });
 
   it('shows loading, empty and errors', () => {

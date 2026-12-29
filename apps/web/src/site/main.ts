@@ -4,6 +4,7 @@ import '../styles/tokens.css';
 import '../styles/app.css';
 import { StrictMode, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { browserPreferenceStorage, createPreferenceStore } from '../preferences-storage.js';
 import { browserLocale } from '../public/locale.js';
 import { SITE_PAGES } from './pages.js';
 import { SiteApp } from './SiteApp.js';
@@ -11,11 +12,19 @@ import { SiteApp } from './SiteApp.js';
 const container = document.getElementById('root');
 const page = SITE_PAGES.find((candidate) => candidate.id === container?.dataset['sitePage']);
 if (container !== null && page !== undefined) {
+  const preferences = createPreferenceStore(
+    browserPreferenceStorage(),
+    browserLocale(navigator.languages),
+  );
   createRoot(container).render(
     createElement(
       StrictMode,
       null,
-      createElement(SiteApp, { page: page.id, initialLocale: browserLocale(navigator.languages) }),
+      createElement(SiteApp, {
+        page: page.id,
+        initialLocale: preferences.load().locale,
+        saveLocale: preferences.saveLocale,
+      }),
     ),
   );
 }

@@ -6,11 +6,13 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { createLogger } from '@livetables/logger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createDatabase, type Database } from '../db/database.js';
 import { jsonb, sql } from '../db/sql.js';
 import { runMigrations } from '../migrate.js';
+import { backupScript } from '../scripts.js';
 import { SEED, seedDatabase } from '../seed.js';
 import { pruneBackups, readBackupLines, writeBackupFile } from './files.js';
 import { BackupFormatError } from './format.js';
@@ -26,6 +28,10 @@ const user = SEED.users[0].id;
 const Name = z.object({ name: z.string() });
 const Edge = z.object({ child: z.string(), parent: z.string() });
 const Id = z.object({ id: z.union([z.string(), z.number()]) });
+const Logged = z.object({
+  msg: z.literal('backup written'),
+  tables: z.array(z.object({ table: z.string(), rows: z.number() })),
+});
 
 /** All lines of a backup file. */
 const linesOf = async (path: string): Promise<string[]> => {
@@ -68,6 +74,38 @@ describe.skipIf(url === '')('backup and restore on PostgreSQL', () => {
   afterAll(async () => {
     await db.close();
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('logs the row count of every table, also of those named like a secret', async () => {
+    const lines: string[] = [];
+    const folder = await mkdtemp(join(tmpdir(), 'livetables-backup-log-'));
+    try {
+      await backupScript({
+        env: { DATABASE_URL: url, BACKUP_DIR: folder },
+        io: {
+          writeError: (text) => {
+            lines.push(text);
+          },
+          exit: (code) => {
+            throw new Error(`exit ${String(code)}: ${lines.join('')}`);
+          },
+        },
+        logger: createLogger({
+          name: 'test',
+          destination: {
+            write: (line) => {
+              lines.push(line);
+            },
+          },
+        }),
+      });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+    const { tables } = Logged.parse(JSON.parse(lines.at(-1) ?? ''));
+    expect(tables).toHaveLength(BACKUP_TABLES.length);
+    expect(tables).toContainEqual({ table: 'secrets', rows: 1 });
+    expect(tables).toContainEqual({ table: 'webhook_tokens', rows: 0 });
   });
 
   it('lists every table of the migrated database, each after the tables it references', async () => {

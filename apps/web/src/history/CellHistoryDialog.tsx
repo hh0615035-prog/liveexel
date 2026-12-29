@@ -8,15 +8,14 @@ import {
   cellHistoryRetentionDays,
   type CellHistoryEntry,
   type CellId,
+  type CellValue,
   type TableId,
   type WorkbookId,
 } from '@livetables/contracts';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import type { HistoryApi } from '../api/history.js';
 import { formatDateTime, localeRulesOf } from '../grid/locale-format.js';
-import { cellWordsOf } from '../grid/words.js';
 import { useI18n } from '../i18n/I18nProvider.js';
-import { valueText } from '../review/entries.js';
 import { Dialog } from '../ui/Dialog.js';
 import { EmptyState, ErrorState, LoadingState, type ScreenState } from '../ui/states.js';
 
@@ -34,6 +33,8 @@ export const recordsPastValues = (cell: Cell | undefined): boolean =>
 
 export interface CellHistoryViewProps {
   readonly cellName: string;
+  /** A value as the cell shows it (its column's format, the user's language). */
+  readonly show: (value: CellValue) => string;
   readonly state: ScreenState<readonly CellHistoryEntry[]>;
   readonly onRetry: () => void;
   readonly onClose: () => void;
@@ -41,11 +42,11 @@ export interface CellHistoryViewProps {
 
 /** The past values from their state (rendered without effects, so it is tested statically). */
 export function CellHistoryList({
+  show,
   state,
   onRetry,
-}: Pick<CellHistoryViewProps, 'state' | 'onRetry'>) {
+}: Pick<CellHistoryViewProps, 'show' | 'state' | 'onRetry'>) {
   const { t, locale } = useI18n();
-  const words = useMemo(() => cellWordsOf(t), [t]);
   const rules = localeRulesOf(locale);
   return (
     <>
@@ -65,7 +66,9 @@ export function CellHistoryList({
           <tbody>
             {state.data.map((entry, index) => (
               <tr key={`${entry.recordedAt}-${String(index)}`}>
-                <td>{valueText(entry.value.type === 'empty' ? null : entry.value, t, words)}</td>
+                <td>
+                  {entry.value.type === 'empty' ? t('review.value.empty') : show(entry.value)}
+                </td>
                 <td>{formatDateTime(rules, entry.recordedAt, 'datetime')}</td>
               </tr>
             ))}
@@ -77,7 +80,7 @@ export function CellHistoryList({
 }
 
 /** The dialog around the past values. */
-export function CellHistoryView({ cellName, state, onRetry, onClose }: CellHistoryViewProps) {
+export function CellHistoryView({ cellName, show, state, onRetry, onClose }: CellHistoryViewProps) {
   const { t } = useI18n();
   return (
     <Dialog
@@ -93,7 +96,7 @@ export function CellHistoryView({ cellName, state, onRetry, onClose }: CellHisto
       })}
       closeLabel={t('settings.close')}
     >
-      <CellHistoryList state={state} onRetry={onRetry} />
+      <CellHistoryList show={show} state={state} onRetry={onRetry} />
     </Dialog>
   );
 }
@@ -104,6 +107,7 @@ export interface CellHistoryDialogProps {
   readonly tableId: TableId;
   readonly cellId: CellId;
   readonly cellName: string;
+  readonly show: (value: CellValue) => string;
   readonly onClose: () => void;
 }
 
@@ -113,6 +117,7 @@ export function CellHistoryDialog({
   tableId,
   cellId,
   cellName,
+  show,
   onClose,
 }: CellHistoryDialogProps) {
   const [state, setState] = useState<ScreenState<readonly CellHistoryEntry[]>>({
@@ -136,6 +141,7 @@ export function CellHistoryDialog({
   return (
     <CellHistoryView
       cellName={cellName}
+      show={show}
       state={state}
       onRetry={() => {
         setState({ status: 'loading' });

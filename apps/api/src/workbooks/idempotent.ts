@@ -27,6 +27,8 @@ export const IDEMPOTENT_REPLAY_HEADER = 'Idempotency-Replayed';
 export interface Outcome {
   readonly status: ContentfulStatusCode;
   readonly body: SuccessEnvelope<unknown> | ErrorEnvelope;
+  /** Nothing was changed and the same request may work soon: not stored, the key stays usable. */
+  readonly runAgain?: true;
 }
 
 export type IdempotencyStore = Pick<
@@ -54,6 +56,16 @@ export const success = <T>(c: Context<AppEnv>, data: T): Outcome => ({
   body: makeSuccess(data, c.get('requestId')),
 });
 
+/**
+ * The answer when other writes got in between on every attempt (maxValueWriteAttempts): nothing
+ * was saved, and no other user changed the workbook, so this is not a revision conflict. The
+ * client sends the same request again with the same key.
+ */
+export const workbookBusy = (c: Context<AppEnv>): Outcome => ({
+  ...failure(c, 'CONFLICT', 'errors.workbook.busy'),
+  runAgain: true,
+});
+
 /** The stored envelope with the request ID of the request that replays it. */
 const replayed = (stored: unknown, requestId: RequestId): Outcome['body'] => {
   const error = ErrorEnvelope.safeParse(stored);
@@ -67,8 +79,9 @@ const replayed = (stored: unknown, requestId: RequestId): Outcome['body'] => {
 /**
  * Runs `work` once per Idempotency-Key. The request is identified by its method, path and raw
  * body (SHA-256); `work` gets the raw body, already read. A key reused for another request is
- * refused; a key whose request is still running is a CONFLICT. When `work` throws, the claim is
- * released so a retry runs again; any response it returns, errors included, is stored.
+ * refused; a key whose request is still running is a CONFLICT. When `work` throws or its outcome
+ * says `runAgain`, the claim is released so a retry runs again; any other response it returns,
+ * errors included, is stored.
  */
 export const runIdempotent = async (
   c: Context<AppEnv>,
@@ -107,10 +120,14 @@ export const runIdempotent = async (
     await store.releaseIdempotencyKey(actor, key.data);
     throw error;
   }
-  await store.completeIdempotencyKey(actor, key.data, {
-    status: outcome.status,
-    body: outcome.body,
-  });
+  if (outcome.runAgain === true) {
+    await store.releaseIdempotencyKey(actor, key.data);
+  } else {
+    await store.completeIdempotencyKey(actor, key.data, {
+      status: outcome.status,
+      body: outcome.body,
+    });
+  }
   return c.json(outcome.body, outcome.status);
 };
 

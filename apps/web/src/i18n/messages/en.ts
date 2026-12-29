@@ -19,6 +19,7 @@ export const en = {
   'leftPanel.tables.empty': 'No tables yet.',
   'leftPanel.tables.list': 'Tables in this workbook',
   'leftPanel.blocks.empty': 'No custom blocks yet.',
+  'leftPanel.blocks.list': 'Custom blocks in this workbook',
 
   'review.intro': 'Changes since you opened this workbook. Select one to show it on the canvas.',
   'review.empty': 'No changes since you opened this workbook.',
@@ -379,6 +380,7 @@ export const en = {
   'errors.workbook.tooLarge': 'The workbook is too large to save.',
   'errors.workbook.notFound': 'This workbook does not exist or was deleted.',
   'errors.workbook.revisionConflict': 'Someone saved this workbook in the meantime.',
+  'errors.workbook.busy': 'This workbook is being updated right now, so nothing was saved yet.',
   'errors.idempotencyKey.required': 'The request was incomplete.',
   'errors.idempotencyKey.reused': 'The request was sent again with different content.',
   'errors.idempotencyKey.inProgress': 'The same request is still being handled.',
@@ -1125,6 +1127,12 @@ export const en = {
   'schema.summary.reads': 'Reads {cell}',
   'schema.summary.styles': 'Styles {cell}',
   'schema.summary.sends': 'Sends to {cell}',
+  'schema.summary.converts': 'To {type}',
+  'schema.summary.repeats': 'Times: {count}',
+  'schema.summary.maps': 'Runs its blocks on each item of a list',
+  'schema.summary.input.index': 'Round number',
+  'schema.summary.input.item': 'Current item',
+  'schema.summary.input.previous': 'Previous result',
   'schema.kind.constant': 'Constant',
   'schema.kind.cellRef': 'Cell value',
   'schema.kind.logic': 'Logic',
@@ -1312,7 +1320,7 @@ export const en = {
 
   'drafts.unnamed': 'Untitled draft',
   'drafts.mine.label': 'My draft',
-  'drafts.mine.open': 'My draft: {count} changes',
+  'drafts.mine.open': 'My draft. Changes: {count}',
   'drafts.mine.submitted': 'Waiting for review: {name}',
   'drafts.mine.approved': 'Approved: {name}',
   'drafts.mine.rejected': 'Rejected: {name}',
@@ -1441,17 +1449,17 @@ export const en = {
   'site.updated': 'Last updated: {date}',
   'site.home.title': 'Live Tables: spreadsheets with live data',
   'site.home.description':
-    'Spreadsheets whose cells fetch live data from your APIs and databases, with schemas, history and read-only public links.',
+    'Spreadsheets whose cells fetch live data from your APIs, with calculations built from blocks, history and read-only public links.',
   'site.home.heading': 'Spreadsheets that stay up to date',
   'site.home.lead':
-    'Live Tables are workbooks whose cells fetch data from your APIs and databases on a schedule, check it against a schema you build, and keep a history of every value.',
+    'Live Tables are workbooks whose cells fetch data from your APIs on a schedule, calculate with it, and keep a history of past values.',
   'site.home.features': 'What you can do',
   'site.home.feature.live.title': 'Live cells',
   'site.home.feature.live.text':
-    'Connect a cell to an API or a database and choose how often it refreshes. Keys stay encrypted on the server.',
+    'Connect a cell to an API and choose how often it refreshes. API keys stay encrypted on the server.',
   'site.home.feature.schema.title': 'Schemas you can see',
   'site.home.feature.schema.text':
-    'Build the shape of your data from blocks and see at once which values do not fit.',
+    'Build how a cell gets its value from blocks, without code, and see which cells it uses.',
   'site.home.feature.share.title': 'History and sharing',
   'site.home.feature.share.text':
     'Look up past values, review changes, invite your team, or share a read-only public link.',
@@ -1506,16 +1514,16 @@ export const en = {
     'Draft: [company name and contact address of the data controller to be added before launch].',
   'site.privacy.collect.heading': 'What we collect',
   'site.privacy.collect.account':
-    'Account data from your sign-in provider: your name and email address.',
+    'Account data from your sign-in provider: your name and email address. If someone invites you to a workspace, the email address the invitation goes to.',
   'site.privacy.collect.content':
     'What you put into the app: workbooks, schemas, cell values and their history. Secrets such as API keys are stored encrypted and are never shown again.',
   'site.privacy.collect.technical':
-    'Technical records: request and security logs (with IP addresses) and error reports with personal data removed, kept for a limited time to keep the service safe and working.',
+    'Technical records: logs of security events and of the requests your cells make, and error reports with personal data removed, kept for a limited time to keep the service safe and working. We use your IP address only to limit abuse and do not keep it in these logs; the hosting provider may record it in its own.',
   'site.privacy.collect.events':
     'A few product events, such as a workspace creating its first workbook, recorded in our own database. There are no third-party analytics.',
   'site.privacy.cookies.heading': 'Cookies and trackers',
   'site.privacy.cookies.text':
-    'We use one cookie: the sign-in session cookie, which the app needs to work. There are no tracking, advertising or analytics cookies and no third-party trackers, so there is no cookie banner.',
+    'We use two cookies, both only for signing in: the session cookie, and a short-lived one while you sign in with your provider. The app also keeps your display settings, work that is not saved yet and an invitation you opened in your browser’s storage. There are no tracking, advertising or analytics cookies and no third-party trackers, so there is no cookie banner.',
   'site.privacy.storage.heading': 'Where your data is stored',
   'site.privacy.storage.region':
     'The database is hosted in one region: [region to be filled in when hosting is chosen].',
@@ -1523,7 +1531,7 @@ export const en = {
     'The database is backed up every day, and backups are kept for about two weeks.',
   'site.privacy.sharing.heading': 'Who processes it',
   'site.privacy.sharing.text':
-    'We do not sell your data. Service providers process it for us only to run the service: the hosting provider, your sign-in provider, the email provider when email notifications are on, and the AI provider for the parts of a workbook you send to the AI assistant.',
+    'We do not sell your data. Service providers process it for us only to run the service: the hosting provider, your sign-in provider, the email provider for invitations and email notifications, and the AI provider when you use the AI assistant. It gets your request and the names, types and schemas it needs, and masked sample values only if your workspace turns them on.',
   'site.privacy.public.heading': 'Public links',
   'site.privacy.public.text':
     'Anyone with a public link you create can see the tables it shares, without signing in. You can turn a link off at any time.',

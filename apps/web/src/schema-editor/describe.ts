@@ -13,6 +13,7 @@ import {
 } from '@livetables/contracts';
 import { positionLabel } from '../canvas/flow.js';
 import type { MessageKey, Translate } from '../i18n/translate.js';
+import { TYPE_LABELS } from '../table/describe.js';
 
 export const KIND_LABELS: Readonly<Record<NodeKind, MessageKey>> = {
   constant: 'schema.kind.constant',
@@ -42,7 +43,8 @@ export const shorten = (text: string, max: number = MAX_SUMMARY_LENGTH): string 
   text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 
 /**
- * A node's kind and what it does, in short: its value, its cell or its settings. A comment's
+ * A node's kind and what it does, in short and in words: its value, its cell, its operation or
+ * its settings (a kind without settings says what it gives). A comment's
  * summary is its whole text (the node shows it as a note); a custom block shows its name and
  * version (`blocks` is the workbook's library); an API call that lost its secret says so.
  */
@@ -93,10 +95,47 @@ export const describeNode = (
         summary:
           node.config.needsSecret === true
             ? t('schema.summary.needsSecret', { url: shorten(node.config.urlTemplate) })
-            : shorten(JSON.stringify(node.config)),
+            : shorten(node.config.urlTemplate),
       };
-    default:
-      return { label, summary: shorten(JSON.stringify(node.config)) };
+    case 'math': {
+      const operation = t(`schema.op.math.${node.config.op}`);
+      const { decimals } = node.config;
+      return {
+        label,
+        summary:
+          decimals === undefined
+            ? operation
+            : `${operation}, ${t('schema.form.decimalsLabel')}: ${String(decimals)}`,
+      };
+    }
+    case 'logic':
+      return { label, summary: t(`schema.op.logic.${node.config.op}`) };
+    case 'aggregate':
+      return { label, summary: t(`schema.op.aggregate.${node.config.op}`) };
+    case 'convert': {
+      const { to, currency } = node.config;
+      const type = t(TYPE_LABELS[to]);
+      return {
+        label,
+        summary: t('schema.summary.converts', {
+          type: currency === undefined ? type : `${type} (${currency})`,
+        }),
+      };
+    }
+    case 'switch':
+      return { label, summary: shorten(node.config.cases.map(show).join(', ')) };
+    case 'ifEmpty':
+      return { label, summary: t('schema.blockInfo.ifEmpty') };
+    case 'clock':
+      return { label, summary: t('schema.blockInfo.clock') };
+    case 'repeat':
+      return { label, summary: t('schema.summary.repeats', { count: node.config.iterations }) };
+    case 'map':
+      return { label, summary: t('schema.summary.maps') };
+    case 'bodyInput':
+      return { label, summary: t(`schema.summary.input.${node.config.source}`) };
+    case 'notify':
+      return { label, summary: shorten(node.config.message) };
   }
 };
 

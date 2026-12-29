@@ -221,6 +221,24 @@ describe('rollback', () => {
     expect((await main(ctx)).revision).toBe(1);
   });
 
+  it('is busy while the worker keeps writing values; the same key works once it stops', async () => {
+    const ctx = await team();
+    await edit(ctx, 0, [setQuantity(1, '2', '9', 'op-a')]);
+    const body = { baseRevision: 1, target: { kind: 'revision', revision: 0 } };
+    const key = nextKey();
+    ctx.workbooks.hooks.beforeSave = () => {
+      const stored = ctx.workbooks.peek(ctx.id);
+      if (stored !== undefined) stored.valuesVersion += 1;
+    };
+    const busy = await post(ctx, 'alice', '/rollback', body, key);
+    expect(busy.status).toBe(409);
+    expect((await errorOf(busy)).message).toBe('errors.workbook.busy');
+    ctx.workbooks.hooks.beforeSave = null;
+    const retry = await post(ctx, 'alice', '/rollback', body, key);
+    expect(retry.status).toBe(200);
+    expect(Rolled.parse(await retry.json()).data).toMatchObject({ revision: 2, undone: 1 });
+  });
+
   it('refuses what cannot be undone', async () => {
     const ctx = await team();
     const refused = async (body: unknown, status: number, message: string) => {

@@ -111,6 +111,27 @@ export const fitTables = (tables: readonly Table[], size: Size): Viewport => {
   return bounds === undefined ? HOME : fitRect(bounds, size);
 };
 
+/** Space kept around a control that `revealBox` brings into view, in screen px. */
+export const REVEAL_PADDING = 8;
+
+/** How far to move `start`…`end` into `0`…`limit`; 0 when it is inside, or covers all of it. */
+const nearestShift = (start: number, end: number, limit: number): number => {
+  const before = start < 0;
+  if (before === end > limit) return 0;
+  const fits = end - start + 2 * REVEAL_PADDING <= limit;
+  return before === fits ? REVEAL_PADDING - start : limit - REVEAL_PADDING - end;
+};
+
+/**
+ * The view panned just enough to show `box` (a control inside the canvas, in screen px from the
+ * viewport's top-left corner); the same view when it is visible already.
+ */
+export const revealBox = (view: Viewport, box: Rect, size: Size): Viewport => {
+  const dx = nearestShift(box.x, box.x + box.width, size.width);
+  const dy = nearestShift(box.y, box.y + box.height, size.height);
+  return dx === 0 && dy === 0 ? view : panBy(view, dx, dy);
+};
+
 /** The tables the viewport shows (any part of them); the others are not rendered. */
 export const visibleTables = (
   tables: readonly Table[],

@@ -57,6 +57,7 @@ describe('describeError', () => {
     ['VALIDATION', 'errors.workbook.tooLarge', 'error.validation.action'],
     ['NOT_FOUND', 'errors.workbook.notFound', 'error.notFound.action'],
     ['CONFLICT', 'errors.workbook.revisionConflict', 'error.conflict.action'],
+    ['CONFLICT', 'errors.workbook.busy', 'error.rateLimited.action'],
     ['VALIDATION', 'errors.idempotencyKey.required', 'error.validation.action'],
     ['CONFLICT', 'errors.idempotencyKey.reused', 'error.conflict.action'],
     ['CONFLICT', 'errors.idempotencyKey.inProgress', 'error.conflict.action'],

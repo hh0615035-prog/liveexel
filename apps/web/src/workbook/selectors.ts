@@ -1,6 +1,6 @@
 // Selectors: read parts of the store's state. They return objects held by the state (never new
 // ones), so React components re-render only when the selected part changes.
-import type { Cell, CellId, Table, TableId, Workbook } from '@livetables/contracts';
+import type { Cell, CellId, CustomBlock, Table, TableId, Workbook } from '@livetables/contracts';
 import type { WorkbookHistory } from './history.js';
 
 export const selectWorkbook = (state: WorkbookHistory): Workbook => state.workbook;
@@ -8,6 +8,12 @@ export const selectWorkbook = (state: WorkbookHistory): Workbook => state.workbo
 export const selectWorkbookName = (state: WorkbookHistory): string => state.workbook.name;
 
 export const selectTables = (state: WorkbookHistory): readonly Table[] => state.workbook.tables;
+
+const NO_BLOCKS: readonly CustomBlock[] = [];
+
+/** The workbook's custom blocks, in the order they were saved. */
+export const selectCustomBlocks = (state: WorkbookHistory): readonly CustomBlock[] =>
+  state.workbook.customBlocks ?? NO_BLOCKS;
 
 export const selectCanUndo = (state: WorkbookHistory): boolean => state.undo.length > 0;
 

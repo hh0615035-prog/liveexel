@@ -32,6 +32,9 @@ export default defineConfig(({ mode }) => {
         },
       ],
     },
+    // The end-to-end tests write a build and traces under e2e/dist: without this, running them
+    // reloads every open dev page, and an unsaved local workbook with it.
+    server: { watch: { ignored: ['**/e2e/dist/**'] } },
     build: {
       // The app, and the site pages (P49) as static pages of their own.
       rolldownOptions: {

@@ -1,3 +1,4 @@
+import { SEED } from '@livetables/server-core';
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -123,6 +124,8 @@ describe('derived user IDs', () => {
   it('derives development user IDs from the email address, case-insensitively', () => {
     expect(devUserId('Ada@Example.com')).toBe(devUserId('ada@example.com'));
     expect(devUserId('ada@example.com')).toMatch(/^dev_[0-9a-f]{40}$/);
+    // Otherwise the login would refuse the users pnpm db:seed creates: their address is taken.
+    for (const user of SEED.users) expect(user.id).toBe(devUserId(user.email));
     expect(devUserId('ada@example.com')).not.toBe(devUserId('bob@example.com'));
   });
 });
